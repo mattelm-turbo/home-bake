@@ -255,3 +255,92 @@ describe('send-notification: HTTP basics', () => {
     expect(res.headers.get('Access-Control-Allow-Origin')).toBeTruthy()
   })
 })
+
+// ─── Step 1 follow-ups (QA, after doc items 1, 5, 6, 7, 11, 12 landed) ─────────
+describe('send-notification: follow-ups', () => {
+  const orderFor = (i: number, status: string): Order => ({
+    id: `aaaaaaaa-aaaa-4aaa-8aaa-${String(i).padStart(12, '0')}`, buyer_id: BUYER, seller_id: SELLER,
+    method: 'pickup', status, total: 5, items: [{ item_name: 'Scone', quantity: 1 }],
+  })
+
+  // The dedupe key is written to email_log BEFORE Resend is called. If Resend fails
+  // (outage, rate limit, bad domain) the event is marked done and can never be retried,
+  // so the seller never hears about the order.
+  it.fails('KNOWN BUG: an event whose email failed can be retried', async () => {
+    const t = setup({ fetchImpl: resendReply({ message: 'internal' }, 500) })
+    const first = await t.call(BUYER, { type: 'new_order', order_id: ORDER })
+    expect(first.status).toBe(500)
+
+    t.fetchImpl.mockImplementation(async () => new Response(JSON.stringify({ id: 'em_2' }), { status: 200 }))
+    const retry = await t.call(BUYER, { type: 'new_order', order_id: ORDER })
+    expect(await retry.json()).not.toMatchObject({ duplicate: true })
+    expect(t.sent().map(m => m.to)).toContain('ann@example.com')
+  })
+
+  // The 30/hour limit is per caller and counts every event type. A seller confirming,
+  // readying and completing 11 orders in an hour makes 33 status events, so the last
+  // buyers silently get no email (the app ignores the 429). Same for a busy chat.
+  it.fails('KNOWN BUG: a busy seller (11 orders x 3 status changes in an hour) still notifies every buyer', async () => {
+    const w = world()
+    const t = setup({ w })
+    const statuses: number[] = []
+    for (let i = 1; i <= 11; i++) {
+      for (const s of ['confirmed', 'ready', 'completed']) {
+        const o = orderFor(i, s)
+        w.orders[o.id] = o
+        statuses.push((await t.call(SELLER, { type: 'order_status', order_id: o.id })).status)
+      }
+    }
+    expect(statuses.filter(s => s === 429)).toEqual([])
+  })
+
+  // Good news for doc item 10: the email reflects the status stored in the database, so
+  // if the seller's update failed and the order is still pending, no email goes out.
+  it('order_status sends nothing if the order is still pending (the update never landed)', async () => {
+    const w = world()
+    w.orders[ORDER].status = 'pending'
+    const t = setup({ w })
+    const res = await t.call(SELLER, { type: 'order_status', order_id: ORDER })
+    expect(res.status).toBe(200)
+    expect(t.fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('a stranger cannot trigger any event on someone else\'s order', async () => {
+    const t = setup()
+    for (const body of [
+      { type: 'new_order', order_id: ORDER },
+      { type: 'order_status', order_id: ORDER },
+      { type: 'dispute', order_id: ORDER },
+      { type: 'new_message', message_id: MESSAGE },
+    ]) {
+      expect((await t.call(STRANGER, body)).status).toBe(403)
+    }
+    expect(t.fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('the buyer cannot send the seller-only status email, and the seller cannot send new_order', async () => {
+    const t = setup()
+    expect((await t.call(BUYER, { type: 'order_status', order_id: ORDER })).status).toBe(403)
+    expect((await t.call(SELLER, { type: 'new_order', order_id: ORDER })).status).toBe(403)
+  })
+
+  it('a second dispute on the same order emails the seller again', async () => {
+    const w = world()
+    const t = setup({ w })
+    await t.call(BUYER, { type: 'dispute', order_id: ORDER })
+    w.disputes.push({ id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', order_id: ORDER, buyer_id: BUYER, seller_id: SELLER, reason: 'other', description: 'Again' })
+    await t.call(BUYER, { type: 'dispute', order_id: ORDER })
+    expect(t.sent().filter(m => m.to === 'ann@example.com')).toHaveLength(2)
+  })
+
+  it('the receiver of a message cannot re-notify it as if they sent it', async () => {
+    const t = setup()
+    expect((await t.call(SELLER, { type: 'new_message', message_id: MESSAGE })).status).toBe(403)
+  })
+
+  // Item names in the seller's email come from order_items.item_name, which the BUYER's
+  // browser writes (doc items 4 and 9). Escaping stops HTML, but a buyer can still put
+  // arbitrary text in a seller's inbox under our name. Fixed when place_order copies names
+  // from menu_items.
+  it.todo('KNOWN BUG (doc item 4/9): item names in new-order emails come from menu_items, not the buyer')
+})
