@@ -1,8 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
-  escapeHtml, money, emailHtml, ctaButton, newOrderSellerEmail, orderConfirmedBuyerEmail, statusEmail, newMessageEmail, disputeEmail,
+  escapeHtml, money, emailHtml, ctaButton, newOrderSellerEmail, orderReceivedBuyerEmail, statusEmail, newMessageEmail, disputeEmail,
 } from '../supabase/functions/send-notification/templates.ts'
-import * as templates from '../supabase/functions/send-notification/templates.ts'
 
 const APP = 'https://home-bake.pages.dev'
 const lines = [{ name: 'Lamington', qty: 2 }, { name: 'Scone', qty: 1 }]
@@ -32,8 +31,8 @@ describe('order email content', () => {
   })
 
   it('buyer email names the seller and labels delivery', () => {
-    const { html } = orderConfirmedBuyerEmail(APP, { sellerName: 'Ann B', lines, method: 'delivery', total: 20.5 })
-    expect(html).toContain('Thanks for ordering from <strong>Ann B</strong>')
+    const { html } = orderReceivedBuyerEmail(APP, { sellerName: 'Ann B', lines, method: 'delivery', total: 20.5 })
+    expect(html).toContain('We&#39;ve sent your order to Ann B')
     expect(html).toContain('2× Lamington<br/>1× Scone')
     expect(html).toContain('🚗 Delivery')
   })
@@ -41,7 +40,7 @@ describe('order email content', () => {
   // Was KNOWN BUG (item 11): totals are shown as money ("$12.00", currently "12.00")
   it('shows totals as money', () => {
     expect(newOrderSellerEmail(APP, { lines, method: 'pickup', total: 12 }).html).toContain('$12.00')
-    expect(orderConfirmedBuyerEmail(APP, { sellerName: 'A', lines, method: 'delivery', total: 20.5 }).html).toContain('$20.50')
+    expect(orderReceivedBuyerEmail(APP, { sellerName: 'A', lines, method: 'delivery', total: 20.5 }).html).toContain('$20.50')
     expect(money(3)).toBe('$3.00')
   })
 })
@@ -76,7 +75,7 @@ describe('escaping user text', () => {
 
   it.each([
     ['item names (seller email)', () => newOrderSellerEmail(APP, { lines: [{ name: evil, qty: 1 }], method: 'pickup', total: 1 }).html],
-    ['item and seller names (buyer email)', () => orderConfirmedBuyerEmail(APP, { sellerName: evil, lines: [{ name: evil, qty: 1 }], method: 'pickup', total: 1 }).html],
+    ['item and seller names (buyer email)', () => orderReceivedBuyerEmail(APP, { sellerName: evil, lines: [{ name: evil, qty: 1 }], method: 'pickup', total: 1 }).html],
     ['seller name (status email)', () => statusEmail(APP, 'confirmed', 'pickup', evil)!.html],
     ['names and message body (message email)', () => newMessageEmail(APP, { recipientFirstName: evil, senderFirstName: evil, orderId: 'abcdef1234', body: evil }).html],
     ['names, reason and description (dispute email)', () => disputeEmail(APP, { sellerFirstName: evil, buyerFirstName: evil, orderId: 'abcdef1234', reason: evil, description: evil }).html],
@@ -107,8 +106,9 @@ describe('message and dispute emails', () => {
 // "Order confirmed" — only the seller's Confirm does that. Expected: a new template
 // orderReceivedBuyerEmail(appUrl, { sellerName, lines, method, total }).
 describe('order-placed email wording (item 14)', () => {
-  it.fails('KNOWN BUG (item 14): order-placed email says "Order received" and names the baker', () => {
-    const em = (templates as Record<string, any>).orderReceivedBuyerEmail(APP, { sellerName: "Ann's Kitchen", lines, method: 'pickup', total: 12 })
+  // Was KNOWN BUG (item 14)
+  it('order-placed email says "Order received" and names the baker', () => {
+    const em = orderReceivedBuyerEmail(APP, { sellerName: "Ann's Kitchen", lines, method: 'pickup', total: 12 })
     expect(em.subject).toBe('🧾 Order received — HomeBaked')
     expect(em.html).toContain('We&#39;ve sent your order to Ann&#39;s Kitchen')
     expect(em.html).toContain('will confirm your order soon. We&#39;ll email you when they do.')

@@ -144,7 +144,7 @@ describe('send-notification: events', () => {
     expect(res.status).toBe(200)
     expect(t.sent().map(e => [e.to, e.subject])).toEqual([
       ['ann@example.com', '🛒 New order on HomeBaked!'],
-      ['buyer@example.com', '✅ Order confirmed — HomeBaked'],
+      ['buyer@example.com', '🧾 Order received — HomeBaked'],
     ])
     expect(t.sent()[0].html).toContain('2× Lamington, 1× Scone')
     expect(t.sent()[1].html).toContain("Ann&#39;s Kitchen")
@@ -411,9 +411,8 @@ describe('send-notification: follow-ups', () => {
   // browser writes (doc items 4 and 9). Escaping stops HTML, but a buyer can still put
   // arbitrary text in a seller's inbox under our name. Fixed when place_order copies names
   // from menu_items.
-  // Item 14: when the order-placed email is renamed, also update the subject asserted in
-  // 'new_order emails the seller and sends the buyer a confirmation' above.
-  it.fails('KNOWN BUG (item 14): new_order sends the buyer "Order received", not "Order confirmed"', async () => {
+  // Was KNOWN BUG (item 14)
+  it('new_order sends the buyer "Order received", not "Order confirmed"', async () => {
     const t = setup()
     await t.call(BUYER, { type: 'new_order', order_id: ORDER })
     expect(t.sent().find(e => e.to === 'buyer@example.com')?.subject).toBe('🧾 Order received — HomeBaked')

@@ -50,15 +50,17 @@ export function newOrderSellerEmail(appUrl: string, { lines, method, total }: { 
   };
 }
 
-export function orderConfirmedBuyerEmail(appUrl: string, { sellerName, lines, method, total }: { sellerName: string; lines: Line[]; method: string; total: number }): Email {
+// Email to the buyer when they place an order (item 14). The order is not confirmed yet:
+// only the seller's Confirm sends "Order confirmed" (statusEmail below).
+export function orderReceivedBuyerEmail(appUrl: string, { sellerName, lines, method, total }: { sellerName: string; lines: Line[]; method: string; total: number }): Email {
   return {
-    subject: "✅ Order confirmed — HomeBaked",
-    html: emailHtml(appUrl, "Your order is confirmed!",
-      `<p>Thanks for ordering from <strong>${escapeHtml(sellerName)}</strong>!</p>
-             <p style="background:#fef3c7;padding:12px;border-radius:8px">${lines.map(l => `${l.qty}× ${escapeHtml(l.name)}`).join("<br/>")}</p>
+    subject: "🧾 Order received — HomeBaked",
+    html: emailHtml(appUrl, escapeHtml(`We've sent your order to ${sellerName}`),
+      `<p style="background:#fef3c7;padding:12px;border-radius:8px">${lines.map(l => `${l.qty}× ${escapeHtml(l.name)}`).join("<br/>")}</p>
              <p><strong>Method:</strong> ${methodLabel(method)}<br/>
              <strong>Total:</strong> ${money(total)}</p>
-             <p>The seller will confirm your order shortly. You can message them in the app.</p>
+             <p>${escapeHtml(`${sellerName} will confirm your order soon. We'll email you when they do.`)}</p>
+             <p>You can message them in the app.</p>
              ${ctaButton(appUrl, "View Order", 8)}`),
   };
 }

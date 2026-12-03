@@ -6,7 +6,7 @@
 // email, checks that person's notification_prefs, builds the email from templates and
 // sends it with Resend. The browser never supplies an address, subject or HTML.
 import {
-  newOrderSellerEmail, orderConfirmedBuyerEmail, statusEmail, newMessageEmail, disputeEmail, type Email,
+  newOrderSellerEmail, orderReceivedBuyerEmail, statusEmail, newMessageEmail, disputeEmail, type Email,
 } from "./templates.ts";
 
 export const DEFAULT_FROM = "HomeBaked <notifications@homebaked.com.au>";
@@ -117,7 +117,7 @@ export function createHandler({
       const lines = order.items.map(i => ({ name: i.item_name, qty: i.quantity }));
       return [
         { key: `new_order:${order.id}:seller`, userId: order.seller_id, pref: "email_new_order", email: newOrderSellerEmail(appUrl, { lines, method: order.method, total: order.total }) },
-        { key: `new_order:${order.id}:buyer`, userId: order.buyer_id, pref: "email_order_update", email: orderConfirmedBuyerEmail(appUrl, { sellerName: seller?.name || "your baker", lines, method: order.method, total: order.total }) },
+        { key: `new_order:${order.id}:buyer`, userId: order.buyer_id, pref: "email_order_update", email: orderReceivedBuyerEmail(appUrl, { sellerName: seller?.name || "your baker", lines, method: order.method, total: order.total }) },
       ];
     },
 
