@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { supabase } from "./supabaseClient";
-import { sendEmailIfEnabled as sendEmailIfEnabledLib, emailHtml } from "./lib/email.js";
+import { notify } from "./lib/email.js";
 import { createOrders, sendOrderEmails, nextStatuses, updateOrderStatus } from "./lib/orders.js";
 
 const I = ({ d, s = 20, c = "currentColor" }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={d}/></svg>;
@@ -181,7 +181,7 @@ export default function App(){
     const{ok,placed}=await createOrders(supabase,{buyerId:session.user.id,items,method,addr});
     if(!ok){showToast("Couldn't place your order — please try again");return null;}
     // Fire notification emails in the background — the buyer doesn't wait on Resend.
-    sendOrderEmails(supabase,placed,method,session.user.id,session.user.email);
+    sendOrderEmails(supabase,placed);
     return true;
   }
   // ─── Places Search ────────────────────────────────────────────────────────
@@ -195,9 +195,6 @@ export default function App(){
   const handleGoogleLogin=async()=>{const{error}=await supabase.auth.signInWithOAuth({provider:"google",options:{redirectTo:window.location.origin}});if(error)setAuthErr(error.message);};
   const handleLogout=async()=>{await supabase.auth.signOut();setProfile(null);setCart([]);setOrder(null);setTab("browse");setView(null);setChosenSuburb(null);};
   const requireAuth=(returnTo)=>{if(!session){setAuthReturnTo(returnTo);setShowAuth(true);setAuthScreen("login");return false;}return true;};
-
-  // ─── Email Helpers (logic lives in src/lib/email.js) ─────────────────────
-  const sendEmailIfEnabled=(userId,prefKey,to,subject,html)=>sendEmailIfEnabledLib(supabase,userId,prefKey,to,subject,html);
 
   // ─── Helpers ──────────────────────────────────────────────────────────────
   const showToast=msg=>{setToast(msg);setTimeout(()=>setToast(null),2500);};
@@ -619,20 +616,10 @@ export default function App(){
       console.log("[sendMessage] Called — input:",msgInput.trim(),"orderId:",activeOrder?.id);
       if(!msgInput.trim()||!activeOrder)return;
       const receiverId=activeOrder.buyer_id===session.user.id?activeOrder.seller_id:activeOrder.buyer_id;
-      await supabase.from("messages").insert({order_id:activeOrder.id,sender_id:session.user.id,receiver_id:receiverId,body:msgInput.trim()});
-      // Email recipient about new message
-      const{data:receiverProfile}=await supabase.from("profiles").select("email,first_name").eq("id",receiverId).single();
-      if(receiverProfile?.email){
-        await sendEmailIfEnabled(receiverId,"email_new_message",receiverProfile.email,
-          "💬 New message on HomeBaked",
-          emailHtml("You have a new message",
-            `<p>Hi ${receiverProfile.first_name||"there"},</p>
-             <p><strong>${profile.first_name}</strong> sent you a message about order #${activeOrder.id.slice(0,8)}:</p>
-             <p style="background:#f5f5f4;padding:12px;border-radius:8px;font-style:italic">"${msgInput.trim().slice(0,200)}"</p>
-             <a href="https://home-bake.pages.dev" style="display:inline-block;margin-top:12px;padding:10px 20px;background:#c2410c;color:#fff;border-radius:8px;text-decoration:none;font-weight:600">Reply in App</a>`
-          )
-        );
-      }
+      const{data:sent,error:sendErr}=await supabase.from("messages").insert({order_id:activeOrder.id,sender_id:session.user.id,receiver_id:receiverId,body:msgInput.trim()}).select("id").single();
+      if(sendErr){showToast("Couldn't send your message — please try again");return;}
+      // Email the recipient (the email function checks their notification settings)
+      notify(supabase,"new_message",{message_id:sent.id});
       setMsgInput("");loadMessages(activeOrder.id);
     };
 
@@ -698,21 +685,8 @@ export default function App(){
             await supabase.from("orders").update({status:"disputed"}).eq("id",reportingOrder.id);
             const reasonLabels={wrong_item:"wrong item received",quality_issue:"quality not as described",damaged:"item arrived damaged",not_received:"order not received",other:"an issue"};
             await supabase.from("messages").insert({order_id:reportingOrder.id,sender_id:session.user.id,receiver_id:reportingOrder.seller_id,body:`⚠️ Issue reported: ${reasonLabels[disputeReason]||"an issue"}. "${disputeDesc.trim().slice(0,200)}". Please respond to resolve this.`});
-            // Email seller about dispute
-            const{data:sellerProfile}=await supabase.from("profiles").select("email,first_name").eq("id",reportingOrder.seller_id).single();
-            if(sellerProfile?.email){
-              await sendEmailIfEnabled(reportingOrder.seller_id,"email_dispute",sellerProfile.email,
-                "⚠️ A buyer has reported an issue — HomeBaked",
-                emailHtml("A buyer reported an issue with their order",
-                  `<p>Hi ${sellerProfile.first_name||"there"},</p>
-                   <p><strong>${profile.first_name}</strong> has reported an issue with order #${reportingOrder.id.slice(0,8)}:</p>
-                   <p><strong>Reason:</strong> ${reasonLabels[disputeReason]||disputeReason}</p>
-                   <p style="background:#fef2f2;padding:12px;border-radius:8px">"${disputeDesc.trim().slice(0,300)}"</p>
-                   <p>Please log in and message the buyer to resolve this.</p>
-                   <a href="https://home-bake.pages.dev" style="display:inline-block;margin-top:12px;padding:10px 20px;background:#c2410c;color:#fff;border-radius:8px;text-decoration:none;font-weight:600">Respond Now</a>`
-                )
-              );
-            }
+            // Email seller about dispute (the email function checks their notification settings)
+            notify(supabase,"dispute",{order_id:reportingOrder.id});
             setDisputeSubmitting(false);setReportingOrder(null);setDisputeReason("");setDisputeDesc("");
             loadOrders();showToast("Issue reported — the seller has been notified");
           }}>{disputeSubmitting?"Submitting...":"Submit Report"}</button>
@@ -914,7 +888,7 @@ export default function App(){
                 {[{status:"confirmed",label:"✓ Confirm",bg:"#dbeafe",fg:"#1e40af"},{status:"ready",label:o.method==="pickup"?"📦 Ready for Pickup":"🚗 Out for Delivery",bg:"#fef3c7",fg:"#92400e"},{status:"completed",label:"✅ Completed",bg:t.okBg,fg:"#166534"},{status:"cancelled",label:"✕ Cancel",bg:"#fef2f2",fg:t.no}]
                 .filter(st=>nextStatuses(o.status).includes(st.status))
                 .map(st=><button key={st.status} onClick={async()=>{
-                  await updateOrderStatus(supabase,{order:o,status:st.status,sellerId:session.user.id,sellerName:profile.name});
+                  await updateOrderStatus(supabase,{order:o,status:st.status,sellerId:session.user.id});
                   loadOrders();showToast(`Order ${st.status}`);
                 }} style={{padding:"6px 12px",borderRadius:20,fontSize:12,fontWeight:600,border:"none",cursor:"pointer",background:st.bg,color:st.fg}}>{st.label}</button>)}
               </div>

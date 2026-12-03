@@ -1,4 +1,65 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createHandler } from "./handler.ts";
+// Deno entry point. Wires the handler to Resend and a service-role Supabase client.
+// The service role bypasses RLS, which is what lets this function read the other
+// party's email and notification_prefs; the handler checks the caller is on the order.
+import { createClient } from "npm:@supabase/supabase-js@2";
+import { createHandler, type Db, type PrefKey, DEFAULT_ALLOWED_ORIGINS, DEFAULT_APP_URL, DEFAULT_FROM } from "./handler.ts";
 
-serve(createHandler({ apiKey: Deno.env.get("RESEND_API_KEY")! }));
+const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
+  auth: { persistSession: false, autoRefreshToken: false },
+});
+
+function check<T>({ data, error }: { data: T; error: { message: string } | null }): T {
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+const db: Db = {
+  async getOrder(id) {
+    const order = check(await admin.from("orders")
+      .select("id,buyer_id,seller_id,method,status,total,order_items(item_name,quantity)")
+      .eq("id", id).maybeSingle());
+    if (!order) return null;
+    const { order_items, ...rest } = order as typeof order & { order_items: { item_name: string; quantity: number }[] };
+    return { ...rest, total: Number(rest.total), items: order_items || [] };
+  },
+  async getProfile(id) {
+    return check(await admin.from("profiles").select("email,first_name,name").eq("id", id).maybeSingle());
+  },
+  async getPref(userId, key: PrefKey) {
+    const row = check(await admin.from("notification_prefs").select(key).eq("id", userId).maybeSingle()) as Record<string, boolean> | null;
+    return row ? row[key] !== false : null;
+  },
+  async getMessage(id) {
+    return check(await admin.from("messages").select("id,order_id,sender_id,receiver_id,body").eq("id", id).maybeSingle());
+  },
+  async getLatestDispute(orderId, buyerId) {
+    return check(await admin.from("disputes").select("id,order_id,buyer_id,seller_id,reason,description")
+      .eq("order_id", orderId).eq("buyer_id", buyerId).order("created_at", { ascending: false }).limit(1).maybeSingle());
+  },
+  async countRecentRequests(userId, sinceIso) {
+    const { count, error } = await admin.from("email_log").select("id", { count: "exact", head: true })
+      .eq("user_id", userId).gte("created_at", sinceIso);
+    if (error) throw new Error(error.message);
+    return count ?? 0;
+  },
+  async logRequest(entry) {
+    const { error } = await admin.from("email_log").insert(entry);
+    if (error?.code === "23505") return false; // dedupe_key already logged
+    if (error) throw new Error(error.message);
+    return true;
+  },
+};
+
+const origins = Deno.env.get("ALLOWED_ORIGINS");
+
+Deno.serve(createHandler({
+  apiKey: Deno.env.get("RESEND_API_KEY") ?? "",
+  db,
+  getUserId: async token => {
+    const { data, error } = await admin.auth.getUser(token);
+    return error ? null : data.user?.id ?? null;
+  },
+  from: Deno.env.get("EMAIL_FROM") || DEFAULT_FROM,
+  appUrl: Deno.env.get("APP_URL") || DEFAULT_APP_URL,
+  allowedOrigins: origins ? origins.split(",").map(s => s.trim()).filter(Boolean) : DEFAULT_ALLOWED_ORIGINS,
+}));

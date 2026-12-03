@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   DELIVERY_FEE, groupCartBySeller, sellerOrderTotal, createOrders, sendOrderEmails,
-  newOrderSellerEmail, orderConfirmedBuyerEmail, nextStatuses, statusChatMessage, statusEmail, updateOrderStatus,
+  nextStatuses, statusChatMessage, updateOrderStatus,
 } from '../src/lib/orders.js'
 import { fakeSupabase, NO_ROWS } from './fakeSupabase.js'
 
@@ -134,77 +134,21 @@ describe('createOrders', () => {
 })
 
 // ─── New-order emails ────────────────────────────────────────────────────────
+// Who gets emailed, opt-outs and email content are decided by the edge function now:
+// see tests/send-notification.test.ts and tests/email-templates.test.ts.
 describe('sendOrderEmails', () => {
-  const placedFor = (...groups) => groups.map(([seller, items, total]) => ({ g: { seller, items }, total }))
-
-  it('emails the seller (email_new_order) and the buyer (email_order_update)', async () => {
+  it('sends one new_order event per placed order, and nothing else', async () => {
     const sb = happyBackend()
-    await sendOrderEmails(sb, placedFor([ann, [{ item: lamington, qty: 2 }], 9]), 'pickup', BUYER, BUYER_EMAIL)
-
-    expect(sb.invokes.map(i => [i.body.to, i.body.subject])).toEqual([
-      ['ann@example.com', '🛒 New order on HomeBaked!'],
-      [BUYER_EMAIL, '✅ Order confirmed — HomeBaked'],
-    ])
-    const prefLookups = sb.find('notification_prefs', 'select').map(c => [c.filters.id, c.columns])
-    expect(prefLookups).toEqual([['seller-ann', 'email_new_order'], [BUYER, 'email_order_update']])
+    await sendOrderEmails(sb, [{ orderId: 'order-1' }, { orderId: 'order-2' }])
+    expect(sb.invokes.map(i => i.body)).toEqual([{ type: 'new_order', order_id: 'order-1' }, { type: 'new_order', order_id: 'order-2' }])
+    expect(sb.calls).toHaveLength(0) // no profile or prefs lookups from the browser
   })
 
-  it('sends one seller email and one buyer email per seller', async () => {
-    const sb = happyBackend()
-    await sendOrderEmails(sb, placedFor([ann, [{ item: lamington, qty: 1 }], 4.5], [bob, [{ item: brownie, qty: 1 }], 5]), 'pickup', BUYER, BUYER_EMAIL)
-    expect(sb.emailsTo('ann@example.com')).toHaveLength(1)
-    expect(sb.emailsTo('bob@example.com')).toHaveLength(1)
-    expect(sb.emailsTo(BUYER_EMAIL)).toHaveLength(2)
-  })
-
-  it('still emails the buyer when the seller has no email on file', async () => {
-    const sb = happyBackend(q => (q.table === 'profiles' ? { data: { email: null } } : undefined))
-    await sendOrderEmails(sb, placedFor([ann, [{ item: scone, qty: 1 }], 3]), 'pickup', BUYER, BUYER_EMAIL)
-    expect(sb.invokes.map(i => i.body.to)).toEqual([BUYER_EMAIL])
-  })
-
-  it('does not email a seller who has opted out (when their pref is readable)', async () => {
-    const sb = happyBackend(q => (q.table === 'notification_prefs' ? { data: { [q.columns]: q.filters.id !== 'seller-ann' } } : undefined))
-    await sendOrderEmails(sb, placedFor([ann, [{ item: scone, qty: 1 }], 3]), 'pickup', BUYER, BUYER_EMAIL)
-    expect(sb.emailsTo('ann@example.com')).toHaveLength(0)
-    expect(sb.emailsTo(BUYER_EMAIL)).toHaveLength(1)
-  })
-
-  it('a failure for one seller does not stop emails for the next', async () => {
-    const sb = happyBackend(q => { if (q.table === 'profiles' && q.filters.id === 'seller-ann') throw new Error('boom') })
-    await expect(sendOrderEmails(sb, placedFor([ann, [{ item: scone, qty: 1 }], 3], [bob, [{ item: brownie, qty: 1 }], 5]), 'pickup', BUYER, BUYER_EMAIL)).resolves.toBeUndefined()
-    expect(sb.emailsTo('bob@example.com')).toHaveLength(1)
-  })
-})
-
-describe('order email content', () => {
-  const lines = [{ item: lamington, qty: 2 }, { item: scone, qty: 1 }]
-
-  it('seller email lists items, method and total', () => {
-    const { html } = newOrderSellerEmail({ lines, method: 'pickup', total: 12 })
-    expect(html).toContain('2× Lamington, 1× Scone')
-    expect(html).toContain('📦 Pickup')
-    expect(html).toContain('12.00')
-  })
-
-  it('buyer email names the seller and labels delivery', () => {
-    const { html } = orderConfirmedBuyerEmail({ sellerName: "Ann's Kitchen", lines, method: 'delivery', total: 20.5 })
-    expect(html).toContain("Thanks for ordering from <strong>Ann's Kitchen</strong>")
-    expect(html).toContain('2× Lamington<br/>1× Scone')
-    expect(html).toContain('🚗 Delivery')
-  })
-
-  it.fails('KNOWN BUG: totals are shown as money ("$12.00", currently "12.00")', () => {
-    expect(newOrderSellerEmail({ lines, method: 'pickup', total: 12 }).html).toContain('$12.00')
-  })
-
-  // Item names come straight from the seller's menu form and are pasted into HTML
-  // emails unescaped, so a seller can inject markup/links into buyer emails.
-  it.fails('KNOWN BUG: user-supplied names are HTML-escaped in emails', () => {
-    const evil = { id: 'x', name: '<a href="https://phish.example">Click to claim refund</a>', price: 1 }
-    const { html } = orderConfirmedBuyerEmail({ sellerName: '<b>x</b>', lines: [{ item: evil, qty: 1 }], method: 'pickup', total: 1 })
-    expect(html).not.toContain('<a href="https://phish.example">')
-    expect(html).not.toContain('<b>x</b>')
+  it('a failure for one order does not stop the next', async () => {
+    let n = 0
+    const sb = fakeSupabase(undefined, () => { if (n++ === 0) throw new Error('boom'); return { data: {}, error: null } })
+    await expect(sendOrderEmails(sb, [{ orderId: 'order-1' }, { orderId: 'order-2' }])).resolves.toBeUndefined()
+    expect(sb.invokes).toHaveLength(2)
   })
 })
 
@@ -224,32 +168,27 @@ describe('nextStatuses', () => {
   })
 })
 
-describe('status messages & emails', () => {
+describe('status chat messages', () => {
   it.each([
-    ['confirmed', 'pickup', 'Your order has been confirmed! 🎉', '✅ Order confirmed — HomeBaked'],
-    ['ready', 'pickup', 'Your order is ready for pickup! 📦', '📦 Ready for pickup — HomeBaked'],
-    ['ready', 'delivery', 'Your order is out for delivery! 🚗', '🚗 Out for delivery — HomeBaked'],
-    ['completed', 'pickup', 'Order complete! Thanks for supporting local bakers 🍰', '🍰 Order complete — HomeBaked'],
-    ['cancelled', 'delivery', 'Unfortunately this order has been cancelled. Please message for details.', 'Order cancelled — HomeBaked'],
-  ])('%s (%s)', (status, method, chat, subject) => {
+    ['confirmed', 'pickup', 'Your order has been confirmed! 🎉'],
+    ['ready', 'pickup', 'Your order is ready for pickup! 📦'],
+    ['ready', 'delivery', 'Your order is out for delivery! 🚗'],
+    ['completed', 'pickup', 'Order complete! Thanks for supporting local bakers 🍰'],
+    ['cancelled', 'delivery', 'Unfortunately this order has been cancelled. Please message for details.'],
+  ])('%s (%s)', (status, method, chat) => {
     expect(statusChatMessage(status, method)).toBe(chat)
-    const em = statusEmail(status, method, "Ann's Kitchen")
-    expect(em.subject).toBe(subject)
-    expect(em.html).toContain("<strong>Ann's Kitchen</strong>")
-    expect(em.html).toContain('View Order')
   })
 
-  it('unknown statuses get a generic chat message and no email', () => {
+  it('unknown statuses get a generic chat message', () => {
     expect(statusChatMessage('weird', 'pickup')).toBe('Order status updated to weird')
-    expect(statusEmail('weird', 'pickup', 'Ann')).toBeNull()
   })
 })
 
 describe('updateOrderStatus', () => {
   const order = { id: 'order-1', buyer_id: BUYER, seller_id: 'seller-ann', method: 'pickup' }
-  const run = (sb, status = 'confirmed') => updateOrderStatus(sb, { order, status, sellerId: 'seller-ann', sellerName: "Ann's Kitchen" })
+  const run = (sb, status = 'confirmed') => updateOrderStatus(sb, { order, status, sellerId: 'seller-ann' })
 
-  it('updates the order, messages the buyer and emails them', async () => {
+  it('updates the order, messages the buyer and asks the email function to email them', async () => {
     const sb = happyBackend()
     await run(sb, 'ready')
 
@@ -257,15 +196,7 @@ describe('updateOrderStatus', () => {
     expect(sb.find('messages', 'insert')[0].payload).toEqual({
       order_id: 'order-1', sender_id: 'seller-ann', receiver_id: BUYER, body: 'Your order is ready for pickup! 📦',
     })
-    expect(sb.find('notification_prefs', 'select')[0]).toMatchObject({ columns: 'email_order_update', filters: { id: BUYER } })
-    expect(sb.invokes.map(i => [i.body.to, i.body.subject])).toEqual([[BUYER_EMAIL, '📦 Ready for pickup — HomeBaked']])
-  })
-
-  it('skips the email when the buyer has no email on file', async () => {
-    const sb = happyBackend(q => (q.table === 'profiles' ? { data: null, error: NO_ROWS } : undefined))
-    await run(sb)
-    expect(sb.invokes).toHaveLength(0)
-    expect(sb.find('messages', 'insert')).toHaveLength(1)
+    expect(sb.invokes.map(i => i.body)).toEqual([{ type: 'order_status', order_id: 'order-1' }])
   })
 
   // No error check on the update: if it's rejected (RLS, network) the buyer is

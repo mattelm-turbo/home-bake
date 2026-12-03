@@ -1,0 +1,6 @@
+# Only settings this repo relies on. Deploy functions from supabase/functions/ only;
+# never edit them in the Supabase dashboard (the repo is the source of truth).
+
+[functions.send-notification]
+# Reject requests without a valid user access token before the function runs.
+verify_jwt = true
