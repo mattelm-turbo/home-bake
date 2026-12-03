@@ -40,11 +40,16 @@ any rewrite silently dropped behaviour until you've checked it didn't.
 ## Tests are part of the gate
 
 - Run `npm test` and `npm run lint`. If either fails, the verdict is BLOCK.
-- `src/App.test.jsx` has a "known bugs" block of `test.fails(...)`. If one starts failing,
-  the bug was fixed: the PR must change it to `test(...)`. A `test.fails` turned into `test.skip`,
-  deleted, or loosened without a fix is a BLOCK.
+- Known bugs are `it.fails`/`test.fails` tests named `KNOWN BUG (item N): …` or `BUG: …`, in
+  `tests/` and `src/`. If one starts failing, the bug was fixed: the PR must change it to a plain
+  `it`/`test`. A known-bug test turned into a skip, deleted, or loosened without a fix is a BLOCK.
+- Any change to test configuration (`vitest.config.js`, the `test:` block of `vite.config.js`,
+  `include`/`exclude`) that could stop existing test files from running is a BLOCK unless the PR
+  says why.
 - Deleting or weakening any existing test (fewer assertions, looser matchers, removed cases)
   without a stated reason is a BLOCK.
+- The QA work queue is the "HomeBaked: Order & Email Fixes" doc. When a PR or commit says it fixes
+  a doc item, check that a test proves it. Flag any item claimed done with no test.
 - A PR that changes behaviour in the flows listed under (1) without adding or updating a test
   should be BLOCKed unless the change is trivially safe. Say what test is missing.
 
