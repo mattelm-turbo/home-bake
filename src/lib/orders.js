@@ -116,7 +116,8 @@ const DISPUTE_OUTCOMES = {
   refund: { status: "cancelled", resolution: "refund_offered", body: "💰 A refund has been offered for this order. Please arrange directly." },
 };
 
-// Seller closes a dispute: "resolved" completes the order, "refund" cancels it.
+// Seller closes a dispute: "resolved" completes the order, "refund" cancels it, and the
+// buyer is emailed the new status once it has saved.
 // The dispute is closed first, then the order: if the order update fails the buttons
 // stay on screen, and pressing again is safe (no open dispute is left to close).
 export async function resolveDispute(supabase, { order, sellerId, outcome }) {
@@ -135,6 +136,8 @@ export async function resolveDispute(supabase, { order, sellerId, outcome }) {
   }
   const { error: msgErr } = await supabase.from("messages").insert({ order_id: order.id, sender_id: sellerId, receiver_id: order.buyer_id, body: o.body });
   if (msgErr) console.error("Dispute chat message failed:", msgErr);
+  // Item 21: email the buyer the outcome ("Order complete" or "Order cancelled").
+  await notify(supabase, "order_status", { order_id: order.id });
   return { ok: true };
 }
 

@@ -173,6 +173,18 @@ describe('send-notification: events', () => {
     expect(t.fetchImpl).not.toHaveBeenCalled()
   })
 
+  // Item 21: Mark Resolved completes a disputed order and Offer Refund cancels it; the
+  // app then sends order_status, and the buyer gets the matching email.
+  it.each([
+    ['completed', '🍰 Order complete — HomeBaked'],
+    ['cancelled', 'Order cancelled — HomeBaked'],
+  ])('a resolved dispute (order now %s) emails the buyer', async (status, subject) => {
+    const t = setup()
+    t.w.orders[ORDER].status = status
+    expect((await t.call(SELLER, { type: 'order_status', order_id: ORDER })).status).toBe(200)
+    expect(t.sent().map(e => [e.to, e.subject])).toEqual([['buyer@example.com', subject]])
+  })
+
   it('new_message emails the receiver with the stored message text', async () => {
     const t = setup()
     await t.call(BUYER, { type: 'new_message', message_id: MESSAGE })

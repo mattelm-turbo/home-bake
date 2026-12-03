@@ -291,11 +291,20 @@ describe('resolveDispute', () => {
     expect(sb.find('messages', 'insert')[0].payload.body).toMatch(body)
   })
 
+  // Item 21: the buyer is emailed the outcome. The edge function sends the status email
+  // for the order's new status ("Order complete" or "Order cancelled").
+  it.each(['resolved', 'refund'])('%s: emails the buyer once the order has saved', async outcome => {
+    const sb = happyBackend()
+    await resolveDispute(sb, { order, sellerId: 'seller-ann', outcome })
+    expect(sb.invokes.map(i => [i.name, i.body])).toEqual([['send-notification', { type: 'order_status', order_id: 'order-1' }]])
+  })
+
   it('stops if closing the dispute fails: the order and chat are untouched', async () => {
     const sb = happyBackend(q => (q.table === 'disputes' ? { error: { message: 'network' } } : undefined))
     vi.spyOn(console, 'error').mockImplementation(() => {})
     expect((await resolveDispute(sb, { order, sellerId: 'seller-ann', outcome: 'resolved' })).ok).toBe(false)
     expect(sb.calls.map(c => c.table)).toEqual(['disputes'])
+    expect(sb.invokes).toHaveLength(0)
   })
 
   it('stops if the order update fails: no message is posted', async () => {
@@ -303,6 +312,7 @@ describe('resolveDispute', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     expect((await resolveDispute(sb, { order, sellerId: 'seller-ann', outcome: 'refund' })).ok).toBe(false)
     expect(sb.find('messages', 'insert')).toHaveLength(0)
+    expect(sb.invokes).toHaveLength(0)
   })
 })
 
