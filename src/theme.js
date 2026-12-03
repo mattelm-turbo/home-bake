@@ -1,0 +1,64 @@
+import { useState, useEffect } from "react";
+
+// Shared constants, styles and hooks used by App and the screens (item 16).
+export const ic = {
+  home:"M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",search:"M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.35-4.35",
+  user:"M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
+  cart:"M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6",
+  back:"M19 12H5M12 19l-7-7 7-7",store:"M3 9l1-4h16l1 4M3 9v11h18V9M9 21V9M15 21V9",
+  cam:"M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
+  loc:"M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0zM12 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+  zap:"M13 2L3 14h9l-1 10 10-12h-9l1-10z",shield:"M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z",
+  trash:"M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2",
+  edit:"M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z",
+  logout:"M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9",
+  x:"M18 6L6 18M6 6l12 12",
+  cog:"M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z",
+};
+
+export const SIGNUPS_ENABLED = true;
+export const CATS = ["Cakes","Biscuits","Preserves","Slices","Pastries","Sweets"];
+export const EMOJIS = ["🍰","🧁","🍪","🫙","🍫","🥐","🍓","🍋","🍊","🎂","🍯","🥜"];
+export const ALLERGENS = ["Gluten","Eggs","Dairy","Tree Nuts","Peanuts","Soy","Sesame"];
+
+export const CUISINES = [
+  {name:"Australian",flag:"🇦🇺"},{name:"Italian",flag:"🇮🇹"},{name:"French",flag:"🇫🇷"},
+  {name:"Greek",flag:"🇬🇷"},{name:"Turkish",flag:"🇹🇷"},{name:"Lebanese",flag:"🇱🇧"},
+  {name:"Indian",flag:"🇮🇳"},{name:"Chinese",flag:"🇨🇳"},{name:"Japanese",flag:"🇯🇵"},
+  {name:"Korean",flag:"🇰🇷"},{name:"Thai",flag:"🇹🇭"},{name:"Vietnamese",flag:"🇻🇳"},
+  {name:"Malaysian",flag:"🇲🇾"},{name:"Indonesian",flag:"🇮🇩"},{name:"Filipino",flag:"🇵🇭"},
+  {name:"Mexican",flag:"🇲🇽"},{name:"American",flag:"🇺🇸"},{name:"British",flag:"🇬🇧"},
+  {name:"German",flag:"🇩🇪"},{name:"Polish",flag:"🇵🇱"},{name:"Dutch",flag:"🇳🇱"},
+  {name:"Portuguese",flag:"🇵🇹"},{name:"Spanish",flag:"🇪🇸"},{name:"Croatian",flag:"🇭🇷"},
+  {name:"Serbian",flag:"🇷🇸"},{name:"South African",flag:"🇿🇦"},{name:"Mauritian",flag:"🇲🇺"},
+  {name:"Sri Lankan",flag:"🇱🇰"},{name:"Pakistani",flag:"🇵🇰"},{name:"Bangladeshi",flag:"🇧🇩"},
+  {name:"Persian",flag:"🇮🇷"},{name:"Egyptian",flag:"🇪🇬"},{name:"Moroccan",flag:"🇲🇦"},
+  {name:"Ethiopian",flag:"🇪🇹"},{name:"Samoan",flag:"🇼🇸"},{name:"Tongan",flag:"🇹🇴"},
+  {name:"Fijian",flag:"🇫🇯"},{name:"New Zealand",flag:"🇳🇿"},{name:"Other",flag:"🏳️"},
+];
+
+export function getDistance(lat1,lng1,lat2,lng2){const R=6371,dLat=(lat2-lat1)*Math.PI/180,dLng=(lng2-lng1)*Math.PI/180;const a=Math.sin(dLat/2)**2+Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLng/2)**2;return R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));}
+
+export function useBreakpoint(){const[w,setW]=useState(typeof window!=="undefined"?window.innerWidth:400);useEffect(()=>{const h=()=>setW(window.innerWidth);window.addEventListener("resize",h);return()=>window.removeEventListener("resize",h);},[]);return{mobile:w<640,tablet:w>=640&&w<1024,desktop:w>=1024};}
+
+// Completed orders shown per page on the account Overview.
+export const COMPLETED_PAGE_SIZE=10;
+export const t={bg:"#faf7f2",card:"#fff",pri:"#c2410c",priL:"#fed7aa",acc:"#ea580c",txt:"#1c1917",mut:"#78716c",lit:"#a8a29e",bdr:"#e7e5e4",ok:"#16a34a",okBg:"#dcfce7",no:"#dc2626",r:"14px",rs:"10px",sh:"0 1px 3px rgba(0,0,0,0.06)",shLg:"0 4px 16px rgba(0,0,0,0.08)"};
+export const mkCss=bp=>{const mob=bp.mobile,px=mob?16:bp.tablet?24:32;return{
+  page:{fontFamily:"'Inter',-apple-system,sans-serif",background:t.bg,minHeight:"100vh",color:t.txt,paddingBottom:mob?"calc(92px + env(safe-area-inset-bottom, 0px))":24},
+  shell:{maxWidth:bp.desktop?1200:bp.tablet?768:"100%",margin:"0 auto",padding:mob?0:"0 16px"},
+  nav:mob?{position:"fixed",bottom:0,left:0,right:0,background:t.card,borderTop:`1px solid ${t.bdr}`,display:"flex",zIndex:100,padding:"6px 0 env(safe-area-inset-bottom,8px)"}:{position:"sticky",top:0,background:"rgba(250,247,242,0.95)",backdropFilter:"blur(12px)",borderBottom:`1px solid ${t.bdr}`,display:"flex",alignItems:"center",gap:8,padding:"12px 32px",zIndex:100,marginBottom:16},
+  navB:a=>mob?{flex:1,display:"flex",flexDirection:"column",alignItems:"center",gap:2,padding:"6px 0",border:"none",background:"none",color:a?t.acc:t.lit,fontSize:10,fontWeight:a?600:400,cursor:"pointer"}:{display:"flex",alignItems:"center",gap:6,padding:"8px 16px",borderRadius:t.rs,border:"none",background:a?t.priL:"transparent",color:a?t.pri:t.mut,fontSize:14,fontWeight:a?600:500,cursor:"pointer"},
+  hdr:{padding:`16px ${px}px`,display:"flex",alignItems:"center",gap:12},hdrT:{fontSize:mob?20:24,fontWeight:700,flex:1},
+  bck:{background:"none",border:"none",cursor:"pointer",color:t.txt,padding:4},sec:{padding:`0 ${px}px`},
+  grid:{display:"grid",gridTemplateColumns:bp.desktop?"1fr 1fr":bp.tablet?"1fr 1fr":"1fr",gap:12},
+  menuGrid:{display:"grid",gridTemplateColumns:bp.desktop?"1fr 1fr 1fr":bp.tablet?"1fr 1fr":"1fr",gap:12},
+  card:{background:t.card,borderRadius:t.r,boxShadow:t.sh,overflow:"hidden"},
+  badge:(bg,fg)=>({display:"inline-flex",alignItems:"center",gap:4,padding:"3px 10px",borderRadius:20,fontSize:11,fontWeight:600,background:bg,color:fg}),
+  btn:p=>({padding:mob?"12px 24px":"14px 28px",borderRadius:t.rs,border:"none",background:p?t.pri:t.card,color:p?"#fff":t.txt,fontWeight:600,fontSize:14,cursor:"pointer",boxShadow:p?"none":`inset 0 0 0 1.5px ${t.bdr}`,width:"100%"}),
+  btnS:p=>({padding:"8px 14px",borderRadius:t.rs,border:"none",background:p?t.pri:"transparent",color:p?"#fff":t.acc,fontWeight:600,fontSize:12,cursor:"pointer",boxShadow:p?"none":`inset 0 0 0 1.5px ${t.bdr}`}),
+  inp:{width:"100%",padding:"12px 14px",borderRadius:t.rs,border:`1.5px solid ${t.bdr}`,fontSize:14,background:t.card,outline:"none",boxSizing:"border-box",fontFamily:"inherit"},
+  ta:{width:"100%",padding:"12px 14px",borderRadius:t.rs,border:`1.5px solid ${t.bdr}`,fontSize:14,background:t.card,outline:"none",boxSizing:"border-box",fontFamily:"inherit",minHeight:70,resize:"vertical"},
+  sel:{width:"100%",padding:"12px 14px",borderRadius:t.rs,border:`1.5px solid ${t.bdr}`,fontSize:14,background:t.card,outline:"none",boxSizing:"border-box",fontFamily:"inherit"},
+  tag:{display:"inline-block",padding:"2px 8px",borderRadius:6,fontSize:11,background:"#fef3c7",color:"#92400e",marginRight:4,marginBottom:4},
+  tip:{padding:"12px 14px",borderRadius:t.rs,fontSize:12,lineHeight:1.5},px,mob};};

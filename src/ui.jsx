@@ -1,0 +1,30 @@
+import { t } from "./theme.js";
+
+// Small shared components used by App and the screens (item 16).
+export const I = ({ d, s = 20, c = "currentColor" }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={d}/></svg>;
+export const Stars=({r,interactive=false,onSelect=null})=>{
+  if(interactive)return<span style={{fontSize:24,cursor:"pointer"}}>{[1,2,3,4,5].map(n=><span key={n} onClick={()=>onSelect&&onSelect(n)} style={{color:n<=r?"#f59e0b":"#d1d5db",marginRight:2}}>★</span>)}</span>;
+  if(!r)return<span style={{color:t.lit,fontSize:13}}>No reviews yet</span>;
+  return<span style={{color:"#f59e0b",fontSize:13}}>{"★".repeat(Math.round(r))}{"☆".repeat(5-Math.round(r))} <span style={{color:t.mut,fontWeight:500}}>{r}</span></span>;
+};
+export const GoogleIcon=()=><svg width="18" height="18" viewBox="0 0 24 24"><path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" fill="#4285F4"/><path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/><path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18A11.96 11.96 0 0 0 1 12c0 1.94.46 3.77 1.18 5.07l3.66-2.84z" fill="#FBBC05"/><path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/></svg>;
+
+// ─── Skeleton loading primitives ───────────────────────────────────────────
+export const Sk=({w="100%",h=14,r=8,style={}})=><div style={{width:w,height:h,borderRadius:r,background:"linear-gradient(90deg,#ececec 25%,#f5f5f4 50%,#ececec 75%)",backgroundSize:"200% 100%",animation:"hbShimmer 1.4s ease-in-out infinite",...style}}/>;
+export const SkStyle=()=><style>{`@keyframes hbShimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}.hb-noscroll{scrollbar-width:none;-ms-overflow-style:none}.hb-noscroll::-webkit-scrollbar{display:none}`}</style>;
+export const SellerCardSkeleton=()=><div style={{background:t.card,borderRadius:t.r,boxShadow:t.sh,overflow:"hidden"}}><div style={{padding:16}}>
+  <div style={{display:"flex",gap:12,alignItems:"center"}}><Sk w={52} h={52} r={14}/><div style={{flex:1}}><Sk w="60%" h={15}/><Sk w="40%" h={11} style={{marginTop:8}}/><Sk w="50%" h={11} style={{marginTop:6}}/></div></div>
+  <div style={{display:"flex",gap:5,marginTop:12}}><Sk w={60} h={20} r={20}/><Sk w={64} h={20} r={20}/></div>
+  <div style={{display:"flex",gap:4,marginTop:10}}><Sk w={40} h={40} r={8}/><Sk w={40} h={40} r={8}/><Sk w={40} h={40} r={8}/></div>
+</div></div>;
+export const OrderCardSkeleton=()=><div style={{background:t.card,borderRadius:t.r,boxShadow:t.sh,padding:16}}>
+  <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}><div style={{display:"flex",gap:10,alignItems:"center"}}><Sk w={40} h={40} r={10}/><div><Sk w={100} h={13}/><Sk w={70} h={10} style={{marginTop:6}}/></div></div><Sk w={50} h={16}/></div>
+  <Sk w="80%" h={11} style={{marginBottom:10}}/>
+  <div style={{display:"flex",justifyContent:"space-between"}}><Sk w={70} h={20} r={20}/><Sk w={90} h={20} r={8}/></div>
+</div>;
+
+// Toast banner. Errors are red with a warning icon and announced to screen readers.
+export function Toast({ toast, z }) {
+  const err = toast.kind === "error";
+  return <div role={err ? "alert" : "status"} style={{position:"fixed",top:20,left:"50%",transform:"translateX(-50%)",background:err?t.no:t.ok,color:"#fff",padding:"10px 24px",borderRadius:24,fontSize:13,fontWeight:600,zIndex:z,maxWidth:"calc(100vw - 32px)",textAlign:"center",boxShadow:t.shLg}}>{err?"⚠️":"✓"} {toast.msg}</div>;
+}
