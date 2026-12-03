@@ -185,43 +185,16 @@ export default function App(){
       if(error||!ord){showToast("Couldn't place your order — please try again");return null;}
       const{error:itemErr}=await supabase.from("order_items").insert(g.items.map(i=>({order_id:ord.id,menu_item_id:i.item.id,item_name:i.item.name,quantity:i.qty,unit_price:i.item.price})));
       if(itemErr){showToast("Couldn't place your order — please try again");return null;}
-      placed.push({g,total});
+      placed.push(ord.id);
     }
     // Fire notification emails in the background — the buyer doesn't wait on Resend.
-    sendOrderEmails(placed,method,session.user.id,session.user.email);
+    sendOrderEmails(placed);
     return true;
   }
   // Background email sender — runs after the order is already confirmed; never blocks the UI.
-  async function sendOrderEmails(placed,method,buyerId,buyerEmail){
-    for(const{g,total}of placed){
-      try{
-        const{data:sellerProfile}=await supabase.from("profiles").select("email").eq("id",g.seller.id).single();
-        if(sellerProfile?.email){
-          const itemList=g.items.map(i=>`${i.qty}× ${i.item.name}`).join(", ");
-          await sendEmailIfEnabled(g.seller.id,"email_new_order",sellerProfile.email,
-            "🛒 New order on HomeBaked!",
-            emailHtml("You have a new order!",
-              `<p>Someone just ordered from your kitchen:</p>
-               <p style="background:#fef3c7;padding:12px;border-radius:8px"><strong>${itemList}</strong></p>
-               <p><strong>Method:</strong> ${method==="pickup"?"📦 Pickup":"🚗 Delivery"}<br/>
-               <strong>Total:</strong> ${total.toFixed(2)}</p>
-               <p>Log in to confirm and manage the order.</p>
-               <a href="https://home-bake.pages.dev" style="display:inline-block;margin-top:8px;padding:10px 20px;background:#c2410c;color:#fff;border-radius:8px;text-decoration:none;font-weight:600">View Order</a>`
-            )
-          );
-        }
-        await sendEmailIfEnabled(buyerId,"email_order_update",buyerEmail,
-          "✅ Order confirmed — HomeBaked",
-          emailHtml("Your order is confirmed!",
-            `<p>Thanks for ordering from <strong>${g.seller.name}</strong>!</p>
-             <p style="background:#fef3c7;padding:12px;border-radius:8px">${g.items.map(i=>`${i.qty}× ${i.item.name}`).join("<br/>")}</p>
-             <p><strong>Method:</strong> ${method==="pickup"?"📦 Pickup":"🚗 Delivery"}<br/>
-             <strong>Total:</strong> ${total.toFixed(2)}</p>
-             <p>The seller will confirm your order shortly. You can message them in the app.</p>
-             <a href="https://home-bake.pages.dev" style="display:inline-block;margin-top:8px;padding:10px 20px;background:#c2410c;color:#fff;border-radius:8px;text-decoration:none;font-weight:600">View Order</a>`
-          )
-        );
-      }catch(e){console.error("[sendOrderEmails] Failed for seller",g.seller.id,e);}
+  async function sendOrderEmails(orderIds){
+    for(const order_id of orderIds){
+      await sendNotification({type:"new_order",order_id});
     }
   }
 
@@ -238,38 +211,14 @@ export default function App(){
   const requireAuth=(returnTo)=>{if(!session){setAuthReturnTo(returnTo);setShowAuth(true);setAuthScreen("login");return false;}return true;};
 
   // ─── Email Helpers ────────────────────────────────────────────────────────
-  async function sendEmail(to,subject,html){
+  // Emails are built and addressed server-side (send-notification edge function).
+  // The client only reports the event and the id; the server checks the caller
+  // is a party to the order and honours the recipient's notification_prefs.
+  async function sendNotification(event){
     try{
-      console.log("[sendEmail] Invoking edge function — to:",to,"subject:",subject);
-      const res=await supabase.functions.invoke("send-notification",{body:{to,subject,html}});
-      console.log("[sendEmail] Edge function response:",JSON.stringify(res));
-    }catch(e){console.error("[sendEmail] Exception:",e);}
-  }
-  async function sendEmailIfEnabled(userId,prefKey,to,subject,html){
-    try{
-      console.log("[sendEmailIfEnabled] Checking pref — userId:",userId,"prefKey:",prefKey,"to:",to||"MISSING EMAIL");
-      if(!to){console.warn("[sendEmailIfEnabled] Skipping — no email address for user",userId);return;}
-      const{data,error}=await supabase.from("notification_prefs").select(prefKey).eq("id",userId).single();
-      // If no row exists, default to sending the email
-      if(error||!data){
-        console.warn("[sendEmailIfEnabled] No prefs row found — sending email anyway");
-        await sendEmail(to,subject,html);
-        return;
-      }
-      console.log("[sendEmailIfEnabled] Pref lookup result — data:",JSON.stringify(data));
-      if(data[prefKey]){console.log("[sendEmailIfEnabled] Pref enabled — sending email");await sendEmail(to,subject,html);}
-      else console.warn("[sendEmailIfEnabled] Pref disabled — skipping email");
-    }catch(e){console.error("[sendEmailIfEnabled] Exception:",e);}
-  }
-  function emailHtml(title,body){
-    return`<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:24px">
-      <div style="margin-bottom:20px"><span style="font-size:22px;font-weight:800"><span style="color:#c2410c">Home</span>Baked</span></div>
-      <h2 style="font-size:18px;margin:0 0 12px">${title}</h2>
-      <div style="font-size:14px;line-height:1.7;color:#44403c">${body}</div>
-      <div style="margin-top:28px;padding-top:16px;border-top:1px solid #e7e5e4;font-size:11px;color:#a8a29e">
-        HomeBaked · <a href="https://home-bake.pages.dev" style="color:#c2410c">home-bake.pages.dev</a>
-      </div>
-    </div>`;
+      const{error}=await supabase.functions.invoke("send-notification",{body:event});
+      if(error)console.error("[sendNotification] Failed:",event.type,error.message);
+    }catch(e){console.error("[sendNotification] Exception:",event.type,e);}
   }
 
   // ─── Helpers ──────────────────────────────────────────────────────────────
@@ -689,23 +638,12 @@ export default function App(){
       setNotifSaving(false);
     };
     const sendMessage=async()=>{
-      console.log("[sendMessage] Called — input:",msgInput.trim(),"orderId:",activeOrder?.id);
       if(!msgInput.trim()||!activeOrder)return;
       const receiverId=activeOrder.buyer_id===session.user.id?activeOrder.seller_id:activeOrder.buyer_id;
-      await supabase.from("messages").insert({order_id:activeOrder.id,sender_id:session.user.id,receiver_id:receiverId,body:msgInput.trim()});
-      // Email recipient about new message
-      const{data:receiverProfile}=await supabase.from("profiles").select("email,first_name").eq("id",receiverId).single();
-      if(receiverProfile?.email){
-        await sendEmailIfEnabled(receiverId,"email_new_message",receiverProfile.email,
-          "💬 New message on HomeBaked",
-          emailHtml("You have a new message",
-            `<p>Hi ${receiverProfile.first_name||"there"},</p>
-             <p><strong>${profile.first_name}</strong> sent you a message about order #${activeOrder.id.slice(0,8)}:</p>
-             <p style="background:#f5f5f4;padding:12px;border-radius:8px;font-style:italic">"${msgInput.trim().slice(0,200)}"</p>
-             <a href="https://home-bake.pages.dev" style="display:inline-block;margin-top:12px;padding:10px 20px;background:#c2410c;color:#fff;border-radius:8px;text-decoration:none;font-weight:600">Reply in App</a>`
-          )
-        );
-      }
+      const{data:sent,error:sendErr}=await supabase.from("messages").insert({order_id:activeOrder.id,sender_id:session.user.id,receiver_id:receiverId,body:msgInput.trim()}).select("id").single();
+      // Email recipient about new message (server builds and addresses it)
+      if(sent?.id)sendNotification({type:"new_message",message_id:sent.id});
+      else console.error("[sendMessage] Insert failed:",sendErr?.message);
       setMsgInput("");loadMessages(activeOrder.id);
     };
 
@@ -771,21 +709,8 @@ export default function App(){
             await supabase.from("orders").update({status:"disputed"}).eq("id",reportingOrder.id);
             const reasonLabels={wrong_item:"wrong item received",quality_issue:"quality not as described",damaged:"item arrived damaged",not_received:"order not received",other:"an issue"};
             await supabase.from("messages").insert({order_id:reportingOrder.id,sender_id:session.user.id,receiver_id:reportingOrder.seller_id,body:`⚠️ Issue reported: ${reasonLabels[disputeReason]||"an issue"}. "${disputeDesc.trim().slice(0,200)}". Please respond to resolve this.`});
-            // Email seller about dispute
-            const{data:sellerProfile}=await supabase.from("profiles").select("email,first_name").eq("id",reportingOrder.seller_id).single();
-            if(sellerProfile?.email){
-              await sendEmailIfEnabled(reportingOrder.seller_id,"email_dispute",sellerProfile.email,
-                "⚠️ A buyer has reported an issue — HomeBaked",
-                emailHtml("A buyer reported an issue with their order",
-                  `<p>Hi ${sellerProfile.first_name||"there"},</p>
-                   <p><strong>${profile.first_name}</strong> has reported an issue with order #${reportingOrder.id.slice(0,8)}:</p>
-                   <p><strong>Reason:</strong> ${reasonLabels[disputeReason]||disputeReason}</p>
-                   <p style="background:#fef2f2;padding:12px;border-radius:8px">"${disputeDesc.trim().slice(0,300)}"</p>
-                   <p>Please log in and message the buyer to resolve this.</p>
-                   <a href="https://home-bake.pages.dev" style="display:inline-block;margin-top:12px;padding:10px 20px;background:#c2410c;color:#fff;border-radius:8px;text-decoration:none;font-weight:600">Respond Now</a>`
-                )
-              );
-            }
+            // Email seller about dispute (server builds and addresses it)
+            await sendNotification({type:"dispute",order_id:reportingOrder.id});
             setDisputeSubmitting(false);setReportingOrder(null);setDisputeReason("");setDisputeDesc("");
             loadOrders();showToast("Issue reported — the seller has been notified");
           }}>{disputeSubmitting?"Submitting...":"Submit Report"}</button>
@@ -990,20 +915,8 @@ export default function App(){
                   await supabase.from("orders").update({status:st.status}).eq("id",o.id);
                   const msgs={"confirmed":"Your order has been confirmed! 🎉","ready":o.method==="pickup"?"Your order is ready for pickup! 📦":"Your order is out for delivery! 🚗","completed":"Order complete! Thanks for supporting local bakers 🍰","cancelled":"Unfortunately this order has been cancelled. Please message for details."};
                   await supabase.from("messages").insert({order_id:o.id,sender_id:session.user.id,receiver_id:o.buyer_id,body:msgs[st.status]||`Order status updated to ${st.status}`});
-                  // Email buyer about status change
-                  const{data:buyerProfile}=await supabase.from("profiles").select("email").eq("id",o.buyer_id).single();
-                  if(buyerProfile?.email){
-                    const statusMessages={
-                      confirmed:{subject:"✅ Order confirmed — HomeBaked",title:"Your order has been confirmed!",body:`<p>Great news! <strong>${profile.name}</strong> has confirmed your order.</p><p>They'll let you know when it's ready.</p>`},
-                      ready:o.method==="pickup"
-                        ?{subject:"📦 Ready for pickup — HomeBaked",title:"Your order is ready for pickup!",body:`<p>Your order from <strong>${profile.name}</strong> is ready to collect.</p><p>Contact the seller to arrange pickup.</p>`}
-                        :{subject:"🚗 Out for delivery — HomeBaked",title:"Your order is on its way!",body:`<p>Your order from <strong>${profile.name}</strong> is out for delivery.</p>`},
-                      completed:{subject:"🍰 Order complete — HomeBaked",title:"Order complete!",body:`<p>Your order from <strong>${profile.name}</strong> has been marked complete.</p><p>Thanks for supporting a local baker!</p>`},
-                      cancelled:{subject:"Order cancelled — HomeBaked",title:"Your order has been cancelled",body:`<p>Unfortunately your order from <strong>${profile.name}</strong> has been cancelled.</p><p>Please message the seller for more details.</p>`},
-                    };
-                    const em=statusMessages[st.status];
-                    if(em)await sendEmailIfEnabled(o.buyer_id,"email_order_update",buyerProfile.email,em.subject,emailHtml(em.title,em.body+`<a href="https://home-bake.pages.dev" style="display:inline-block;margin-top:12px;padding:10px 20px;background:#c2410c;color:#fff;border-radius:8px;text-decoration:none;font-weight:600">View Order</a>`));
-                  }
+                  // Email buyer about status change (server reads the new status and builds the email)
+                  await sendNotification({type:"order_status",order_id:o.id});
                   loadOrders();showToast(`Order ${st.status}`);
                 }} style={{padding:"6px 12px",borderRadius:20,fontSize:12,fontWeight:600,border:"none",cursor:"pointer",background:st.bg,color:st.fg}}>{st.label}</button>)}
               </div>
