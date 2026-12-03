@@ -16,6 +16,20 @@ export function groupCartBySeller(items) {
   return grouped;
 }
 
+// What the cart shows. Delivery is $8.50 per baker: each baker gets their own order and
+// delivers it separately. The database applies the same rule when it stores the totals
+// (order_items_recalc_total), so keep the two in step.
+// Returns { bakers: [{ seller, lines, subtotal, fee, total }], subtotal, fee, total, splits }.
+export function cartSummary(items, method) {
+  const bakers = Object.values(groupCartBySeller(items)).map(({ seller, items: lines }) => {
+    const subtotal = lines.reduce((s, l) => s + l.item.price * l.qty, 0);
+    const fee = method === "delivery" ? DELIVERY_FEE : 0;
+    return { seller, lines, subtotal, fee, total: subtotal + fee };
+  });
+  const sum = k => bakers.reduce((s, b) => s + b[k], 0);
+  return { bakers, subtotal: sum("subtotal"), fee: sum("fee"), total: sum("total"), splits: bakers.length > 1 };
+}
+
 // Total stored on one seller's order row.
 export function sellerOrderTotal(lines, method) {
   return lines.reduce((s, i) => s + i.item.price * i.qty, 0) + (method === "delivery" ? DELIVERY_FEE : 0);

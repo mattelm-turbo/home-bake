@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  DELIVERY_FEE, groupCartBySeller, sellerOrderTotal, createOrders, sendOrderEmails,
+  DELIVERY_FEE, groupCartBySeller, sellerOrderTotal, cartSummary, createOrders, sendOrderEmails,
   nextStatuses, statusChatMessage, updateOrderStatus,
 } from '../src/lib/orders.js'
 import { fakeSupabase, NO_ROWS } from './fakeSupabase.js'
@@ -16,8 +16,8 @@ const BUYER = 'buyer-1'
 const BUYER_EMAIL = 'buyer@example.com'
 const emails = { 'seller-ann': 'ann@example.com', 'seller-bob': 'bob@example.com', [BUYER]: BUYER_EMAIL }
 
-// What the checkout screen shows: subtotal + one delivery fee (see Cart in App.jsx).
-const checkoutTotal = (cart, method) => cart.reduce((a, c) => a + c.item.price * c.qty, 0) + (method === 'delivery' ? DELIVERY_FEE : 0)
+// What the checkout screen shows (Cart in App.jsx uses cartSummary).
+const checkoutTotal = (cart, method) => cartSummary(cart, method).total
 
 // A happy-path backend: inserts succeed with generated ids, profiles have emails, no prefs rows.
 function happyBackend(overrides = () => undefined) {
@@ -56,6 +56,24 @@ describe('sellerOrderTotal', () => {
 })
 
 // ─── Placing an order ────────────────────────────────────────────────────────
+describe('cartSummary', () => {
+  const cart = [{ seller: ann, item: lamington, qty: 2 }, { seller: bob, item: brownie, qty: 1 }, { seller: ann, item: scone, qty: 1 }]
+
+  it('charges $8.50 delivery per baker and groups lines by baker', () => {
+    const s = cartSummary(cart, 'delivery')
+    expect(s.bakers.map(b => [b.seller.id, b.subtotal, b.fee, b.total])).toEqual([['seller-ann', 12, 8.5, 20.5], ['seller-bob', 5, 8.5, 13.5]])
+    expect([s.subtotal, s.fee, s.total, s.splits]).toEqual([17, 17, 34, true])
+  })
+
+  it('has no fee for pickup', () => {
+    expect(cartSummary(cart, 'pickup')).toMatchObject({ fee: 0, total: 17 })
+  })
+
+  it('does not split a one-baker cart', () => {
+    expect(cartSummary([{ seller: ann, item: lamington, qty: 1 }], 'delivery')).toMatchObject({ splits: false, fee: DELIVERY_FEE, total: 13 })
+  })
+})
+
 describe('createOrders', () => {
   it('writes one order and its line items for a single-seller cart', async () => {
     const sb = happyBackend()
@@ -105,7 +123,8 @@ describe('createOrders', () => {
   // ── Known bugs ──
   // Checkout shows ONE $8.50 fee, but each seller's order row adds its own fee,
   // so a 2-seller delivery order stores $8.50 more than the buyer agreed to pay.
-  it.fails('KNOWN BUG: stored order totals add up to what the buyer saw at checkout (multi-seller delivery)', async () => {
+  // Was KNOWN BUG (item 8): the cart showed one fee but each seller's order stored one.
+  it('stored order totals add up to what the buyer saw at checkout (multi-seller delivery)', async () => {
     const sb = happyBackend()
     const cart = [{ seller: ann, item: lamington, qty: 1 }, { seller: bob, item: brownie, qty: 1 }]
     const res = await createOrders(sb, { buyerId: BUYER, items: cart, method: 'delivery', addr: '1 Hay St' })

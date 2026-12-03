@@ -121,6 +121,25 @@ describe("ordering", () => {
     expect(fake.writes("orders", "insert")[0].payload).toMatchObject({ method: "delivery", total: 14.5, delivery_address: "9 Oven Rd" });
   }, 10000);
 
+  test("a two-baker delivery cart shows $8.50 per baker and says it will split", async () => {
+    const second = { ...nearSeller, id: "seller-2", name: "Second Oven", email: "s2@test.dev", created_at: "2026-01-03" };
+    const brownie = { id: "item-3", seller_id: "seller-2", name: "Brownie", category: "Slices", price: 5, emoji: "🍫", active: true, allergens: [] };
+    seed({ profiles: [buyer, nearSeller, second, farSeller], menu_items: [lamington, scones, brownie] });
+    const u = await renderSignedIn();
+    for (const [baker, item] of [["Nell's Kitchen", "Lamington"], ["Second Oven", "Brownie"]]) {
+      await u.click(screen.getByText(baker));
+      await u.click(await screen.findByRole("button", { name: "+ Add" }));
+      await waitFor(() => expect(screen.queryByText(new RegExp(`Added ${item}`))).toBeNull(), { timeout: 3000 });
+      await u.click(screen.getAllByRole("button", { name: /Browse/ })[0]);
+      await screen.findByText("Second Oven");
+    }
+    await u.click(screen.getByRole("button", { name: /Order \(2\)/ }));
+    await u.click(screen.getByRole("button", { name: /Delivery \+\$8\.50 per baker/ }));
+    expect(screen.getByText(/placed as 2 separate orders/)).toBeTruthy();
+    expect(screen.getAllByText("$8.50")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: /Place Order · \$28\.00/ })).toBeTruthy(); // 6 + 5 + 2 × 8.50
+  }, 20000);
+
   // Who gets emailed, opt-outs and the email text are decided by the send-notification edge
   // function (tests/send-notification.test.ts). The browser only reports the event.
   test("placing an order asks the email function to notify about that order", async () => {
