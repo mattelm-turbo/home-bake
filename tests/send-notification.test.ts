@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { createHandler, RATE_LIMIT_PER_HOUR, type Db, type Order, type Profile, type Message, type Dispute, type PrefKey } from '../supabase/functions/send-notification/handler.ts'
+import { createHandler, MESSAGE_RATE_LIMIT_PER_HOUR, PENDING_CLAIM_TIMEOUT_MS, type Db, type Order, type Profile, type Message, type Dispute, type PrefKey } from '../supabase/functions/send-notification/handler.ts'
 
 // ─── Fixtures ────────────────────────────────────────────────────────────────
 const BUYER = '11111111-1111-4111-8111-111111111111'
@@ -16,7 +16,7 @@ type World = {
   prefs: Record<string, Partial<Record<PrefKey, boolean>>>
   messages: Record<string, Message>
   disputes: Dispute[]
-  log: { user_id: string; type: string; dedupe_key: string; at: string }[]
+  log: { user_id: string; recipient_id?: string; type: string; dedupe_key: string; status: 'pending' | 'sent'; at: string }[]
 }
 
 function world(): World {
@@ -41,12 +41,16 @@ function fakeDb(w: World): Db {
     getPref: async (id, key) => (w.prefs[id] ? w.prefs[id][key] !== false : null),
     getMessage: async id => w.messages[id] ?? null,
     getLatestDispute: async (orderId, buyerId) => w.disputes.filter(d => d.order_id === orderId && d.buyer_id === buyerId).at(-1) ?? null,
-    countRecentRequests: async (userId, since) => w.log.filter(l => l.user_id === userId && l.at >= since).length,
-    logRequest: async entry => {
+    countRecentMessageEmails: async (senderId, recipientId, since) =>
+      w.log.filter(l => l.type === 'new_message' && l.user_id === senderId && l.recipient_id === recipientId && l.at >= since).length,
+    claimEmail: async (entry, staleBefore) => {
+      w.log = w.log.filter(l => !(l.dedupe_key === entry.dedupe_key && l.status === 'pending' && l.at < staleBefore))
       if (w.log.some(l => l.dedupe_key === entry.dedupe_key)) return false
-      w.log.push({ ...entry, at: new Date().toISOString() })
+      w.log.push({ ...entry, status: 'pending', at: new Date().toISOString() })
       return true
     },
+    markEmailSent: async key => { for (const l of w.log) if (l.dedupe_key === key) l.status = 'sent' },
+    releaseEmail: async key => { w.log = w.log.filter(l => !(l.dedupe_key === key && l.status === 'pending')) },
   }
 }
 
@@ -109,11 +113,26 @@ describe('send-notification: access', () => {
     expect(t.fetchImpl).toHaveBeenCalledTimes(2) // seller + buyer, once
   })
 
-  it(`rate-limits a user to ${RATE_LIMIT_PER_HOUR} requests an hour (429)`, async () => {
+  // Item 18: only message emails are rate-limited, per sender and recipient.
+  it(`rate-limits message emails to ${MESSAGE_RATE_LIMIT_PER_HOUR} an hour to the same person (429)`, async () => {
     const t = setup()
-    for (let i = 0; i < RATE_LIMIT_PER_HOUR; i++) t.w.log.push({ user_id: BUYER, type: 'new_message', dedupe_key: `k${i}`, at: new Date().toISOString() })
-    expect((await t.call(BUYER, { type: 'new_order', order_id: ORDER })).status).toBe(429)
+    for (let i = 0; i < MESSAGE_RATE_LIMIT_PER_HOUR; i++) t.w.log.push({ user_id: BUYER, recipient_id: SELLER, type: 'new_message', dedupe_key: `k${i}`, status: 'sent', at: new Date().toISOString() })
+    expect((await t.call(BUYER, { type: 'new_message', message_id: MESSAGE })).status).toBe(429)
     expect(t.fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('the message limit does not block order emails, or messages to someone else', async () => {
+    const t = setup()
+    for (let i = 0; i < MESSAGE_RATE_LIMIT_PER_HOUR; i++) t.w.log.push({ user_id: BUYER, recipient_id: STRANGER, type: 'new_message', dedupe_key: `k${i}`, status: 'sent', at: new Date().toISOString() })
+    expect((await t.call(BUYER, { type: 'new_order', order_id: ORDER })).status).toBe(200)
+    expect((await t.call(BUYER, { type: 'new_message', message_id: MESSAGE })).status).toBe(200)
+  })
+
+  it('message emails older than an hour do not count towards the limit', async () => {
+    const t = setup()
+    const old = new Date(Date.now() - 61 * 60 * 1000).toISOString()
+    for (let i = 0; i < MESSAGE_RATE_LIMIT_PER_HOUR; i++) t.w.log.push({ user_id: BUYER, recipient_id: SELLER, type: 'new_message', dedupe_key: `k${i}`, status: 'sent', at: old })
+    expect((await t.call(BUYER, { type: 'new_message', message_id: MESSAGE })).status).toBe(200)
   })
 })
 
@@ -266,7 +285,8 @@ describe('send-notification: follow-ups', () => {
   // The dedupe key is written to email_log BEFORE Resend is called. If Resend fails
   // (outage, rate limit, bad domain) the event is marked done and can never be retried,
   // so the seller never hears about the order.
-  it.fails('KNOWN BUG (item 17): an event whose email failed can be retried', async () => {
+  // Was KNOWN BUG (item 17)
+  it('an event whose email failed can be retried', async () => {
     const t = setup({ fetchImpl: resendReply({ message: 'internal' }, 500) })
     const first = await t.call(BUYER, { type: 'new_order', order_id: ORDER })
     expect(first.status).toBe(500)
@@ -280,7 +300,8 @@ describe('send-notification: follow-ups', () => {
   // The 30/hour limit is per caller and counts every event type. A seller confirming,
   // readying and completing 11 orders in an hour makes 33 status events, so the last
   // buyers silently get no email (the app ignores the 429). Same for a busy chat.
-  it.fails('KNOWN BUG (item 18): a busy seller (11 orders x 3 status changes in an hour) still notifies every buyer', async () => {
+  // Was KNOWN BUG (item 18)
+  it('a busy seller (11 orders x 3 status changes in an hour) still notifies every buyer', async () => {
     const w = world()
     const t = setup({ w })
     const statuses: number[] = []
@@ -292,6 +313,42 @@ describe('send-notification: follow-ups', () => {
       }
     }
     expect(statuses.filter(s => s === 429)).toEqual([])
+  })
+
+  it('a retry resends only the email that failed, not the one that went out', async () => {
+    const fetchImpl = vi.fn(async (_url: string, init?: RequestInit) => {
+      const to = JSON.parse(init?.body as string).to
+      return to === 'buyer@example.com'
+        ? new Response(JSON.stringify({ message: 'internal' }), { status: 500 })
+        : new Response(JSON.stringify({ id: 'em_1' }), { status: 200 })
+    })
+    const t = setup({ fetchImpl })
+    expect((await t.call(BUYER, { type: 'new_order', order_id: ORDER })).status).toBe(500)
+    fetchImpl.mockImplementation(async () => new Response(JSON.stringify({ id: 'em_2' }), { status: 200 }))
+    expect((await t.call(BUYER, { type: 'new_order', order_id: ORDER })).status).toBe(200)
+    expect(t.sent().map(m => m.to)).toEqual(['ann@example.com', 'buyer@example.com', 'buyer@example.com'])
+    expect(t.w.log.map(l => [l.dedupe_key, l.status])).toEqual([[`new_order:${ORDER}:seller`, 'sent'], [`new_order:${ORDER}:buyer`, 'sent']])
+  })
+
+  it('a network error releases the claim so the email can be retried', async () => {
+    const t = setup({ fetchImpl: vi.fn(async () => { throw new Error('network down') }) as any })
+    expect((await t.call(SELLER, { type: 'order_status', order_id: ORDER })).status).toBe(500)
+    expect(t.w.log).toEqual([])
+  })
+
+  it('an email another request is sending right now is not sent twice', async () => {
+    const t = setup()
+    t.w.log.push({ user_id: SELLER, recipient_id: BUYER, type: 'order_status', dedupe_key: `order_status:${ORDER}:confirmed`, status: 'pending', at: new Date().toISOString() })
+    expect(await (await t.call(SELLER, { type: 'order_status', order_id: ORDER })).json()).toMatchObject({ duplicate: true })
+    expect(t.fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('a claim left pending by a crashed request is retried after the timeout', async () => {
+    const t = setup()
+    const stale = new Date(Date.now() - PENDING_CLAIM_TIMEOUT_MS - 1000).toISOString()
+    t.w.log.push({ user_id: SELLER, recipient_id: BUYER, type: 'order_status', dedupe_key: `order_status:${ORDER}:confirmed`, status: 'pending', at: stale })
+    expect((await t.call(SELLER, { type: 'order_status', order_id: ORDER })).status).toBe(200)
+    expect(t.sent().map(m => m.to)).toEqual(['buyer@example.com'])
   })
 
   // Good news for doc item 10: the email reflects the status stored in the database, so

@@ -36,17 +36,26 @@ const db: Db = {
     return check(await admin.from("disputes").select("id,order_id,buyer_id,seller_id,reason,description")
       .eq("order_id", orderId).eq("buyer_id", buyerId).order("created_at", { ascending: false }).limit(1).maybeSingle());
   },
-  async countRecentRequests(userId, sinceIso) {
+  async countRecentMessageEmails(senderId, recipientId, sinceIso) {
     const { count, error } = await admin.from("email_log").select("id", { count: "exact", head: true })
-      .eq("user_id", userId).gte("created_at", sinceIso);
+      .eq("type", "new_message").eq("user_id", senderId).eq("recipient_id", recipientId).gte("created_at", sinceIso);
     if (error) throw new Error(error.message);
     return count ?? 0;
   },
-  async logRequest(entry) {
-    const { error } = await admin.from("email_log").insert(entry);
-    if (error?.code === "23505") return false; // dedupe_key already logged
+  async claimEmail(entry, staleBeforeIso) {
+    // Clear a claim left behind by a request that crashed mid-send.
+    check(await admin.from("email_log").delete()
+      .eq("dedupe_key", entry.dedupe_key).eq("status", "pending").lt("created_at", staleBeforeIso));
+    const { error } = await admin.from("email_log").insert({ ...entry, status: "pending" });
+    if (error?.code === "23505") return false; // already sent, or being sent now
     if (error) throw new Error(error.message);
     return true;
+  },
+  async markEmailSent(dedupeKey) {
+    check(await admin.from("email_log").update({ status: "sent" }).eq("dedupe_key", dedupeKey));
+  },
+  async releaseEmail(dedupeKey) {
+    check(await admin.from("email_log").delete().eq("dedupe_key", dedupeKey).eq("status", "pending"));
   },
 };
 

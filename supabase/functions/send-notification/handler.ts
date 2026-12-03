@@ -16,8 +16,13 @@ export const DEFAULT_ALLOWED_ORIGINS = [
   "https://dev.home-bake.pages.dev",
   "http://localhost:5173",
 ];
-// Max notification requests per user per hour.
-export const RATE_LIMIT_PER_HOUR = 30;
+// Max message emails one person can trigger to the same recipient per hour (item 18).
+// Only new_message is limited: order and dispute emails are already capped by dedupe
+// (one email per order, per status, per dispute), so a busy seller is never blocked.
+export const MESSAGE_RATE_LIMIT_PER_HOUR = 20;
+// A claim still 'pending' after this long belongs to a request that crashed mid-send,
+// so the email can be claimed and sent again.
+export const PENDING_CLAIM_TIMEOUT_MS = 10 * 60 * 1000;
 
 export type PrefKey = "email_new_order" | "email_order_update" | "email_new_message" | "email_dispute";
 export type Order = {
@@ -37,11 +42,19 @@ export interface Db {
   getPref(userId: string, key: PrefKey): Promise<boolean | null>;
   getMessage(id: string): Promise<Message | null>;
   getLatestDispute(orderId: string, buyerId: string): Promise<Dispute | null>;
-  countRecentRequests(userId: string, sinceIso: string): Promise<number>;
-  // Records the request. Returns false if this dedupe_key was already logged
-  // (the same event was notified before), so it is not emailed twice.
-  logRequest(entry: { user_id: string; type: string; dedupe_key: string }): Promise<boolean>;
+  // Message emails sender -> recipient logged since sinceIso (for the rate limit).
+  countRecentMessageEmails(senderId: string, recipientId: string, sinceIso: string): Promise<number>;
+  // Claims one email (one recipient of one event) before it is sent, as a 'pending' row.
+  // Returns false if it was already sent, or another request is sending it right now.
+  // A 'pending' row created before staleBeforeIso is from a crashed request and is replaced.
+  claimEmail(entry: ClaimEntry, staleBeforeIso: string): Promise<boolean>;
+  // Resend accepted the email (or it was skipped): the claim becomes 'sent' for good.
+  markEmailSent(dedupeKey: string): Promise<void>;
+  // Sending failed: drop the claim so the same event can be retried (item 17).
+  releaseEmail(dedupeKey: string): Promise<void>;
 }
+
+export type ClaimEntry = { user_id: string; recipient_id: string; type: string; dedupe_key: string };
 
 type Deps = {
   apiKey: string;
@@ -55,7 +68,9 @@ type Deps = {
   now?: () => Date;
 };
 
-type Job = { userId: string; pref: PrefKey; email: Email };
+// key identifies this one email, e.g. "new_order:<order id>:seller", so a retry
+// resends only the emails that failed.
+type Job = { key: string; userId: string; pref: PrefKey; email: Email };
 
 class HttpError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -92,21 +107,18 @@ export function createHandler({
     return order;
   }
 
-  // Each event returns the emails to send and a key that identifies the event, so a
-  // replay of the same event (e.g. calling new_order twice) does not email twice.
-  const events: Record<string, (body: Record<string, unknown>, callerId: string) => Promise<{ key: string; jobs: Job[] }>> = {
+  // Each event returns the emails to send. Every email has its own key, so a replay of the
+  // same event (e.g. calling new_order twice) does not email anyone twice.
+  const events: Record<string, (body: Record<string, unknown>, callerId: string) => Promise<Job[]>> = {
     async new_order(body, callerId) {
       const order = await loadOrder(requireId(body, "order_id"));
       if (order.buyer_id !== callerId) throw new HttpError(403, "only the buyer can notify a new order");
       const seller = await db.getProfile(order.seller_id);
       const lines = order.items.map(i => ({ name: i.item_name, qty: i.quantity }));
-      return {
-        key: `new_order:${order.id}`,
-        jobs: [
-          { userId: order.seller_id, pref: "email_new_order", email: newOrderSellerEmail(appUrl, { lines, method: order.method, total: order.total }) },
-          { userId: order.buyer_id, pref: "email_order_update", email: orderConfirmedBuyerEmail(appUrl, { sellerName: seller?.name || "your baker", lines, method: order.method, total: order.total }) },
-        ],
-      };
+      return [
+        { key: `new_order:${order.id}:seller`, userId: order.seller_id, pref: "email_new_order", email: newOrderSellerEmail(appUrl, { lines, method: order.method, total: order.total }) },
+        { key: `new_order:${order.id}:buyer`, userId: order.buyer_id, pref: "email_order_update", email: orderConfirmedBuyerEmail(appUrl, { sellerName: seller?.name || "your baker", lines, method: order.method, total: order.total }) },
+      ];
     },
 
     async order_status(body, callerId) {
@@ -114,7 +126,7 @@ export function createHandler({
       if (order.seller_id !== callerId) throw new HttpError(403, "only the seller can notify a status change");
       const seller = await db.getProfile(order.seller_id);
       const email = statusEmail(appUrl, order.status, order.method, seller?.name || "your baker");
-      return { key: `order_status:${order.id}:${order.status}`, jobs: email ? [{ userId: order.buyer_id, pref: "email_order_update", email }] : [] };
+      return email ? [{ key: `order_status:${order.id}:${order.status}`, userId: order.buyer_id, pref: "email_order_update", email }] : [];
     },
 
     async new_message(body, callerId) {
@@ -128,10 +140,11 @@ export function createHandler({
         throw new HttpError(403, "message is not between this order's buyer and seller");
       }
       const [sender, recipient] = await Promise.all([db.getProfile(msg.sender_id), db.getProfile(msg.receiver_id)]);
-      return {
-        key: `new_message:${msg.id}`,
-        jobs: [{ userId: msg.receiver_id, pref: "email_new_message", email: newMessageEmail(appUrl, { recipientFirstName: recipient?.first_name, senderFirstName: sender?.first_name, orderId: order.id, body: msg.body }) }],
-      };
+      const since = new Date(now().getTime() - 60 * 60 * 1000).toISOString();
+      if (await db.countRecentMessageEmails(msg.sender_id, msg.receiver_id, since) >= MESSAGE_RATE_LIMIT_PER_HOUR) {
+        throw new HttpError(429, "too many message emails to this person, try again later");
+      }
+      return [{ key: `new_message:${msg.id}`, userId: msg.receiver_id, pref: "email_new_message", email: newMessageEmail(appUrl, { recipientFirstName: recipient?.first_name, senderFirstName: sender?.first_name, orderId: order.id, body: msg.body }) }];
     },
 
     async dispute(body, callerId) {
@@ -140,10 +153,7 @@ export function createHandler({
       const dispute = await db.getLatestDispute(order.id, callerId);
       if (!dispute) throw new HttpError(404, "dispute not found");
       const [buyer, seller] = await Promise.all([db.getProfile(order.buyer_id), db.getProfile(order.seller_id)]);
-      return {
-        key: `dispute:${dispute.id}`,
-        jobs: [{ userId: order.seller_id, pref: "email_dispute", email: disputeEmail(appUrl, { sellerFirstName: seller?.first_name, buyerFirstName: buyer?.first_name, orderId: order.id, reason: dispute.reason, description: dispute.description }) }],
-      };
+      return [{ key: `dispute:${dispute.id}`, userId: order.seller_id, pref: "email_dispute", email: disputeEmail(appUrl, { sellerFirstName: seller?.first_name, buyerFirstName: buyer?.first_name, orderId: order.id, reason: dispute.reason, description: dispute.description }) }];
     },
   };
 
@@ -158,8 +168,32 @@ export function createHandler({
       body: JSON.stringify({ from, to: profile.email, subject: job.email.subject, html: job.email.html }),
     });
     const data = await res.json().catch(() => null);
-    if (!res.ok) console.error("Resend error:", res.status, JSON.stringify(data));
+    if (!res.ok) console.error("Resend error:", job.key, res.status, JSON.stringify(data));
     return { status: res.status, id: (data as { id?: string } | null)?.id };
+  }
+
+  // Claim, send, then record success. A failed send releases the claim, so calling the
+  // same event again retries only the emails that did not go out.
+  async function deliver(job: Job, callerId: string, type: string) {
+    const staleBefore = new Date(now().getTime() - PENDING_CLAIM_TIMEOUT_MS).toISOString();
+    if (!(await db.claimEmail({ user_id: callerId, recipient_id: job.userId, type, dedupe_key: job.key }, staleBefore))) {
+      return { status: 200, skipped: "duplicate" };
+    }
+    let result;
+    try {
+      result = await send(job);
+    } catch (e) {
+      console.error("Email failed, will allow retry:", job.key, e);
+      await db.releaseEmail(job.key);
+      throw e;
+    }
+    if (result.status >= 400) {
+      console.error("Email failed, will allow retry:", job.key, result.status);
+      await db.releaseEmail(job.key);
+    } else {
+      await db.markEmailSent(job.key);
+    }
+    return result;
   }
 
   return async (req: Request): Promise<Response> => {
@@ -181,16 +215,12 @@ export function createHandler({
       const event = typeof body.type === "string" && Object.hasOwn(events, body.type) ? events[body.type] : null;
       if (!event) throw new HttpError(400, "unknown type");
 
-      const since = new Date(now().getTime() - 60 * 60 * 1000).toISOString();
-      if (await db.countRecentRequests(callerId, since) >= RATE_LIMIT_PER_HOUR) throw new HttpError(429, "too many notifications, try again later");
-
-      const { key, jobs } = await event(body, callerId);
-      if (!(await db.logRequest({ user_id: callerId, type: body.type as string, dedupe_key: key }))) {
+      const jobs = await event(body, callerId);
+      const results: { status: number; skipped?: string; id?: string }[] = [];
+      for (const job of jobs) results.push(await deliver(job, callerId, body.type as string));
+      if (results.length && results.every(r => r.skipped === "duplicate")) {
         return json(req, 200, { duplicate: true, results: [] });
       }
-
-      const results = [];
-      for (const job of jobs) results.push(await send(job));
       const failed = results.find(r => r.status >= 400);
       return json(req, failed ? failed.status : 200, { results });
     } catch (e) {
