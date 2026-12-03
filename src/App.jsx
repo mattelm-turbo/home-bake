@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { supabase } from "./supabaseClient";
 import { notify } from "./lib/email.js";
+import { PUBLIC_PROFILE_COLUMNS, loadMyProfile } from "./lib/profiles.js";
 import { createOrders, sendOrderEmails, nextStatuses, updateOrderStatus } from "./lib/orders.js";
 
 const I = ({ d, s = 20, c = "currentColor" }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={d}/></svg>;
@@ -107,7 +108,7 @@ export default function App(){
   const[addressSearch,setAddressSearch]=useState("");
   const[placeSuggestions,setPlaceSuggestions]=useState([]);
   const[showDropdown,setShowDropdown]=useState(false);
-  const[placesLoaded,setPlacesLoaded]=useState(false);
+  const[,setPlacesLoaded]=useState(false);
   const[tab,setTab]=useState("browse");
   const[view,setView]=useState(null);
   const[cart,setCart]=useState([]);
@@ -125,7 +126,6 @@ export default function App(){
   const[teapotMode,setTeapotMode]=useState(false);
   const[lightbox,setLightbox]=useState(null);
   const debounceRef=useRef(null);
-  const browseSearchRef=useRef(null);
 
   // Google Places
   useEffect(()=>{const key=import.meta.env.VITE_GOOGLE_PLACES_KEY;if(!key||document.getElementById("gp-script"))return;const sc=document.createElement("script");sc.id="gp-script";sc.src=`https://maps.googleapis.com/maps/api/js?key=${key}&libraries=places`;sc.async=true;sc.onload=()=>{const ck=()=>{if(window.google?.maps?.places)setPlacesLoaded(true);else setTimeout(ck,100);};ck();};document.head.appendChild(sc);},[]);
@@ -139,10 +139,10 @@ export default function App(){
   useEffect(()=>{window.scrollTo(0,0);},[tab,view]);
 
   // ─── DB Functions ─────────────────────────────────────────────────────────
-  async function loadProfile(uid){const{data}=await supabase.from("profiles").select("*").eq("id",uid).single();if(data){setProfile(data);setProfileIncomplete(!data.phone||!data.address||!data.suburb||!data.first_name);}else{setProfile(null);setProfileIncomplete(false);}}
+  async function loadProfile(){const data=await loadMyProfile(supabase);if(data){setProfile(data);setProfileIncomplete(!data.phone||!data.address||!data.suburb||!data.first_name);}else{setProfile(null);setProfileIncomplete(false);}}
   async function loadSellers(){
     setSellersLoading(true);
-    const{data}=await supabase.from("profiles").select(`*, menu_items(*), gallery_images(*)`).order("created_at",{ascending:false});
+    const{data}=await supabase.from("profiles").select(`${PUBLIC_PROFILE_COLUMNS}, menu_items(*), gallery_images(*)`).order("created_at",{ascending:false});
     if(!data){setSellersLoading(false);return;}
     const sellers=data.filter(p=>p.menu_items?.some(m=>m.active));
     // Fetch reviews separately to avoid RLS join issues
@@ -162,7 +162,7 @@ export default function App(){
       const geocoder=new google.maps.Geocoder();
       const result=await new Promise((resolve,reject)=>{geocoder.geocode({address:`${suburb}, ${state}, Australia`},(results,status)=>{if(status==="OK"&&results[0])resolve(results[0]);else reject(status);});});
       return{lat:result.geometry.location.lat(),lng:result.geometry.location.lng()};
-    }catch(e){return null;}
+    }catch{return null;}
   }
 
   async function saveProfile(d){const h="@"+d.name.toLowerCase().replace(/[^a-z0-9]/g,"");
@@ -174,7 +174,6 @@ export default function App(){
       setTeapotMode(true);return false;
     }
     const{error}=await supabase.from("menu_items").insert({seller_id:session.user.id,name:item.name,category:item.cat,price:parseFloat(item.price),description:item.desc,emoji:item.emoji,allergens:item.allergens,image_url:item.image_url||null});if(error){showToast("Error adding");return false;}await loadProfile(session.user.id);await loadSellers();return true;}
-  async function removeMenuItem(id){await supabase.from("menu_items").delete().eq("id",id);await loadProfile(session.user.id);await loadSellers();}
   async function loadMyMenu(){if(!session?.user)return[];const{data}=await supabase.from("menu_items").select("*").eq("seller_id",session.user.id).eq("active",true);return data||[];}
   async function placeOrder(items,method,addr){
     // Critical path: create the orders + line items. These must succeed before we confirm.
@@ -187,7 +186,7 @@ export default function App(){
   // ─── Places Search ────────────────────────────────────────────────────────
   const searchPlaces=async(input)=>{if(!input||input.length<3||!window.google?.maps?.places){setPlaceSuggestions([]);return;}try{const{suggestions}=await google.maps.places.AutocompleteSuggestion.fetchAutocompleteSuggestions({input,includedRegionCodes:["au"],includedPrimaryTypes:["geocode"]});if(suggestions?.length){setPlaceSuggestions(suggestions.map(s=>({description:s.placePrediction.text.text,place_id:s.placePrediction.placeId})));setShowDropdown(true);}else setPlaceSuggestions([]);}catch(e){console.error("Places error:",e);setPlaceSuggestions([]);}};
 
-  const selectPlace=async(placeId,desc)=>{setAddressSearch(desc);setShowDropdown(false);try{const{Place}=google.maps.places;const place=new Place({id:placeId});await place.fetchFields({fields:["location","addressComponents"]});const loc=place.location;const comp=place.addressComponents||[];const sub=comp.find(c=>c.types.includes("locality"))||comp.find(c=>c.types.includes("sublocality"));setChosenSuburb({name:sub?.longText||desc.split(",")[0],lat:loc.lat(),lng:loc.lng(),fullAddress:desc});}catch(e){setChosenSuburb({name:desc.split(",")[0],lat:-31.9505,lng:115.8605,fullAddress:desc});}};
+  const selectPlace=async(placeId,desc)=>{setAddressSearch(desc);setShowDropdown(false);try{const{Place}=google.maps.places;const place=new Place({id:placeId});await place.fetchFields({fields:["location","addressComponents"]});const loc=place.location;const comp=place.addressComponents||[];const sub=comp.find(c=>c.types.includes("locality"))||comp.find(c=>c.types.includes("sublocality"));setChosenSuburb({name:sub?.longText||desc.split(",")[0],lat:loc.lat(),lng:loc.lng(),fullAddress:desc});}catch{setChosenSuburb({name:desc.split(",")[0],lat:-31.9505,lng:115.8605,fullAddress:desc});}};
 
   // ─── Auth Handlers ────────────────────────────────────────────────────────
   const handleLogin=async()=>{setAuthErr("");setAuthLoading(true);const{error}=await supabase.auth.signInWithPassword({email:authEmail,password:authPass});if(error)setAuthErr(error.message);else{setAuthEmail("");setAuthPass("");}setAuthLoading(false);};

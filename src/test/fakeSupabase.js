@@ -1,0 +1,105 @@
+// In-memory stand-in for the Supabase client, so App.jsx can be rendered in tests
+// without a network. Every query is recorded in `calls` so tests can assert on what
+// the app tried to write.
+import { vi } from "vitest";
+
+// Mirrors the column grants on dev/live: the browser may read only these profiles columns.
+// Selecting "*" or a private column (email, phone, address...) is a permission error.
+export const PUBLIC_PROFILE_COLUMNS = ["id", "name", "handle", "suburb", "state", "bio", "avatar_emoji", "avatar_url",
+  "delivery", "pickup", "verified", "created_at", "shop_image_url", "lat", "lng", "cuisine"];
+// Top-level columns of a select string, ignoring embedded relations like menu_items(*).
+const topLevelColumns = sel => (sel || "*").replace(/[\w!]+\([^)]*\)/g, "").split(",").map(c => c.trim()).filter(Boolean);
+
+export function createFakeSupabase(initial = {}) {
+  const db = structuredClone({ profiles: [], menu_items: [], gallery_images: [], reviews: [], orders: [],
+    order_items: [], messages: [], notification_prefs: [], disputes: [], ...initial });
+  const calls = [];
+  let session = null;
+  const authListeners = new Set();
+  let nextId = 1;
+
+  function query(table) {
+    const st = { table, op: "select", filters: [], payload: null, single: false, maybe: false, head: false, columns: null };
+    const run = () => {
+      calls.push({ table: st.table, op: st.op, payload: st.payload, filters: st.filters });
+      const rows = db[st.table] || (db[st.table] = []);
+      const match = r => st.filters.every(([k, v, kind]) => kind === "in" ? v.includes(r[k]) : r[k] === v);
+      if (st.op === "insert") {
+        const items = (Array.isArray(st.payload) ? st.payload : [st.payload]).map(p => ({ id: `id-${nextId++}`, created_at: new Date().toISOString(), active: true, ...p }));
+        rows.push(...items);
+        return { data: st.single ? items[0] : items, error: null };
+      }
+      if (st.op === "upsert") {
+        const p = st.payload; const i = rows.findIndex(r => r.id === p.id);
+        if (i > -1) rows[i] = { ...rows[i], ...p }; else rows.push({ created_at: new Date().toISOString(), ...p });
+        return { data: p, error: null };
+      }
+      if (st.op === "update") { rows.filter(match).forEach(r => Object.assign(r, st.payload)); return { data: null, error: null }; }
+      if (st.op === "delete") { db[st.table] = rows.filter(r => !match(r)); return { data: null, error: null }; }
+      let cols = null;
+      if (st.table === "profiles") {
+        cols = topLevelColumns(st.columns);
+        const denied = cols.filter(c => !PUBLIC_PROFILE_COLUMNS.includes(c));
+        if (denied.length) return { data: null, error: { code: "42501", message: `permission denied for table profiles (${denied.join(", ")})` } };
+      }
+      let out = rows.filter(match).map(r => {
+        if (st.table !== "profiles") return { ...r };
+        const pub = Object.fromEntries(cols.map(c => [c, r[c]]));
+        return { ...pub, menu_items: db.menu_items.filter(m => m.seller_id === r.id), gallery_images: db.gallery_images.filter(g => g.seller_id === r.id) };
+      });
+      if (st.head) return { count: out.length, data: null, error: null };
+      if (st.maybe) return { data: out[0] ?? null, error: null };
+      if (st.single) return out[0] ? { data: out[0], error: null } : { data: null, error: { message: "no rows" } };
+      return { data: out, error: null };
+    };
+    const b = {
+      select(c, opts) { if (st.op === "select") { st.columns = c; if (opts?.head) st.head = true; } return b; },
+      insert(p) { st.op = "insert"; st.payload = p; return b; },
+      upsert(p) { st.op = "upsert"; st.payload = p; return b; },
+      update(p) { st.op = "update"; st.payload = p; return b; },
+      delete() { st.op = "delete"; return b; },
+      eq(k, v) { st.filters.push([k, v]); return b; },
+      in(k, v) { st.filters.push([k, v, "in"]); return b; },
+      or() { return b; }, order() { return b; },
+      single() { st.single = true; return b; },
+      maybeSingle() { st.maybe = true; return b; },
+      then(res, rej) { return Promise.resolve(run()).then(res, rej); },
+    };
+    return b;
+  }
+
+  const client = {
+    from: query,
+    // get_my_profile(): the signed-in user's full row, private columns included.
+    rpc: vi.fn(name => {
+      let maybe = false;
+      const run = () => {
+        calls.push({ table: `rpc:${name}`, op: "rpc" });
+        if (name !== "get_my_profile") return { data: null, error: { message: `unknown rpc ${name}` } };
+        const rows = session ? db.profiles.filter(p => p.id === session.user.id) : [];
+        return { data: maybe ? rows[0] ?? null : rows, error: null };
+      };
+      const r = { maybeSingle() { maybe = true; return r; }, single() { maybe = true; return r; }, then(res, rej) { return Promise.resolve(run()).then(res, rej); } };
+      return r;
+    }),
+    auth: {
+      getSession: async () => ({ data: { session } }),
+      onAuthStateChange: cb => { authListeners.add(cb); return { data: { subscription: { unsubscribe: () => authListeners.delete(cb) } } }; },
+      signInWithPassword: vi.fn(async () => ({ error: null })),
+      signUp: vi.fn(async () => ({ error: null })),
+      signInWithOAuth: vi.fn(async () => ({ error: null })),
+      signOut: vi.fn(async () => { session = null; authListeners.forEach(cb => cb("SIGNED_OUT", null)); }),
+      resetPasswordForEmail: vi.fn(async () => ({ error: null })),
+    },
+    functions: { invoke: vi.fn(async () => ({ data: {}, error: null })) },
+    storage: { from: () => ({ upload: async () => ({ error: null }), getPublicUrl: p => ({ data: { publicUrl: `https://cdn.test/${p}` } }), remove: async () => ({}) }), createBucket: async () => ({}) },
+  };
+
+  return {
+    client, db, calls,
+    signIn(user) { session = { user }; },
+    /** Fire an auth event (e.g. TOKEN_REFRESHED) to every onAuthStateChange listener. */
+    emitAuth(event) { authListeners.forEach(cb => cb(event, session)); },
+    writes: (table, op) => calls.filter(c => c.table === table && (!op || c.op === op)),
+  };
+}

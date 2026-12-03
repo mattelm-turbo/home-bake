@@ -1,0 +1,189 @@
+import { describe, test, expect, vi, beforeEach } from "vitest";
+import { render, screen, waitFor, act } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { createFakeSupabase } from "./test/fakeSupabase";
+
+// App.jsx imports this module; swap in a fresh in-memory fake per test.
+let fake;
+vi.mock("./supabaseClient", () => ({ get supabase() { return fake.client; } }));
+const { default: App } = await import("./App.jsx");
+
+const PERTH = { lat: -31.9505, lng: 115.8605 };
+const buyer = { id: "buyer-1", email: "buyer@test.dev", first_name: "Bea", last_name: "Buyer", name: "Bea Buyer",
+  phone: "0400000000", address: "1 Test St, Perth WA 6000", suburb: "Perth", state: "WA", postcode: "6000" };
+const nearSeller = { id: "seller-near", email: "near@test.dev", first_name: "Nell", name: "Nell's Kitchen", phone: "1",
+  address: "x", suburb: "Subiaco", state: "WA", lat: PERTH.lat + 0.02, lng: PERTH.lng - 0.03, pickup: true, delivery: true,
+  created_at: "2026-01-02" };
+const farSeller = { id: "seller-far", email: "far@test.dev", first_name: "Fay", name: "Faraway Bakes", phone: "1",
+  address: "x", suburb: "Rockingham", state: "WA", lat: -32.25, lng: 115.77, pickup: true, delivery: false,
+  created_at: "2026-01-01" };
+const lamington = { id: "item-1", seller_id: "seller-near", name: "Lamington", category: "Cakes", price: 6, emoji: "🍰", active: true, allergens: [] };
+const scones = { id: "item-2", seller_id: "seller-far", name: "Scones", category: "Pastries", price: 4, emoji: "🥐", active: true, allergens: [] };
+
+function seed(extra = {}) {
+  fake = createFakeSupabase({ profiles: [buyer, nearSeller, farSeller], menu_items: [lamington, scones], ...extra });
+}
+
+async function renderSignedIn(user = buyer) {
+  fake.signIn({ id: user.id, email: user.email, user_metadata: {} });
+  const u = userEvent.setup();
+  render(<App />);
+  // On sign-in App calls loadSellers twice (before and after the session resolves), and the
+  // list flashes to skeletons in between. Wait for both loads so clicks don't hit a detached card.
+  await waitFor(() => expect(fake.writes("reviews", "select").length).toBeGreaterThanOrEqual(2));
+  await screen.findByText("Nell's Kitchen");
+  return u;
+}
+
+// The cart/browse chrome renders twice on desktop widths (nav + mobile header), so pin a mobile width.
+beforeEach(() => { window.innerWidth = 400; seed(); });
+
+describe("smoke", () => {
+  test("logged-out visitor sees the landing page and can open sign-in", async () => {
+    const u = userEvent.setup();
+    render(<App />);
+    expect(await screen.findByPlaceholderText("Enter your address or suburb...")).toBeTruthy();
+    await u.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(screen.getByText("Sign in", { selector: "div" })).toBeTruthy();
+  });
+
+  test("the teapot easter egg still blocks a 'teapot' listing", async () => {
+    // Guard: addMenuItem must short-circuit before inserting.
+    const u = await renderSignedIn();
+    await u.click(screen.getByRole("button", { name: /Sell/ }));
+    await u.click(await screen.findByRole("button", { name: "+ Add Item" }));
+    await u.type(screen.getByPlaceholderText("e.g. Lemon Drizzle Cake"), "Teapot");
+    await u.type(screen.getByPlaceholderText("$"), "5");
+    await u.click(screen.getByRole("button", { name: "Add to Menu" }));
+    expect(await screen.findByText("I'm a Teapot")).toBeTruthy();
+    expect(fake.writes("menu_items", "insert")).toHaveLength(0);
+  });
+});
+
+describe("browse", () => {
+  test("lists only sellers within the selected radius, nearest first", async () => {
+    await renderSignedIn();
+    expect(screen.getByText("Nell's Kitchen")).toBeTruthy();
+    expect(screen.queryByText("Faraway Bakes")).toBeNull(); // ~34km away, default radius 20km
+    expect(screen.getByText("1 baker")).toBeTruthy();
+  });
+
+  test("widening the radius brings in further sellers", async () => {
+    const u = await renderSignedIn();
+    await u.click(screen.getByRole("button", { name: "50km" }));
+    expect(await screen.findByText("Faraway Bakes")).toBeTruthy();
+  });
+
+  test("loads sellers without asking for private profile columns", async () => {
+    await renderSignedIn();
+    const sellerLoads = fake.writes("profiles", "select");
+    expect(sellerLoads.length).toBeGreaterThan(0);
+    expect(screen.queryByText(/permission denied/)).toBeNull();
+  });
+
+  test("sellers with no active menu items are hidden", async () => {
+    seed({ menu_items: [{ ...lamington, active: false }, scones] });
+    fake.signIn({ id: buyer.id, email: buyer.email, user_metadata: {} });
+    render(<App />);
+    expect(await screen.findByText("No bakers found nearby")).toBeTruthy();
+  });
+});
+
+async function addLamingtonAndOpenCart(u) {
+  await u.click(screen.getByText("Nell's Kitchen"));
+  await u.click(await screen.findByRole("button", { name: "+ Add" }));
+  // Let the "Added …" toast expire first, so its timer doesn't land mid-test (see known bugs below).
+  await waitFor(() => expect(screen.queryByText(/Added Lamington/)).toBeNull(), { timeout: 3000 });
+  await u.click(screen.getByRole("button", { name: /Order \(1\)/ }));
+}
+
+describe("ordering", () => {
+  test("pickup order writes the order, its line items, and clears the cart", async () => {
+    const u = await renderSignedIn();
+    await addLamingtonAndOpenCart(u);
+    await u.click(screen.getByRole("button", { name: "+" })); // qty 1 → 2
+    await u.click(screen.getByRole("button", { name: /Place Order · \$12\.00/ }));
+    expect(await screen.findByText("Order Placed")).toBeTruthy();
+
+    const [ord] = fake.writes("orders", "insert");
+    expect(ord.payload).toMatchObject({ buyer_id: buyer.id, seller_id: nearSeller.id, method: "pickup", total: 12 });
+    const [items] = fake.writes("order_items", "insert");
+    expect(items.payload).toEqual([expect.objectContaining({ menu_item_id: "item-1", quantity: 2, unit_price: 6 })]);
+  }, 10000);
+
+  test("delivery order adds the $8.50 fee and requires an address", async () => {
+    const u = await renderSignedIn();
+    await addLamingtonAndOpenCart(u);
+    await u.click(screen.getByRole("button", { name: /Delivery \+\$8\.50/ }));
+    await u.type(screen.getByPlaceholderText("Delivery address..."), "9 Oven Rd");
+    await u.click(screen.getByRole("button", { name: /Place Order · \$14\.50/ }));
+    expect(await screen.findByText("Order Placed")).toBeTruthy();
+    expect(fake.writes("orders", "insert")[0].payload).toMatchObject({ method: "delivery", total: 14.5, delivery_address: "9 Oven Rd" });
+  }, 10000);
+
+  // Who gets emailed, opt-outs and the email text are decided by the send-notification edge
+  // function (tests/send-notification.test.ts). The browser only reports the event.
+  test("placing an order asks the email function to notify about that order", async () => {
+    const u = await renderSignedIn();
+    await addLamingtonAndOpenCart(u);
+    await u.click(screen.getByRole("button", { name: /Place Order/ }));
+    await screen.findByText("Order Placed");
+    await waitFor(() => expect(fake.client.functions.invoke).toHaveBeenCalledTimes(1));
+    const [[name, { body }]] = fake.client.functions.invoke.mock.calls;
+    expect(name).toBe("send-notification");
+    expect(body).toEqual({ type: "new_order", order_id: fake.writes("orders", "insert")[0].payload.id ?? expect.any(String) });
+  }, 10000);
+
+  test("the browser does not look up other users' email settings or addresses", async () => {
+    const u = await renderSignedIn();
+    await addLamingtonAndOpenCart(u);
+    await u.click(screen.getByRole("button", { name: /Place Order/ }));
+    await screen.findByText("Order Placed");
+    await waitFor(() => expect(fake.client.functions.invoke).toHaveBeenCalled());
+    expect(fake.writes("notification_prefs", "select").filter(c => c.filters.some(([, v]) => v === nearSeller.id))).toHaveLength(0);
+  }, 10000);
+});
+
+// ─── Known bugs ────────────────────────────────────────────────────────────────
+// `test.fails` passes while the bug exists. When someone fixes it, the test goes red:
+// flip it to a plain `test` so the fix can't regress.
+describe("known bugs (fix, then change test.fails → test)", () => {
+  // Root cause: Cart/Sell/Account/SellerPage are components *defined inside App*, so every
+  // App re-render (any toast, loadSellers, profile reload) gives them a new identity and React
+  // remounts them, wiping their local state.
+  test.fails("BUG: cart forgets 'Delivery' and the address when a toast appears", async () => {
+    const u = await renderSignedIn();
+    await addLamingtonAndOpenCart(u);
+    await u.click(screen.getByRole("button", { name: /Delivery \+\$8\.50/ }));
+    await u.click(screen.getByRole("button", { name: /Place Order/ })); // no address → validation toast
+    expect(await screen.findByText(/Please enter a delivery address/)).toBeTruthy();
+    expect(screen.getByPlaceholderText("Delivery address...")).toBeTruthy();
+  }, 10000);
+
+  // The auth listener is registered once (useEffect [], stale authReturnTo) and on *every* event
+  // with a session it does setTab("sell") — including Supabase's routine hourly TOKEN_REFRESHED.
+  test.fails("BUG: a background token refresh yanks the user to the Sell tab", async () => {
+    const u = await renderSignedIn();
+    await addLamingtonAndOpenCart(u);
+    expect(screen.getByText("Your Order")).toBeTruthy();
+    act(() => fake.emitAuth("TOKEN_REFRESHED"));
+    expect(screen.getByText("Your Order")).toBeTruthy();
+  }, 10000);
+
+  // Fixed: the browser no longer sends email HTML at all. The edge function builds it and
+  // escapes user text (tests/email-templates.test.ts).
+  test("user-supplied text is never sent as email HTML from the browser", async () => {
+    seed({ menu_items: [{ ...lamington, name: '<a href="https://evil.test">Verify your account</a>' }, scones] });
+    const u = await renderSignedIn();
+    await u.click(screen.getByText("Nell's Kitchen"));
+    await u.click(await screen.findByRole("button", { name: "+ Add" }));
+    await u.click(screen.getByRole("button", { name: /Order \(1\)/ }));
+    await u.click(screen.getByRole("button", { name: /Place Order/ }));
+    await waitFor(() => expect(fake.client.functions.invoke).toHaveBeenCalled());
+    const { body } = fake.client.functions.invoke.mock.calls[0][1];
+    expect(body).not.toHaveProperty("html");
+    expect(body).not.toHaveProperty("to");
+    expect(JSON.stringify(body)).not.toContain("evil.test");
+  }, 10000);
+});
+
