@@ -34,7 +34,7 @@ export function createFakeSupabase(initial = {}) {
         if (i > -1) rows[i] = { ...rows[i], ...p }; else rows.push({ created_at: new Date().toISOString(), ...p });
         return { data: p, error: null };
       }
-      if (st.op === "update") { rows.filter(match).forEach(r => Object.assign(r, st.payload)); return { data: null, error: null }; }
+      if (st.op === "update") { const hit = rows.filter(match); hit.forEach(r => Object.assign(r, st.payload)); return { data: hit.map(r => ({ ...r })), error: null }; }
       if (st.op === "delete") { db[st.table] = rows.filter(r => !match(r)); return { data: null, error: null }; }
       let cols = null;
       if (st.table === "profiles") {

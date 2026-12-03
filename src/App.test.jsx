@@ -186,6 +186,47 @@ describe("ordering", () => {
 });
 
 // ─── Trust (item 22): no self-awarded badge ────────────────────────────────────
+describe("toasts", () => {
+  test("a validation error shows in red as an alert and stays for 5 seconds", async () => {
+    const u = await renderSignedIn();
+    await addLamingtonAndOpenCart(u);
+    await u.click(screen.getByRole("button", { name: /Delivery \+\$8\.50/ }));
+    await u.click(screen.getByRole("button", { name: /Place Order/ }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/Please enter a delivery address/);
+    expect(alert.style.background).toBe("rgb(220, 38, 38)");
+    await new Promise(r => setTimeout(r, 3000)); // a normal toast would be gone after 2.5s
+    expect(screen.getByRole("alert").textContent).toMatch(/Please enter a delivery address/);
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull(), { timeout: 3000 });
+  }, 15000);
+});
+
+describe("account overview", () => {
+  const order = (i, status, extra = {}) => ({ id: `o-${i}`, buyer_id: buyer.id, seller_id: nearSeller.id, method: "pickup", status, total: 6,
+    created_at: new Date(Date.UTC(2026, 10, i)).toISOString(), order_items: [{ quantity: 1, item_name: `Cake ${i}` }], ...extra });
+
+  test("completed orders move to a collapsed Overview section, 10 per page", async () => {
+    seed({ orders: [...Array.from({ length: 12 }, (_, i) => order(i + 1, "completed")), order(20, "confirmed")] });
+    const u = await renderSignedIn();
+    await u.click(screen.getAllByText("Account")[0]);
+    const toggle = await screen.findByRole("button", { name: /Completed orders \(12\)/ });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByRole("button", { name: "Buying (1)" })).toBeTruthy();
+
+    await u.click(toggle);
+    expect(screen.getAllByText(/^Bought from/)).toHaveLength(10);
+    expect(screen.getByText(/Cake 12/)).toBeTruthy(); // newest first
+    expect(screen.getByText("Page 1 of 2")).toBeTruthy();
+    await u.click(screen.getByRole("button", { name: /Older/ }));
+    expect(screen.getAllByText(/^Bought from/)).toHaveLength(2);
+    expect(screen.getByText(/Cake 1 ·/)).toBeTruthy();
+
+    await u.click(screen.getByRole("button", { name: "Buying (1)" }));
+    expect(screen.queryByText(/Cake 1 ·|1x Cake 1$/)).toBeNull();
+    expect(screen.getByText("1x Cake 20")).toBeTruthy();
+  }, 15000);
+});
+
 describe("trust", () => {
   test("no ✓ badge shows for a seller, even one marked verified in the database", async () => {
     seed({ profiles: [buyer, { ...nearSeller, verified: true }, farSeller] });

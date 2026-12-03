@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { supabase } from "./supabaseClient";
 import { notify } from "./lib/email.js";
 import { PUBLIC_PROFILE_COLUMNS, loadMyProfile } from "./lib/profiles.js";
-import { createOrders, sendOrderEmails, nextStatuses, updateOrderStatus, cartSummary, DELIVERY_FEE } from "./lib/orders.js";
+import { createOrders, sendOrderEmails, nextStatuses, updateOrderStatus, resolveDispute, reportIssue, cartSummary, DELIVERY_FEE } from "./lib/orders.js";
 
 const I = ({ d, s = 20, c = "currentColor" }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={d}/></svg>;
 const ic = {
@@ -45,6 +45,8 @@ function getDistance(lat1,lng1,lat2,lng2){const R=6371,dLat=(lat2-lat1)*Math.PI/
 
 function useBreakpoint(){const[w,setW]=useState(typeof window!=="undefined"?window.innerWidth:400);useEffect(()=>{const h=()=>setW(window.innerWidth);window.addEventListener("resize",h);return()=>window.removeEventListener("resize",h);},[]);return{mobile:w<640,tablet:w>=640&&w<1024,desktop:w>=1024};}
 
+// Completed orders shown per page on the account Overview.
+const COMPLETED_PAGE_SIZE=10;
 const t={bg:"#faf7f2",card:"#fff",pri:"#c2410c",priL:"#fed7aa",acc:"#ea580c",txt:"#1c1917",mut:"#78716c",lit:"#a8a29e",bdr:"#e7e5e4",ok:"#16a34a",okBg:"#dcfce7",no:"#dc2626",r:"14px",rs:"10px",sh:"0 1px 3px rgba(0,0,0,0.06)",shLg:"0 4px 16px rgba(0,0,0,0.08)"};
 const Stars=({r,interactive=false,onSelect=null})=>{
   if(interactive)return<span style={{fontSize:24,cursor:"pointer"}}>{[1,2,3,4,5].map(n=><span key={n} onClick={()=>onSelect&&onSelect(n)} style={{color:n<=r?"#f59e0b":"#d1d5db",marginRight:2}}>★</span>)}</span>;
@@ -87,6 +89,12 @@ const mkCss=bp=>{const mob=bp.mobile,px=mob?16:bp.tablet?24:32;return{
   tip:{padding:"12px 14px",borderRadius:t.rs,fontSize:12,lineHeight:1.5},px,mob};};
 
 // ━━━ APP ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// Toast banner. Errors are red with a warning icon and announced to screen readers.
+function Toast({ toast, z }) {
+  const err = toast.kind === "error";
+  return <div role={err ? "alert" : "status"} style={{position:"fixed",top:20,left:"50%",transform:"translateX(-50%)",background:err?t.no:t.ok,color:"#fff",padding:"10px 24px",borderRadius:24,fontSize:13,fontWeight:600,zIndex:z,maxWidth:"calc(100vw - 32px)",textAlign:"center",boxShadow:t.shLg}}>{err?"⚠️":"✓"} {toast.msg}</div>;
+}
+
 export default function App(){
   const bp=useBreakpoint();const s=mkCss(bp);
   const[session,setSession]=useState(null);
@@ -169,12 +177,12 @@ export default function App(){
   async function saveProfile(d){const h="@"+d.name.toLowerCase().replace(/[^a-z0-9]/g,"");
     const coords=await geocodeSuburb(d.suburb,d.state);
     const{error}=await supabase.from("profiles").upsert({id:session.user.id,name:d.name,handle:h,suburb:d.suburb,state:d.state,bio:d.bio,avatar_emoji:d.avatar_emoji||"🍰",delivery:d.delivery,pickup:d.pickup,lat:coords?.lat||null,lng:coords?.lng||null,...(d.councilDeclaredAt?{council_declared_at:d.councilDeclaredAt}:{})});
-    if(error){showToast("Error saving");return false;}await loadProfile(session.user.id);return true;}
+    if(error){showError("Error saving");return false;}await loadProfile(session.user.id);return true;}
   async function addMenuItem(item){
     if(item.name.toLowerCase().trim()==="teapot"||item.name.toLowerCase().trim()==="a teapot"){
       setTeapotMode(true);return false;
     }
-    const{error}=await supabase.from("menu_items").insert({seller_id:session.user.id,name:item.name,category:item.cat,price:parseFloat(item.price),description:item.desc,emoji:item.emoji,allergens:item.allergens,image_url:item.image_url||null});if(error){showToast("Error adding");return false;}await loadProfile(session.user.id);await loadSellers();return true;}
+    const{error}=await supabase.from("menu_items").insert({seller_id:session.user.id,name:item.name,category:item.cat,price:parseFloat(item.price),description:item.desc,emoji:item.emoji,allergens:item.allergens,image_url:item.image_url||null});if(error){showError("Error adding");return false;}await loadProfile(session.user.id);await loadSellers();return true;}
   async function loadMyMenu(){if(!session?.user)return[];const{data}=await supabase.from("menu_items").select("*").eq("seller_id",session.user.id).eq("active",true);return data||[];}
   async function placeOrder(items,method,addr){
     // One key per checkout attempt: a double tap or a retry of the same cart reuses it,
@@ -183,7 +191,7 @@ export default function App(){
     const attempt=JSON.stringify([items.map(i=>[i.item.id,i.qty]),method,method==="delivery"?addr.trim():""]);
     if(checkoutKey.current?.attempt!==attempt)checkoutKey.current={attempt,key:crypto.randomUUID()};
     const{ok,placed}=await createOrders(supabase,{items,method,addr,idempotencyKey:checkoutKey.current.key});
-    if(!ok){showToast("Couldn't place your order — please try again");return null;}
+    if(!ok){showError("Couldn't place your order — please try again");return null;}
     checkoutKey.current=null;
     // Fire notification emails in the background — the buyer doesn't wait on Resend.
     sendOrderEmails(supabase,placed);
@@ -202,7 +210,11 @@ export default function App(){
   const requireAuth=(returnTo)=>{if(!session){setAuthReturnTo(returnTo);setShowAuth(true);setAuthScreen("login");return false;}return true;};
 
   // ─── Helpers ──────────────────────────────────────────────────────────────
-  const showToast=msg=>{setToast(msg);setTimeout(()=>setToast(null),2500);};
+  // Errors show in red for 5s (long enough to read); other toasts in green for 2.5s.
+  // A new toast replaces the old one and restarts the timer.
+  const toastTimer=useRef(null);
+  const showToast=(msg,kind="ok")=>{clearTimeout(toastTimer.current);setToast({msg,kind});toastTimer.current=setTimeout(()=>setToast(null),kind==="error"?5000:2500);};
+  const showError=msg=>showToast(msg,"error");
   const money=v=>"$"+Number(v||0).toFixed(2);
   const addCart=(seller,item)=>{if(!requireAuth("cart"))return;setCart(p=>{const i=p.findIndex(c=>c.item.id===item.id);if(i>-1){const n=[...p];n[i]={...n[i],qty:n[i].qty+1};return n;}return[...p,{seller,item,qty:1}];});showToast(`Added ${item.name}`);};
   const rmCart=id=>setCart(p=>p.filter(c=>c.item.id!==id));
@@ -307,7 +319,7 @@ export default function App(){
           if(error){setCpErr("Something went wrong.");setCpSaving(false);return;}await loadProfile(session.user.id);setCpSaving(false);showToast("Profile complete! 🎉");}}>{cpSaving?"Saving...":"Continue"}</button>
       </div>
       <button style={{background:"none",border:"none",color:t.mut,cursor:"pointer",fontSize:13,display:"block",margin:"12px auto 0"}} onClick={handleLogout}>Sign out</button>
-    </div>{toast&&<div style={{position:"fixed",top:20,left:"50%",transform:"translateX(-50%)",background:t.ok,color:"#fff",padding:"10px 24px",borderRadius:24,fontSize:13,fontWeight:600,zIndex:200}}>✓ {toast}</div>}</div>;
+    </div>{toast&&<Toast toast={toast} z={200}/>}</div>;
   };
   if(session&&profileIncomplete)return<CompleteProfile/>;
 
@@ -326,7 +338,7 @@ export default function App(){
             {addressSearch&&<button onClick={()=>{setAddressSearch("");setPlaceSuggestions([]);setShowDropdown(false);}} style={{position:"absolute",right:12,top:"50%",transform:"translateY(-50%)",background:"none",border:"none",cursor:"pointer",color:t.lit,padding:4}}><I d={ic.x} s={16}/></button>}
           </div>
           {showDropdown&&placeSuggestions.length>0&&<div style={{position:"absolute",top:"100%",left:0,right:0,marginTop:4,background:t.card,borderRadius:t.rs,boxShadow:"0 8px 24px rgba(0,0,0,0.12)",border:`1px solid ${t.bdr}`,zIndex:10,maxHeight:300,overflowY:"auto"}}>{placeSuggestions.map((p,i)=><button key={p.place_id||i} onClick={()=>{if(p._sub){setChosenSuburb(p._sub);setAddressSearch(p.description);setShowDropdown(false);}else selectPlace(p.place_id,p.description);}} style={{display:"flex",alignItems:"center",gap:10,width:"100%",padding:"12px 16px",border:"none",background:"none",cursor:"pointer",fontSize:14,color:t.txt,textAlign:"left",borderBottom:`1px solid ${t.bdr}`}} onMouseEnter={e=>e.currentTarget.style.background=t.bg} onMouseLeave={e=>e.currentTarget.style.background="none"}><I d={ic.loc} s={16} c={t.lit}/><span style={{flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.description}</span></button>)}</div>}
-          <button onClick={()=>{navigator.geolocation?.getCurrentPosition(pos=>{setChosenSuburb({name:"Current location",lat:pos.coords.latitude,lng:pos.coords.longitude,fullAddress:"Current location"});setAddressSearch("Current location");},()=>showToast("Couldn't get your location — please allow location access"));}} style={{display:"flex",alignItems:"center",gap:8,margin:"12px auto 0",background:"none",border:"none",cursor:"pointer",color:t.acc,fontSize:14,fontWeight:500,padding:4}}>
+          <button onClick={()=>{navigator.geolocation?.getCurrentPosition(pos=>{setChosenSuburb({name:"Current location",lat:pos.coords.latitude,lng:pos.coords.longitude,fullAddress:"Current location"});setAddressSearch("Current location");},()=>showError("Couldn't get your location — please allow location access"));}} style={{display:"flex",alignItems:"center",gap:8,margin:"12px auto 0",background:"none",border:"none",cursor:"pointer",color:t.acc,fontSize:14,fontWeight:500,padding:4}}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/></svg>
             Use current location
           </button>
@@ -337,12 +349,12 @@ export default function App(){
         </div>
       </div>
       {authModal}
-      {toast&&<div style={{position:"fixed",top:20,left:"50%",transform:"translateX(-50%)",background:t.ok,color:"#fff",padding:"10px 24px",borderRadius:24,fontSize:13,fontWeight:600,zIndex:300}}>✓ {toast}</div>}
+      {toast&&<Toast toast={toast} z={300}/>}
     </div>;
   }
 
   // ━━━ MAIN APP ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-  const ToastEl=toast?<div style={{position:"fixed",top:20,left:"50%",transform:"translateX(-50%)",background:t.ok,color:"#fff",padding:"10px 24px",borderRadius:24,fontSize:13,fontWeight:600,zIndex:300}}>✓ {toast}</div>:null;
+  const ToastEl=toast?<Toast toast={toast} z={300}/>:null;
   const navItems=[{id:"browse",img:"/nav-browse.png",icon:ic.home,label:"Browse"},{id:"cart",img:"/nav-cart.png",icon:ic.cart,label:`Order${cartN?` (${cartN})`:""}`},{id:"sell",img:"/nav-sell.png",icon:ic.store,label:"Sell"},{id:"account",img:"/nav-account.png",icon:ic.user,label:"Account"}];
   const NavIcon=({x,size})=>{const active=tab===x.id&&!view;return<img src={x.img} alt="" style={{width:size,height:size,objectFit:"contain",opacity:active?1:0.5}} onError={e=>{e.target.style.display="none";}}/>;};
 
@@ -475,7 +487,7 @@ export default function App(){
           </>}
           <div style={{display:"flex",justifyContent:"space-between",fontWeight:700,fontSize:16,paddingTop:8,borderTop:`1px solid ${t.bdr}`}}><span>Total</span><span style={{color:t.pri}}>{money(sum.total)}</span></div>
         </div>
-        <button style={{...s.btn(true),marginTop:14,opacity:placing?0.6:1}} disabled={placing} onClick={async()=>{if(placing)return;if(method==="delivery"&&!addr.trim()){showToast("Please enter a delivery address");return;}setPlacing(true);const ok=await placeOrder(cart,method,addr);if(ok){setOrder({method,total:sum.total});setCart([]);}else{setPlacing(false);}}}>{placing?"Placing order…":`Place Order · ${money(sum.total)}`}</button>
+        <button style={{...s.btn(true),marginTop:14,opacity:placing?0.6:1}} disabled={placing} onClick={async()=>{if(placing)return;if(method==="delivery"&&!addr.trim()){showError("Please enter a delivery address");return;}setPlacing(true);const ok=await placeOrder(cart,method,addr);if(ok){setOrder({method,total:sum.total});setCart([]);}else{setPlacing(false);}}}>{placing?"Placing order…":`Place Order · ${money(sum.total)}`}</button>
       </div>}</div></>;
   };
 
@@ -502,11 +514,11 @@ export default function App(){
 
     useEffect(()=>{if(profile){loadMyMenu().then(setMyMenu);loadMyGallery();}},[profile]);
 
-    const handleGalleryUpload=async(e)=>{const file=e.target.files?.[0];if(!file)return;if(file.size>5*1024*1024){showToast("Image must be under 5MB");return;}setUploadingGallery(true);const ext=file.name.split(".").pop();const path=`${session.user.id}/${Date.now()}.${ext}`;const{error}=await supabase.storage.from("gallery").upload(path,file);if(error){showToast("Upload failed");setUploadingGallery(false);return;}const{data:urlData}=supabase.storage.from("gallery").getPublicUrl(path);if(urlData?.publicUrl){await supabase.from("gallery_images").insert({seller_id:session.user.id,image_url:urlData.publicUrl,caption:galleryCaption});setGalleryCaption("");loadMyGallery();await loadSellers();}setUploadingGallery(false);showToast("Photo added to gallery!");if(galleryInputRef.current)galleryInputRef.current.value="";};
+    const handleGalleryUpload=async(e)=>{const file=e.target.files?.[0];if(!file)return;if(file.size>5*1024*1024){showError("Image must be under 5MB");return;}setUploadingGallery(true);const ext=file.name.split(".").pop();const path=`${session.user.id}/${Date.now()}.${ext}`;const{error}=await supabase.storage.from("gallery").upload(path,file);if(error){showError("Upload failed");setUploadingGallery(false);return;}const{data:urlData}=supabase.storage.from("gallery").getPublicUrl(path);if(urlData?.publicUrl){await supabase.from("gallery_images").insert({seller_id:session.user.id,image_url:urlData.publicUrl,caption:galleryCaption});setGalleryCaption("");loadMyGallery();await loadSellers();}setUploadingGallery(false);showToast("Photo added to gallery!");if(galleryInputRef.current)galleryInputRef.current.value="";};
 
     const deleteGalleryImage=async(img)=>{await supabase.from("gallery_images").delete().eq("id",img.id);const path=img.image_url.split("/gallery/")[1]?.split("?")[0];if(path)await supabase.storage.from("gallery").remove([path]);loadMyGallery();await loadSellers();showToast("Photo removed");};
 
-    const handlePhotoUpload=async(e)=>{const file=e.target.files?.[0];if(!file)return;if(file.size>2*1024*1024){showToast("Max 2MB");return;}setUploadingPhoto(true);const reader=new FileReader();reader.onload=ev=>setPhotoPreview(ev.target.result);reader.readAsDataURL(file);const ext=file.name.split(".").pop();const path=`shop-icons/${session.user.id}.${ext}`;let{error}=await supabase.storage.from("shop-images").upload(path,file,{upsert:true});if(error){await supabase.storage.createBucket("shop-images",{public:true});await supabase.storage.from("shop-images").upload(path,file,{upsert:true});}const{data:urlData}=supabase.storage.from("shop-images").getPublicUrl(path);if(urlData?.publicUrl){await supabase.from("profiles").update({shop_image_url:urlData.publicUrl+"?t="+Date.now()}).eq("id",session.user.id);setStoreForm(p=>({...p,shop_image_url:urlData.publicUrl}));}setUploadingPhoto(false);showToast("Photo uploaded!");};
+    const handlePhotoUpload=async(e)=>{const file=e.target.files?.[0];if(!file)return;if(file.size>2*1024*1024){showError("Max 2MB");return;}setUploadingPhoto(true);const reader=new FileReader();reader.onload=ev=>setPhotoPreview(ev.target.result);reader.readAsDataURL(file);const ext=file.name.split(".").pop();const path=`shop-icons/${session.user.id}.${ext}`;let{error}=await supabase.storage.from("shop-images").upload(path,file,{upsert:true});if(error){await supabase.storage.createBucket("shop-images",{public:true});await supabase.storage.from("shop-images").upload(path,file,{upsert:true});}const{data:urlData}=supabase.storage.from("shop-images").getPublicUrl(path);if(urlData?.publicUrl){await supabase.from("profiles").update({shop_image_url:urlData.publicUrl+"?t="+Date.now()}).eq("id",session.user.id);setStoreForm(p=>({...p,shop_image_url:urlData.publicUrl}));}setUploadingPhoto(false);showToast("Photo uploaded!");};
 
     if(!profile||(!profile.suburb&&onboardStep===0))return<>{mobileHeader}<div style={s.hdr}><span style={s.hdrT}>Start Baking & Earning</span></div><div style={{...s.sec,...formW,textAlign:"center",padding:"20px 0"}}><div style={{fontSize:56,marginBottom:12}}>👩‍🍳</div><div style={{fontSize:20,fontWeight:800,marginBottom:6}}>Share what you bake</div><div style={{color:t.mut,fontSize:14,lineHeight:1.6,marginBottom:24}}>Sell your homemade cakes, biscuits, preserves & sweets to people nearby.</div><button style={s.btn(true)} onClick={()=>setOnboardStep(1)}>Get Started</button></div></>;
     if(onboardStep===1)return<>{mobileHeader}<div style={s.hdr}><button style={s.bck} onClick={()=>setOnboardStep(0)}><I d={ic.back}/></button><span style={s.hdrT}>About You</span><span style={{fontSize:12,color:t.mut}}>1/2</span></div><div style={{...s.sec,...formW}}><div style={{marginBottom:14}}><label style={{fontSize:13,fontWeight:600,display:"block",marginBottom:4}}>Display name *</label><input style={s.inp} placeholder="e.g. Sarah" value={f.name} onChange={e=>setF(p=>({...p,name:e.target.value}))}/></div><div style={{marginBottom:14}}><label style={{fontSize:13,fontWeight:600,display:"block",marginBottom:4}}>Suburb *</label><div style={{display:"flex",gap:8}}><input style={{...s.inp,flex:1}} placeholder="Subiaco" value={f.suburb} onChange={e=>setF(p=>({...p,suburb:e.target.value}))}/><select style={{...s.sel,width:80}} value={f.state} onChange={e=>setF(p=>({...p,state:e.target.value}))}>{["WA","NSW","VIC","QLD","SA","TAS","NT","ACT"].map(x=><option key={x}>{x}</option>)}</select></div></div><div style={{marginBottom:14}}><label style={{fontSize:13,fontWeight:600,display:"block",marginBottom:4}}>Bio</label><textarea style={s.ta} placeholder="What do you love baking?" value={f.bio} onChange={e=>setF(p=>({...p,bio:e.target.value}))}/></div><div style={{display:"flex",gap:16,marginBottom:14}}><label style={{fontSize:13,display:"flex",gap:6,alignItems:"center",cursor:"pointer"}}><input type="checkbox" checked={f.pickup} onChange={e=>setF(p=>({...p,pickup:e.target.checked}))}/> Pickup</label><label style={{fontSize:13,display:"flex",gap:6,alignItems:"center",cursor:"pointer"}}><input type="checkbox" checked={f.delivery} onChange={e=>setF(p=>({...p,delivery:e.target.checked}))}/> Delivery</label></div><button style={{...s.btn(true),opacity:(f.name&&f.suburb)?1:0.5}} disabled={!f.name||!f.suburb} onClick={()=>setOnboardStep(2)}>Next → Add First Item</button></div></>;
@@ -526,7 +538,7 @@ export default function App(){
       <div style={{marginBottom:14}}><label style={{fontSize:13,fontWeight:600,display:"block",marginBottom:4}}>Suburb *</label><div style={{display:"flex",gap:8}}><input style={{...s.inp,flex:1}} value={sf.suburb} onChange={e=>setStoreForm(p=>({...p,suburb:e.target.value}))}/><select style={{...s.sel,width:80}} value={sf.state} onChange={e=>setStoreForm(p=>({...p,state:e.target.value}))}>{["WA","NSW","VIC","QLD","SA","TAS","NT","ACT"].map(x=><option key={x}>{x}</option>)}</select></div></div>
       <div style={{marginBottom:14}}><label style={{fontSize:13,fontWeight:600,display:"block",marginBottom:4}}>Store emoji</label><div style={{display:"flex",gap:6,flexWrap:"wrap"}}>{EMOJIS.map(e=><button key={e} onClick={()=>setStoreForm(p=>({...p,avatar_emoji:e}))} style={{width:40,height:40,borderRadius:10,border:sf.avatar_emoji===e?`2px solid ${t.pri}`:`1.5px solid ${t.bdr}`,background:sf.avatar_emoji===e?t.priL:t.card,fontSize:20,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}>{e}</button>)}</div></div>
       <div style={{marginBottom:20}}><label style={{fontSize:13,fontWeight:600,display:"block",marginBottom:8}}>Fulfilment</label><div style={{display:"flex",gap:16}}><label style={{fontSize:14,display:"flex",gap:8,alignItems:"center",cursor:"pointer",padding:"10px 16px",borderRadius:t.rs,background:sf.pickup?t.okBg:t.bg,border:`1.5px solid ${sf.pickup?t.ok:t.bdr}`}}><input type="checkbox" checked={sf.pickup} onChange={e=>setStoreForm(p=>({...p,pickup:e.target.checked}))}/> 📦 Pickup</label><label style={{fontSize:14,display:"flex",gap:8,alignItems:"center",cursor:"pointer",padding:"10px 16px",borderRadius:t.rs,background:sf.delivery?"#dbeafe":t.bg,border:`1.5px solid ${sf.delivery?"#3b82f6":t.bdr}`}}><input type="checkbox" checked={sf.delivery} onChange={e=>setStoreForm(p=>({...p,delivery:e.target.checked}))}/> 🚗 Delivery</label></div></div>
-      <button style={{...s.btn(true),marginBottom:8}} onClick={async()=>{if(!sf.name||!sf.suburb){showToast("Name and suburb required");return;}setSaving(true);
+      <button style={{...s.btn(true),marginBottom:8}} onClick={async()=>{if(!sf.name||!sf.suburb){showError("Name and suburb required");return;}setSaving(true);
         const coords=await geocodeSuburb(sf.suburb,sf.state);
         await supabase.from("profiles").update({name:sf.name,handle:"@"+sf.name.toLowerCase().replace(/[^a-z0-9]/g,""),bio:(sf.bio||"").slice(0,500),suburb:sf.suburb,state:sf.state,avatar_emoji:sf.avatar_emoji,delivery:sf.delivery,pickup:sf.pickup,cuisine:sf.cuisine||null,lat:coords?.lat||null,lng:coords?.lng||null}).eq("id",session.user.id);
         await loadProfile(session.user.id);await loadSellers();setSaving(false);setEditingStore(false);showToast("Kitchen updated! ✨");}}>{saving?"Saving...":"Save Changes"}</button>
@@ -562,6 +574,8 @@ export default function App(){
   // ─── Account ──────────────────────────────────────────────────────────────
   const Account=()=>{
     const[acctTab,setAcctTab]=useState("menu");
+    const[completedOpen,setCompletedOpen]=useState(false);
+    const[completedPage,setCompletedPage]=useState(0);
     const[orders,setOrders]=useState([]);
     const[ordersLoading,setOrdersLoading]=useState(true);
     const[messages,setMessages]=useState([]);
@@ -632,7 +646,7 @@ export default function App(){
       if(!msgInput.trim()||!activeOrder)return;
       const receiverId=activeOrder.buyer_id===session.user.id?activeOrder.seller_id:activeOrder.buyer_id;
       const{data:sent,error:sendErr}=await supabase.from("messages").insert({order_id:activeOrder.id,sender_id:session.user.id,receiver_id:receiverId,body:msgInput.trim()}).select("id").single();
-      if(sendErr){showToast("Couldn't send your message — please try again");return;}
+      if(sendErr){showError("Couldn't send your message — please try again");return;}
       // Email the recipient (the email function checks their notification settings)
       notify(supabase,"new_message",{message_id:sent.id});
       setMsgInput("");loadMessages(activeOrder.id);
@@ -663,7 +677,7 @@ export default function App(){
           <button style={{...s.btn(true),opacity:(reviewRating>0&&!reviewSubmitting)?1:0.5}} disabled={reviewRating===0||reviewSubmitting} onClick={async()=>{
             setReviewSubmitting(true);
             const{error}=await supabase.from("reviews").insert({order_id:reviewingOrder.id,buyer_id:session.user.id,seller_id:reviewingOrder.seller_id,rating:reviewRating,comment:reviewComment.trim()||null});
-            if(error){showToast("Error submitting review");setReviewSubmitting(false);return;}
+            if(error){showError("Error submitting review");setReviewSubmitting(false);return;}
             await loadSellers();
             setReviewedOrderIds(p=>[...p,reviewingOrder.id]);
             setReviewSubmitting(false);setReviewingOrder(null);setReviewRating(0);setReviewComment("");
@@ -696,13 +710,10 @@ export default function App(){
           <div style={{...s.tip,background:"#eff6ff",color:"#1e40af",marginBottom:16}}>When you submit, the seller will be notified and given a chance to resolve the issue.</div>
           <button style={{...s.btn(true),opacity:(disputeReason&&disputeDesc.trim()&&!disputeSubmitting)?1:0.5}} disabled={!disputeReason||!disputeDesc.trim()||disputeSubmitting} onClick={async()=>{
             setDisputeSubmitting(true);
-            await supabase.from("disputes").insert({order_id:reportingOrder.id,buyer_id:session.user.id,seller_id:reportingOrder.seller_id,reason:disputeReason,description:disputeDesc.trim()});
-            await supabase.from("orders").update({status:"disputed"}).eq("id",reportingOrder.id);
-            const reasonLabels={wrong_item:"wrong item received",quality_issue:"quality not as described",damaged:"item arrived damaged",not_received:"order not received",other:"an issue"};
-            await supabase.from("messages").insert({order_id:reportingOrder.id,sender_id:session.user.id,receiver_id:reportingOrder.seller_id,body:`⚠️ Issue reported: ${reasonLabels[disputeReason]||"an issue"}. "${disputeDesc.trim().slice(0,200)}". Please respond to resolve this.`});
-            // Email seller about dispute (the email function checks their notification settings)
-            notify(supabase,"dispute",{order_id:reportingOrder.id});
-            setDisputeSubmitting(false);setReportingOrder(null);setDisputeReason("");setDisputeDesc("");
+            const{ok}=await reportIssue(supabase,{order:reportingOrder,buyerId:session.user.id,reason:disputeReason,description:disputeDesc});
+            setDisputeSubmitting(false);
+            if(!ok){showError("Couldn't report the issue — please try again");return;}
+            setReportingOrder(null);setDisputeReason("");setDisputeDesc("");
             loadOrders();showToast("Issue reported — the seller has been notified");
           }}>{disputeSubmitting?"Submitting...":"Submit Report"}</button>
         </div>
@@ -791,7 +802,7 @@ export default function App(){
             <div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Postcode</label><input style={s.inp} value={epPostcode} onChange={e=>setEpPostcode(e.target.value)}/></div>
           </div>
           <button style={{...s.btn(true),opacity:epSaving?0.5:1}} disabled={epSaving} onClick={async()=>{
-            if(!epFirst||!epLast||!epPhone||!epSuburb){showToast("Please fill in all fields");return;}
+            if(!epFirst||!epLast||!epPhone||!epSuburb){showError("Please fill in all fields");return;}
             setEpSaving(true);
             await supabase.from("profiles").update({first_name:epFirst,last_name:epLast,phone:epPhone,address:epAddress,suburb:epSuburb,state:epState,postcode:epPostcode}).eq("id",session.user.id);
             await loadProfile(session.user.id);
@@ -804,11 +815,19 @@ export default function App(){
     // ─── Main Account Page ──────────────────────────────────────────────
     const myPurchases=orders.filter(o=>o.buyer_id===session.user.id);
     const mySales=orders.filter(o=>o.seller_id===session.user.id);
+    // Completed orders live on Overview (collapsed, 10 per page); Buying and Selling
+    // show only orders that are still open, cancelled or disputed.
+    const openPurchases=myPurchases.filter(o=>o.status!=="completed");
+    const openSales=mySales.filter(o=>o.status!=="completed");
+    const completed=orders.filter(o=>o.status==="completed").sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
+    const pageCount=Math.max(1,Math.ceil(completed.length/COMPLETED_PAGE_SIZE));
+    const page=Math.min(completedPage,pageCount-1);
+    const completedShown=completed.slice(page*COMPLETED_PAGE_SIZE,(page+1)*COMPLETED_PAGE_SIZE);
 
     const acctTabs=[
       {id:"menu",label:"Overview"},
-      {id:"purchases",label:`Buying${myPurchases.length?` (${myPurchases.length})`:""}`},
-      {id:"sales",label:`Selling${mySales.length?` (${mySales.length})`:""}`},
+      {id:"purchases",label:`Buying${openPurchases.length?` (${openPurchases.length})`:""}`},
+      {id:"sales",label:`Selling${openSales.length?` (${openSales.length})`:""}`},
       {id:"messages",label:`Messages${unreadCount?` (${unreadCount})`:""}`},
     ];
 
@@ -848,6 +867,36 @@ export default function App(){
               <div style={{textAlign:"center"}}><div style={{fontSize:24,fontWeight:700,color:t.pri}}>{unreadCount}</div><div style={{fontSize:11,color:t.mut}}>Unread</div></div>
             </div>
           </div>
+          <div style={{...s.card,padding:16,marginBottom:12}}>
+            <button onClick={()=>setCompletedOpen(v=>!v)} aria-expanded={completedOpen} style={{display:"flex",justifyContent:"space-between",alignItems:"center",width:"100%",background:"none",border:"none",padding:0,cursor:"pointer",font:"inherit",color:t.txt}}>
+              <span style={{fontWeight:600,fontSize:14}}>Completed orders ({completed.length})</span>
+              <span aria-hidden="true" style={{fontSize:12,color:t.mut}}>{completedOpen?"▲ Hide":"▼ Show"}</span>
+            </button>
+            {completedOpen&&<div style={{marginTop:12}}>
+              {ordersLoading?<OrderCardSkeleton/>:completed.length===0?<div style={{fontSize:13,color:t.mut,textAlign:"center",padding:12}}>No completed orders yet.</div>:<>
+              {completedShown.map(o=>{const bought=o.buyer_id===session.user.id;return<div key={o.id} style={{borderTop:`1px solid ${t.bdr}`,padding:"10px 0"}}>
+                <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",gap:8}}>
+                  <div style={{fontWeight:600,fontSize:13}}>{bought?`Bought from ${o.seller?.name||"Seller"}`:`Sold to ${o.buyer?.name||"Buyer"}`}</div>
+                  <div style={{fontWeight:700,fontSize:13,color:bought?t.pri:t.ok,whiteSpace:"nowrap"}}>{money(o.total)}</div>
+                </div>
+                <div style={{fontSize:12,color:t.mut,margin:"2px 0 6px"}}>{o.order_items?.map(oi=>`${oi.quantity}x ${oi.item_name}`).join(", ")} · {o.method==="pickup"?"📦":"🚗"} {o.method}</div>
+                <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:6}}>
+                  <span style={{fontSize:11,color:t.mut}}>{new Date(o.created_at).toLocaleDateString("en-AU",{day:"numeric",month:"short",year:"numeric"})}</span>
+                  <div style={{display:"flex",gap:6}}>
+                    {bought&&!reviewedOrderIds.includes(o.id)&&<button onClick={()=>{setReviewingOrder(o);setReviewRating(0);setReviewComment("");}} style={{...s.btnS(true),fontSize:11}}>⭐ Review</button>}
+                    {bought&&reviewedOrderIds.includes(o.id)&&<span style={{...s.badge(t.okBg,"#166534"),fontSize:11}}>✓ Reviewed</span>}
+                    <button onClick={()=>setActiveOrder(o)} style={{...s.btnS(false),fontSize:11}}>💬 Message</button>
+                  </div>
+                </div>
+              </div>;})}
+              {pageCount>1&&<div style={{display:"flex",justifyContent:"space-between",alignItems:"center",borderTop:`1px solid ${t.bdr}`,paddingTop:10}}>
+                <button disabled={page===0} onClick={()=>setCompletedPage(page-1)} style={{...s.btnS(false),fontSize:12,opacity:page===0?0.4:1}}>← Newer</button>
+                <span style={{fontSize:12,color:t.mut}}>Page {page+1} of {pageCount}</span>
+                <button disabled={page>=pageCount-1} onClick={()=>setCompletedPage(page+1)} style={{...s.btnS(false),fontSize:12,opacity:page>=pageCount-1?0.4:1}}>Older →</button>
+              </div>}
+              </>}
+            </div>}
+          </div>
           <div style={{...s.card,padding:16}}>
             <div style={{fontSize:12,color:t.mut,marginBottom:4}}>App version</div>
             <div style={{fontWeight:600,fontSize:14}}>HomeBaked v0.3.0</div>
@@ -858,8 +907,8 @@ export default function App(){
         {acctTab==="purchases"&&<>
           <div style={{fontWeight:700,fontSize:15,marginBottom:12}}>My Purchases</div>
           {ordersLoading?<div style={{display:"flex",flexDirection:"column",gap:10}}>{[0,1].map(i=><OrderCardSkeleton key={i}/>)}</div>:<>
-          {myPurchases.length===0&&<div style={{textAlign:"center",padding:40,color:t.mut}}><div style={{fontSize:40,marginBottom:8}}>🛒</div><div style={{fontWeight:600}}>No purchases yet</div><div style={{fontSize:13,marginTop:4}}>Browse local bakers and place your first order!</div></div>}
-          {myPurchases.map(o=><div key={o.id} style={{...s.card,padding:16,marginBottom:10}}>
+          {openPurchases.length===0&&(myPurchases.length?<div style={{textAlign:"center",padding:40,color:t.mut}}><div style={{fontSize:40,marginBottom:8}}>✅</div><div style={{fontWeight:600}}>No open orders</div><div style={{fontSize:13,marginTop:4}}>Your completed orders are on the Overview tab.</div></div>:<div style={{textAlign:"center",padding:40,color:t.mut}}><div style={{fontSize:40,marginBottom:8}}>🛒</div><div style={{fontWeight:600}}>No purchases yet</div><div style={{fontSize:13,marginTop:4}}>Browse local bakers and place your first order!</div></div>)}
+          {openPurchases.map(o=><div key={o.id} style={{...s.card,padding:16,marginBottom:10}}>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
               <div style={{display:"flex",gap:10,alignItems:"center"}}>
                 <div style={{width:40,height:40,borderRadius:10,background:t.priL,display:"flex",alignItems:"center",justifyContent:"center",fontSize:20,overflow:"hidden"}}>{o.seller?.shop_image_url?<img src={o.seller.shop_image_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:(o.seller?.avatar_emoji||"🍰")}</div>
@@ -886,8 +935,8 @@ export default function App(){
         {acctTab==="sales"&&<>
           <div style={{fontWeight:700,fontSize:15,marginBottom:12}}>My Sales</div>
           {ordersLoading?<div style={{display:"flex",flexDirection:"column",gap:10}}>{[0,1].map(i=><OrderCardSkeleton key={i}/>)}</div>:<>
-          {mySales.length===0&&<div style={{textAlign:"center",padding:40,color:t.mut}}><div style={{fontSize:40,marginBottom:8}}>🏪</div><div style={{fontWeight:600}}>No sales yet</div><div style={{fontSize:13,marginTop:4}}>Once customers order from your kitchen, they'll appear here.</div></div>}
-          {mySales.map(o=><div key={o.id} style={{...s.card,padding:16,marginBottom:10}}>
+          {openSales.length===0&&(mySales.length?<div style={{textAlign:"center",padding:40,color:t.mut}}><div style={{fontSize:40,marginBottom:8}}>✅</div><div style={{fontWeight:600}}>No open orders</div><div style={{fontSize:13,marginTop:4}}>Your completed sales are on the Overview tab.</div></div>:<div style={{textAlign:"center",padding:40,color:t.mut}}><div style={{fontSize:40,marginBottom:8}}>🏪</div><div style={{fontWeight:600}}>No sales yet</div><div style={{fontSize:13,marginTop:4}}>Once customers order from your kitchen, they'll appear here.</div></div>)}
+          {openSales.map(o=><div key={o.id} style={{...s.card,padding:16,marginBottom:10}}>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
               <div><div style={{fontWeight:600,fontSize:14}}>Order from {o.buyer?.name||"Buyer"}</div><div style={{fontSize:11,color:t.mut}}>{o.buyer?.suburb}</div></div>
               <div style={{textAlign:"right"}}><div style={{fontWeight:700,color:t.ok}}>{money(o.total)}</div><div style={{fontSize:11,color:t.mut}}>{o.method==="pickup"?"📦":"🚗"} {o.method}</div></div>
@@ -903,7 +952,8 @@ export default function App(){
                 {[{status:"confirmed",label:"✓ Confirm",bg:"#dbeafe",fg:"#1e40af"},{status:"ready",label:o.method==="pickup"?"📦 Ready for Pickup":"🚗 Out for Delivery",bg:"#fef3c7",fg:"#92400e"},{status:"completed",label:"✅ Completed",bg:t.okBg,fg:"#166534"},{status:"cancelled",label:"✕ Cancel",bg:"#fef2f2",fg:t.no}]
                 .filter(st=>nextStatuses(o.status).includes(st.status))
                 .map(st=><button key={st.status} onClick={async()=>{
-                  await updateOrderStatus(supabase,{order:o,status:st.status,sellerId:session.user.id});
+                  const{ok}=await updateOrderStatus(supabase,{order:o,status:st.status,sellerId:session.user.id});
+                  if(!ok){showError("Couldn't update the order — please try again");loadOrders();return;}
                   loadOrders();showToast(`Order ${st.status}`);
                 }} style={{padding:"6px 12px",borderRadius:20,fontSize:12,fontWeight:600,border:"none",cursor:"pointer",background:st.bg,color:st.fg}}>{st.label}</button>)}
               </div>
@@ -913,15 +963,13 @@ export default function App(){
               <div style={{fontSize:12,color:t.mut,marginBottom:10}}>Please message the buyer to resolve. Once agreed, choose an action:</div>
               <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
                 <button onClick={async()=>{
-                  await supabase.from("orders").update({status:"completed"}).eq("id",o.id);
-                  await supabase.from("disputes").update({status:"resolved",resolution:"resolved_by_seller",resolved_at:new Date().toISOString()}).eq("order_id",o.id).eq("status","open");
-                  await supabase.from("messages").insert({order_id:o.id,sender_id:session.user.id,receiver_id:o.buyer_id,body:"✅ This issue has been resolved. Thank you for your patience!"});
+                  const{ok}=await resolveDispute(supabase,{order:o,sellerId:session.user.id,outcome:"resolved"});
+                  if(!ok){showError("Couldn't update the order — please try again");loadOrders();return;}
                   loadOrders();showToast("Dispute resolved");
                 }} style={{padding:"6px 12px",borderRadius:20,fontSize:12,fontWeight:600,border:"none",cursor:"pointer",background:t.okBg,color:"#166534"}}>✅ Mark Resolved</button>
                 <button onClick={async()=>{
-                  await supabase.from("orders").update({status:"cancelled"}).eq("id",o.id);
-                  await supabase.from("disputes").update({status:"resolved",resolution:"refund_offered",resolved_at:new Date().toISOString()}).eq("order_id",o.id).eq("status","open");
-                  await supabase.from("messages").insert({order_id:o.id,sender_id:session.user.id,receiver_id:o.buyer_id,body:"💰 A refund has been offered for this order. Please arrange directly."});
+                  const{ok}=await resolveDispute(supabase,{order:o,sellerId:session.user.id,outcome:"refund"});
+                  if(!ok){showError("Couldn't update the order — please try again");loadOrders();return;}
                   loadOrders();showToast("Refund offered");
                 }} style={{padding:"6px 12px",borderRadius:20,fontSize:12,fontWeight:600,border:"none",cursor:"pointer",background:"#dbeafe",color:"#1e40af"}}>💰 Offer Refund</button>
                 <button onClick={()=>setActiveOrder(o)} style={{padding:"6px 12px",borderRadius:20,fontSize:12,fontWeight:600,border:"none",cursor:"pointer",background:t.card,color:t.acc,boxShadow:`inset 0 0 0 1.5px ${t.bdr}`}}>💬 Message Buyer</button>
@@ -964,13 +1012,13 @@ export default function App(){
     const[uploadingItemPhoto,setUploadingItemPhoto]=useState(false);
     const handleItemPhoto=async(e)=>{
       const file=e.target.files?.[0];if(!file)return;
-      if(file.size>5*1024*1024){showToast("Image must be under 5MB");return;}
+      if(file.size>5*1024*1024){showError("Image must be under 5MB");return;}
       setUploadingItemPhoto(true);
       const ext=file.name.split(".").pop();
       const path=`${session.user.id}/${Date.now()}.${ext}`;
       let{error}=await supabase.storage.from("menu-images").upload(path,file,{upsert:true});
       if(error){await supabase.storage.createBucket("menu-images",{public:true});const retry=await supabase.storage.from("menu-images").upload(path,file,{upsert:true});error=retry.error;}
-      if(error){showToast("Upload failed");setUploadingItemPhoto(false);return;}
+      if(error){showError("Upload failed");setUploadingItemPhoto(false);return;}
       const{data:urlData}=supabase.storage.from("menu-images").getPublicUrl(path);
       if(urlData?.publicUrl)setMf(p=>({...p,image_url:urlData.publicUrl}));
       setUploadingItemPhoto(false);
