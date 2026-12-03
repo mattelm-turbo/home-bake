@@ -1,0 +1,114 @@
+// Email templates for the send-notification edge function.
+// Pure functions with no Deno globals, so they are unit tested under Node (see tests/).
+// Every value that came from a user (names, item names, messages, dispute text) is
+// escaped with escapeHtml before it goes into the HTML.
+
+export type Line = { name: string; qty: number };
+export type Email = { subject: string; html: string };
+
+export function escapeHtml(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+export const money = (v: unknown) => "$" + Number(v || 0).toFixed(2);
+
+const methodLabel = (method: string) => (method === "pickup" ? "📦 Pickup" : "🚗 Delivery");
+const shortId = (id: string) => escapeHtml(String(id).slice(0, 8));
+
+export function emailHtml(appUrl: string, title: string, body: string): string {
+  const host = escapeHtml(appUrl.replace(/^https?:\/\//, "").replace(/\/$/, ""));
+  return `<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:24px">
+      <div style="margin-bottom:20px"><span style="font-size:22px;font-weight:800"><span style="color:#c2410c">Home</span>Baked</span></div>
+      <h2 style="font-size:18px;margin:0 0 12px">${title}</h2>
+      <div style="font-size:14px;line-height:1.7;color:#44403c">${body}</div>
+      <div style="margin-top:28px;padding-top:16px;border-top:1px solid #e7e5e4;font-size:11px;color:#a8a29e">
+        HomeBaked · <a href="${escapeHtml(appUrl)}" style="color:#c2410c">${host}</a>
+      </div>
+    </div>`;
+}
+
+export function ctaButton(appUrl: string, label: string, marginTop = 12): string {
+  return `<a href="${escapeHtml(appUrl)}" style="display:inline-block;margin-top:${marginTop}px;padding:10px 20px;background:#c2410c;color:#fff;border-radius:8px;text-decoration:none;font-weight:600">${label}</a>`;
+}
+
+export function newOrderSellerEmail(appUrl: string, { lines, method, total }: { lines: Line[]; method: string; total: number }): Email {
+  const itemList = lines.map(l => `${l.qty}× ${escapeHtml(l.name)}`).join(", ");
+  return {
+    subject: "🛒 New order on HomeBaked!",
+    html: emailHtml(appUrl, "You have a new order!",
+      `<p>Someone just ordered from your kitchen:</p>
+               <p style="background:#fef3c7;padding:12px;border-radius:8px"><strong>${itemList}</strong></p>
+               <p><strong>Method:</strong> ${methodLabel(method)}<br/>
+               <strong>Total:</strong> ${money(total)}</p>
+               <p>Log in to confirm and manage the order.</p>
+               ${ctaButton(appUrl, "View Order", 8)}`),
+  };
+}
+
+// Email to the buyer when they place an order (item 14). The order is not confirmed yet:
+// only the seller's Confirm sends "Order confirmed" (statusEmail below).
+export function orderReceivedBuyerEmail(appUrl: string, { sellerName, lines, method, total }: { sellerName: string; lines: Line[]; method: string; total: number }): Email {
+  return {
+    subject: "🧾 Order received — HomeBaked",
+    html: emailHtml(appUrl, escapeHtml(`We've sent your order to ${sellerName}`),
+      `<p style="background:#fef3c7;padding:12px;border-radius:8px">${lines.map(l => `${l.qty}× ${escapeHtml(l.name)}`).join("<br/>")}</p>
+             <p><strong>Method:</strong> ${methodLabel(method)}<br/>
+             <strong>Total:</strong> ${money(total)}</p>
+             <p>${escapeHtml(`${sellerName} will confirm your order soon. We'll email you when they do.`)}</p>
+             <p>You can message them in the app.</p>
+             ${ctaButton(appUrl, "View Order", 8)}`),
+  };
+}
+
+// Email to the buyer when the seller changes the order's status, or null if that status sends none.
+export function statusEmail(appUrl: string, status: string, method: string, sellerName: string): Email | null {
+  const s = `<strong>${escapeHtml(sellerName)}</strong>`;
+  const statusMessages: Record<string, { subject: string; title: string; body: string }> = {
+    confirmed: { subject: "✅ Order confirmed — HomeBaked", title: "Your order has been confirmed!", body: `<p>Great news! ${s} has confirmed your order.</p><p>They'll let you know when it's ready.</p>` },
+    ready: method === "pickup"
+      ? { subject: "📦 Ready for pickup — HomeBaked", title: "Your order is ready for pickup!", body: `<p>Your order from ${s} is ready to collect.</p><p>Contact the seller to arrange pickup.</p>` }
+      : { subject: "🚗 Out for delivery — HomeBaked", title: "Your order is on its way!", body: `<p>Your order from ${s} is out for delivery.</p>` },
+    completed: { subject: "🍰 Order complete — HomeBaked", title: "Order complete!", body: `<p>Your order from ${s} has been marked complete.</p><p>Thanks for supporting a local baker!</p>` },
+    cancelled: { subject: "Order cancelled — HomeBaked", title: "Your order has been cancelled", body: `<p>Unfortunately your order from ${s} has been cancelled.</p><p>Please message the seller for more details.</p>` },
+  };
+  const em = statusMessages[status];
+  if (!em) return null;
+  return { subject: em.subject, html: emailHtml(appUrl, em.title, em.body + ctaButton(appUrl, "View Order")) };
+}
+
+export function newMessageEmail(appUrl: string, { recipientFirstName, senderFirstName, orderId, body }: { recipientFirstName?: string | null; senderFirstName?: string | null; orderId: string; body: string }): Email {
+  return {
+    subject: "💬 New message on HomeBaked",
+    html: emailHtml(appUrl, "You have a new message",
+      `<p>Hi ${escapeHtml(recipientFirstName || "there")},</p>
+             <p><strong>${escapeHtml(senderFirstName || "Someone")}</strong> sent you a message about order #${shortId(orderId)}:</p>
+             <p style="background:#f5f5f4;padding:12px;border-radius:8px;font-style:italic">"${escapeHtml(String(body).slice(0, 200))}"</p>
+             ${ctaButton(appUrl, "Reply in App")}`),
+  };
+}
+
+export const DISPUTE_REASONS: Record<string, string> = {
+  wrong_item: "wrong item received",
+  quality_issue: "quality not as described",
+  damaged: "item arrived damaged",
+  not_received: "order not received",
+  other: "an issue",
+};
+
+export function disputeEmail(appUrl: string, { sellerFirstName, buyerFirstName, orderId, reason, description }: { sellerFirstName?: string | null; buyerFirstName?: string | null; orderId: string; reason: string; description: string }): Email {
+  return {
+    subject: "⚠️ A buyer has reported an issue — HomeBaked",
+    html: emailHtml(appUrl, "A buyer reported an issue with their order",
+      `<p>Hi ${escapeHtml(sellerFirstName || "there")},</p>
+                   <p><strong>${escapeHtml(buyerFirstName || "A buyer")}</strong> has reported an issue with order #${shortId(orderId)}:</p>
+                   <p><strong>Reason:</strong> ${escapeHtml(DISPUTE_REASONS[reason] || reason)}</p>
+                   <p style="background:#fef2f2;padding:12px;border-radius:8px">"${escapeHtml(String(description).slice(0, 300))}"</p>
+                   <p>Please log in and message the buyer to resolve this.</p>
+                   ${ctaButton(appUrl, "Respond Now")}`),
+  };
+}

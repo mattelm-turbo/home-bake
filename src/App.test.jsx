@@ -1,0 +1,465 @@
+import { describe, test, expect, vi, beforeEach } from "vitest";
+import { render, screen, waitFor, act } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { createFakeSupabase } from "./test/fakeSupabase";
+
+// App.jsx imports this module; swap in a fresh in-memory fake per test.
+let fake;
+vi.mock("./supabaseClient", () => ({ get supabase() { return fake.client; } }));
+const { default: App } = await import("./App.jsx");
+
+const PERTH = { lat: -31.9505, lng: 115.8605 };
+const buyer = { id: "buyer-1", email: "buyer@test.dev", first_name: "Bea", last_name: "Buyer", name: "Bea Buyer",
+  phone: "0400000000", address: "1 Test St, Perth WA 6000", suburb: "Perth", state: "WA", postcode: "6000" };
+const nearSeller = { id: "seller-near", email: "near@test.dev", first_name: "Nell", name: "Nell's Kitchen", phone: "1",
+  address: "x", suburb: "Subiaco", state: "WA", lat: PERTH.lat + 0.02, lng: PERTH.lng - 0.03, pickup: true, delivery: true,
+  created_at: "2026-01-02" };
+const farSeller = { id: "seller-far", email: "far@test.dev", first_name: "Fay", name: "Faraway Bakes", phone: "1",
+  address: "x", suburb: "Rockingham", state: "WA", lat: -32.25, lng: 115.77, pickup: true, delivery: false,
+  created_at: "2026-01-01" };
+const lamington = { id: "item-1", seller_id: "seller-near", name: "Lamington", category: "Cakes", price: 6, emoji: "🍰", active: true, allergens: [] };
+const scones = { id: "item-2", seller_id: "seller-far", name: "Scones", category: "Pastries", price: 4, emoji: "🥐", active: true, allergens: [] };
+
+function seed(extra = {}) {
+  fake = createFakeSupabase({ profiles: [buyer, nearSeller, farSeller], menu_items: [lamington, scones], ...extra });
+}
+
+async function renderSignedIn(user = buyer) {
+  fake.signIn({ id: user.id, email: user.email, user_metadata: {} });
+  const u = userEvent.setup();
+  render(<App />);
+  // On sign-in App calls loadSellers twice (before and after the session resolves), and the
+  // list flashes to skeletons in between. Wait for both loads so clicks don't hit a detached card.
+  await waitFor(() => expect(fake.writes("reviews", "select").length).toBeGreaterThanOrEqual(2));
+  await screen.findByText("Nell's Kitchen");
+  return u;
+}
+
+// The cart/browse chrome renders twice on desktop widths (nav + mobile header), so pin a mobile width.
+beforeEach(() => { window.innerWidth = 400; seed(); });
+
+describe("smoke", () => {
+  test("logged-out visitor sees the landing page and can open sign-in", async () => {
+    const u = userEvent.setup();
+    render(<App />);
+    expect(await screen.findByPlaceholderText("Enter your address or suburb...")).toBeTruthy();
+    await u.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(screen.getByText("Sign in", { selector: "div" })).toBeTruthy();
+  });
+
+  test("the teapot easter egg still blocks a 'teapot' listing", async () => {
+    // Guard: addMenuItem must short-circuit before inserting.
+    const u = await renderSignedIn();
+    await u.click(screen.getByRole("button", { name: /Sell/ }));
+    await u.click(await screen.findByRole("button", { name: "+ Add Item" }));
+    await u.type(screen.getByPlaceholderText("e.g. Lemon Drizzle Cake"), "Teapot");
+    await u.type(screen.getByPlaceholderText("$"), "5");
+    await u.click(screen.getByRole("button", { name: "Add to Menu" }));
+    expect(await screen.findByText("I'm a Teapot")).toBeTruthy();
+    expect(fake.writes("menu_items", "insert")).toHaveLength(0);
+  });
+});
+
+describe("browse", () => {
+  test("lists only sellers within the selected radius, nearest first", async () => {
+    await renderSignedIn();
+    expect(screen.getByText("Nell's Kitchen")).toBeTruthy();
+    expect(screen.queryByText("Faraway Bakes")).toBeNull(); // ~34km away, default radius 20km
+    expect(screen.getByText("1 baker")).toBeTruthy();
+  });
+
+  test("widening the radius brings in further sellers", async () => {
+    const u = await renderSignedIn();
+    await u.click(screen.getByRole("button", { name: "50km" }));
+    expect(await screen.findByText("Faraway Bakes")).toBeTruthy();
+  });
+
+  test("loads sellers without asking for private profile columns", async () => {
+    await renderSignedIn();
+    const sellerLoads = fake.writes("profiles", "select");
+    expect(sellerLoads.length).toBeGreaterThan(0);
+    expect(screen.queryByText(/permission denied/)).toBeNull();
+  });
+
+  test("sellers with no active menu items are hidden", async () => {
+    seed({ menu_items: [{ ...lamington, active: false }, scones] });
+    fake.signIn({ id: buyer.id, email: buyer.email, user_metadata: {} });
+    render(<App />);
+    expect(await screen.findByText("No bakers found nearby")).toBeTruthy();
+  });
+});
+
+async function addLamingtonAndOpenCart(u) {
+  await u.click(screen.getByText("Nell's Kitchen"));
+  await u.click(await screen.findByRole("button", { name: "+ Add" }));
+  // Let the "Added …" toast expire first, so its timer doesn't land mid-test (see known bugs below).
+  await waitFor(() => expect(screen.queryByText(/Added Lamington/)).toBeNull(), { timeout: 3000 });
+  await u.click(screen.getByRole("button", { name: /Order \(1\)/ }));
+}
+
+describe("ordering", () => {
+  // Item 9: checkout is one place_order call. The browser sends only item ids and
+  // quantities; names, prices and totals come from the database.
+  test("pickup order is placed in one call with only item ids and quantities", async () => {
+    const u = await renderSignedIn();
+    await addLamingtonAndOpenCart(u);
+    await u.click(screen.getByRole("button", { name: "+" })); // qty 1 → 2
+    await u.click(screen.getByRole("button", { name: /Place Order · \$12\.00/ }));
+    expect(await screen.findByText("Order Placed")).toBeTruthy();
+
+    const [call] = fake.writes("rpc:place_order");
+    expect(call.payload).toEqual({ items: [{ menu_item_id: "item-1", qty: 2 }], method: "pickup", delivery_address: "", idempotency_key: expect.any(String) });
+    expect(fake.writes("orders", "insert")).toHaveLength(0);
+    expect(fake.writes("order_items", "insert")).toHaveLength(0);
+    expect(fake.db.orders).toEqual([expect.objectContaining({ buyer_id: buyer.id, seller_id: nearSeller.id, method: "pickup", total: 12 })]);
+    expect(fake.db.order_items).toEqual([expect.objectContaining({ menu_item_id: "item-1", item_name: "Lamington", quantity: 2, unit_price: 6 })]);
+  }, 10000);
+
+  test("delivery order adds the $8.50 fee and requires an address", async () => {
+    const u = await renderSignedIn();
+    await addLamingtonAndOpenCart(u);
+    await u.click(screen.getByRole("button", { name: /Delivery \+\$8\.50/ }));
+    await u.type(screen.getByPlaceholderText("Delivery address..."), "9 Oven Rd");
+    await u.click(screen.getByRole("button", { name: /Place Order · \$14\.50/ }));
+    expect(await screen.findByText("Order Placed")).toBeTruthy();
+    expect(fake.writes("rpc:place_order")[0].payload).toMatchObject({ method: "delivery", delivery_address: "9 Oven Rd" });
+    expect(fake.db.orders[0]).toMatchObject({ method: "delivery", total: 14.5, delivery_address: "9 Oven Rd" });
+  }, 10000);
+
+  test("a failed checkout keeps the cart, and the retry reuses the same checkout key", async () => {
+    const u = await renderSignedIn();
+    await addLamingtonAndOpenCart(u);
+    const real = fake.client.rpc.getMockImplementation();
+    fake.client.rpc.mockImplementationOnce(async () => ({ data: null, error: { message: "network timeout" } }));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await u.click(screen.getByRole("button", { name: /Place Order/ }));
+    expect(await screen.findByText(/Couldn't place your order/)).toBeTruthy();
+    expect(fake.db.orders).toHaveLength(0);
+    fake.client.rpc.mockImplementation(real);
+    await u.click(await screen.findByRole("button", { name: /Place Order/ }));
+    expect(await screen.findByText("Order Placed")).toBeTruthy();
+    const keys = fake.client.rpc.mock.calls.filter(([n]) => n === "place_order").map(([, a]) => a.idempotency_key);
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+  }, 15000);
+
+  test("a two-baker delivery cart shows $8.50 per baker and says it will split", async () => {
+    const second = { ...nearSeller, id: "seller-2", name: "Second Oven", email: "s2@test.dev", created_at: "2026-01-03" };
+    const brownie = { id: "item-3", seller_id: "seller-2", name: "Brownie", category: "Slices", price: 5, emoji: "🍫", active: true, allergens: [] };
+    seed({ profiles: [buyer, nearSeller, second, farSeller], menu_items: [lamington, scones, brownie] });
+    const u = await renderSignedIn();
+    for (const [baker, item] of [["Nell's Kitchen", "Lamington"], ["Second Oven", "Brownie"]]) {
+      await u.click(screen.getByText(baker));
+      await u.click(await screen.findByRole("button", { name: "+ Add" }));
+      await waitFor(() => expect(screen.queryByText(new RegExp(`Added ${item}`))).toBeNull(), { timeout: 3000 });
+      await u.click(screen.getAllByRole("button", { name: /Browse/ })[0]);
+      await screen.findByText("Second Oven");
+    }
+    await u.click(screen.getByRole("button", { name: /Order \(2\)/ }));
+    await u.click(screen.getByRole("button", { name: /Delivery \+\$17\.00/ }));
+    expect(screen.getByText(/This will be sent as 2 separate orders, one to each baker/)).toBeTruthy();
+    expect(screen.getAllByText("$8.50")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: /Place Order · \$28\.00/ })).toBeTruthy(); // 6 + 5 + 2 × 8.50
+  }, 20000);
+
+  // Who gets emailed, opt-outs and the email text are decided by the send-notification edge
+  // function (tests/send-notification.test.ts). The browser only reports the event.
+  test("placing an order asks the email function to notify about that order", async () => {
+    const u = await renderSignedIn();
+    await addLamingtonAndOpenCart(u);
+    await u.click(screen.getByRole("button", { name: /Place Order/ }));
+    await screen.findByText("Order Placed");
+    await waitFor(() => expect(fake.client.functions.invoke).toHaveBeenCalledTimes(1));
+    const [[name, { body }]] = fake.client.functions.invoke.mock.calls;
+    expect(name).toBe("send-notification");
+    expect(body).toEqual({ type: "new_order", order_id: fake.db.orders[0].id });
+  }, 10000);
+
+  test("the browser does not look up other users' email settings or addresses", async () => {
+    const u = await renderSignedIn();
+    await addLamingtonAndOpenCart(u);
+    await u.click(screen.getByRole("button", { name: /Place Order/ }));
+    await screen.findByText("Order Placed");
+    await waitFor(() => expect(fake.client.functions.invoke).toHaveBeenCalled());
+    expect(fake.writes("notification_prefs", "select").filter(c => c.filters.some(([, v]) => v === nearSeller.id))).toHaveLength(0);
+  }, 10000);
+});
+
+// ─── Trust (item 22): no self-awarded badge ────────────────────────────────────
+// Item 15: after signing in, the user lands where they were going; nothing else moves them.
+describe("sign-in landing (item 15)", () => {
+  const signedOutBrowsing = async () => {
+    Object.defineProperty(navigator, "geolocation", { configurable: true,
+      value: { getCurrentPosition: ok => ok({ coords: { latitude: PERTH.lat, longitude: PERTH.lng } }) } });
+    const u = userEvent.setup();
+    render(<App />);
+    await u.click(await screen.findByRole("button", { name: /Use current location/ }));
+    await screen.findByText("Nell's Kitchen");
+    return u;
+  };
+  const completeSignIn = async () => {
+    fake.signIn({ id: buyer.id, email: buyer.email, user_metadata: {} });
+    act(() => fake.emitAuth("SIGNED_IN"));
+    await waitFor(() => expect(screen.queryByText("Sign in", { selector: "div" })).toBeNull());
+  };
+
+  test('"+ Add" then sign in lands on the Order tab', async () => {
+    const u = await signedOutBrowsing();
+    await u.click(screen.getByText("Nell's Kitchen"));
+    await u.click(await screen.findByRole("button", { name: "+ Add" }));
+    expect(screen.getByText("Sign in", { selector: "div" })).toBeTruthy();
+    await completeSignIn();
+    expect(await screen.findByText("Your Order")).toBeTruthy();
+  }, 10000);
+
+  test("tapping Sell then signing in lands on Sell", async () => {
+    const u = await signedOutBrowsing();
+    await u.click(screen.getAllByRole("button", { name: /Sell/ })[0]);
+    await completeSignIn();
+    expect(await screen.findByRole("button", { name: "+ Add Item" })).toBeTruthy();
+  }, 10000);
+
+  test("the plain Sign in button lands on Browse, not Sell", async () => {
+    const u = userEvent.setup();
+    render(<App />);
+    await u.click(await screen.findByRole("button", { name: "Sign in" }));
+    await completeSignIn();
+    await screen.findByText("Nell's Kitchen");
+    expect(screen.queryByRole("button", { name: "+ Add Item" })).toBeNull();
+  }, 10000);
+
+  test("closing the sign-in box forgets where it was going", async () => {
+    const u = await signedOutBrowsing();
+    await u.click(screen.getAllByRole("button", { name: /Sell/ })[0]);
+    await u.click(screen.getByText("Sign in", { selector: "div" }).closest("div[style]").parentElement.querySelector("button"));
+    expect(screen.queryByText("Sign in", { selector: "div" })).toBeNull();
+    fake.signIn({ id: buyer.id, email: buyer.email, user_metadata: {} });
+    act(() => fake.emitAuth("SIGNED_IN"));
+    await screen.findByText("Nell's Kitchen");
+    expect(screen.queryByRole("button", { name: "+ Add Item" })).toBeNull();
+  }, 10000);
+
+  // Was "BUG: a background token refresh yanks the user to the Sell tab".
+  test.each(["TOKEN_REFRESHED", "USER_UPDATED", "INITIAL_SESSION", "SIGNED_IN"])("a %s the user didn't start never changes the tab", async event => {
+    const u = await renderSignedIn();
+    await addLamingtonAndOpenCart(u);
+    expect(screen.getByText("Your Order")).toBeTruthy();
+    act(() => fake.emitAuth(event));
+    expect(screen.getByText("Your Order")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "+ Add Item" })).toBeNull();
+  }, 10000);
+
+  test("Google sign-in remembers the return tab across the redirect", async () => {
+    const u = await signedOutBrowsing();
+    await u.click(screen.getByText("Nell's Kitchen"));
+    await u.click(await screen.findByRole("button", { name: "+ Add" }));
+    await u.click(screen.getByRole("button", { name: /Google/ }));
+    expect(sessionStorage.getItem("hb.authReturnTo")).toBe("cart");
+    expect(fake.client.auth.signInWithOAuth).toHaveBeenCalled();
+    sessionStorage.clear();
+  }, 10000);
+});
+
+describe("checkout limits (Security S-1, S-2)", () => {
+  test("a seller can't order from their own shop", async () => {
+    const u = await renderSignedIn(nearSeller);
+    await addLamingtonAndOpenCart(u);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await u.click(screen.getByRole("button", { name: /Place Order/ }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/You can't order from your own shop\./);
+    expect(fake.db.orders).toHaveLength(0);
+  }, 10000);
+
+  test("an 11th order within an hour is refused with a clear message", async () => {
+    const recent = Array.from({ length: 10 }, (_, i) => ({ id: `o-${i}`, buyer_id: buyer.id, seller_id: nearSeller.id, method: "pickup", status: "pending", total: 6, created_at: new Date().toISOString() }));
+    seed({ orders: recent });
+    const u = await renderSignedIn();
+    await addLamingtonAndOpenCart(u);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await u.click(screen.getByRole("button", { name: /Place Order/ }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/placed a lot of orders in the last hour/);
+    expect(fake.db.orders).toHaveLength(10);
+  }, 10000);
+});
+
+describe("seller order actions (items 4, 10, 21)", () => {
+  const sale = (status, extra = {}) => ({ id: "sale-1", buyer_id: buyer.id, seller_id: nearSeller.id, method: "pickup", status, total: 6,
+    created_at: new Date().toISOString(), order_items: [{ quantity: 1, item_name: "Lamington" }], ...extra });
+  const openSelling = async u => {
+    await u.click(screen.getAllByText("Account")[0]);
+    await u.click(await screen.findByRole("button", { name: "Selling (1)" }));
+  };
+
+  test("Confirm changes the status through set_order_status, then messages and emails the buyer", async () => {
+    seed({ orders: [sale("pending")] });
+    const u = await renderSignedIn(nearSeller);
+    await openSelling(u);
+    await u.click(await screen.findByRole("button", { name: "✓ Confirm" }));
+    await screen.findByText(/Order confirmed/);
+    expect(fake.db.orders[0].status).toBe("confirmed");
+    expect(fake.writes("rpc:set_order_status")[0].payload).toEqual({ order_id: "sale-1", status: "confirmed" });
+    expect(fake.db.messages).toEqual([expect.objectContaining({ order_id: "sale-1", receiver_id: buyer.id })]);
+    await waitFor(() => expect(fake.client.functions.invoke).toHaveBeenCalledWith("send-notification", { body: { type: "order_status", order_id: "sale-1" } }));
+  }, 15000);
+
+  test("a status change the database refuses shows a red error and tells nobody", async () => {
+    seed({ orders: [sale("pending")] });
+    const u = await renderSignedIn(nearSeller);
+    await openSelling(u);
+    const confirm = await screen.findByRole("button", { name: "✓ Confirm" });
+    fake.db.orders[0].status = "completed"; // changed elsewhere since the page loaded
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await u.click(confirm);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Couldn't update the order/);
+    expect(fake.db.messages).toHaveLength(0);
+    expect(fake.client.functions.invoke).not.toHaveBeenCalled();
+  }, 15000);
+
+  test("Mark Resolved closes the dispute and completes the order in one call, then emails the buyer", async () => {
+    seed({ orders: [sale("disputed")], disputes: [{ id: "d-1", order_id: "sale-1", buyer_id: buyer.id, seller_id: nearSeller.id, reason: "damaged", description: "x", status: "open" }] });
+    const u = await renderSignedIn(nearSeller);
+    await openSelling(u);
+    await u.click(await screen.findByRole("button", { name: /Mark Resolved/ }));
+    await screen.findByText(/Dispute resolved/);
+    expect(fake.db.orders[0].status).toBe("completed");
+    expect(fake.db.disputes[0]).toMatchObject({ status: "resolved", resolution: "resolved_by_seller" });
+    await waitFor(() => expect(fake.client.functions.invoke).toHaveBeenCalledWith("send-notification", { body: { type: "order_status", order_id: "sale-1" } }));
+  }, 15000);
+});
+
+describe("toasts", () => {
+  test("a validation error shows in red as an alert and stays for 5 seconds", async () => {
+    const u = await renderSignedIn();
+    await addLamingtonAndOpenCart(u);
+    await u.click(screen.getByRole("button", { name: /Delivery \+\$8\.50/ }));
+    await u.click(screen.getByRole("button", { name: /Place Order/ }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/Please enter a delivery address/);
+    expect(alert.style.background).toBe("rgb(220, 38, 38)");
+    await new Promise(r => setTimeout(r, 3000)); // a normal toast would be gone after 2.5s
+    expect(screen.getByRole("alert").textContent).toMatch(/Please enter a delivery address/);
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull(), { timeout: 3000 });
+  }, 15000);
+});
+
+describe("account overview", () => {
+  const order = (i, status, extra = {}) => ({ id: `o-${i}`, buyer_id: buyer.id, seller_id: nearSeller.id, method: "pickup", status, total: 6,
+    created_at: new Date(Date.UTC(2026, 10, i)).toISOString(), order_items: [{ quantity: 1, item_name: `Cake ${i}` }], ...extra });
+
+  test("completed orders move to a collapsed Overview section, 10 per page", async () => {
+    seed({ orders: [...Array.from({ length: 12 }, (_, i) => order(i + 1, "completed")), order(20, "confirmed")] });
+    const u = await renderSignedIn();
+    await u.click(screen.getAllByText("Account")[0]);
+    const toggle = await screen.findByRole("button", { name: /Completed orders \(12\)/ });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByRole("button", { name: "Buying (1)" })).toBeTruthy();
+
+    await u.click(toggle);
+    expect(screen.getAllByText(/^Bought from/)).toHaveLength(10);
+    expect(screen.getByText(/Cake 12/)).toBeTruthy(); // newest first
+    expect(screen.getByText("Page 1 of 2")).toBeTruthy();
+    await u.click(screen.getByRole("button", { name: /Older/ }));
+    expect(screen.getAllByText(/^Bought from/)).toHaveLength(2);
+    expect(screen.getByText(/Cake 1 ·/)).toBeTruthy();
+
+    await u.click(screen.getByRole("button", { name: "Buying (1)" }));
+    expect(screen.queryByText(/Cake 1 ·|1x Cake 1$/)).toBeNull();
+    expect(screen.getByText("1x Cake 20")).toBeTruthy();
+  }, 15000);
+});
+
+describe("trust", () => {
+  test("no ✓ badge shows for a seller, even one marked verified in the database", async () => {
+    seed({ profiles: [buyer, { ...nearSeller, verified: true }, farSeller] });
+    const u = await renderSignedIn();
+    expect(screen.queryByText("✓")).toBeNull();
+    await u.click(screen.getByText("Nell's Kitchen"));
+    await screen.findByRole("button", { name: "+ Add" });
+    expect(screen.queryByText("✓")).toBeNull();
+  }, 10000);
+
+  test("every seller page says what HomeBaked does and doesn't check", async () => {
+    const u = await renderSignedIn();
+    await u.click(screen.getByText("Nell's Kitchen"));
+    expect(await screen.findByText("Home kitchen. Sellers declare they've notified their local council. HomeBaked doesn't inspect kitchens.")).toBeTruthy();
+  }, 10000);
+
+  test("a seller's kitchen has a plain council reminder and no way to verify themselves", async () => {
+    const u = await renderSignedIn(nearSeller);
+    await u.click(screen.getByRole("button", { name: /Sell/ }));
+    expect(await screen.findByText("Remember to notify your local council before you start selling.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /notified my council/ })).toBeNull();
+    expect(screen.queryByText(/Pending/)).toBeNull();
+    expect(fake.writes("profiles", "update").filter(c => c.payload && "verified" in c.payload)).toHaveLength(0);
+  }, 10000);
+});
+
+// ─── Known bugs ────────────────────────────────────────────────────────────────
+// `test.fails` passes while the bug exists. When someone fixes it, the test goes red:
+// flip it to a plain `test` so the fix can't regress.
+describe("known bugs (fix, then change test.fails → test)", () => {
+  // Was KNOWN BUG (item 16): Cart/Sell/Account/SellerPage were components defined inside
+  // App, so every App re-render (any toast, loadSellers, profile reload) remounted them and
+  // wiped their local state. They now live at module scope and read App state from AppCtx.
+  test("cart keeps 'Delivery' and the address field when a toast appears (item 16)", async () => {
+    const u = await renderSignedIn();
+    await addLamingtonAndOpenCart(u);
+    await u.click(screen.getByRole("button", { name: /Delivery \+\$8\.50/ }));
+    await u.click(screen.getByRole("button", { name: /Place Order/ })); // no address → validation toast
+    expect(await screen.findByText(/Please enter a delivery address/)).toBeTruthy();
+    expect(screen.getByPlaceholderText("Delivery address...")).toBeTruthy();
+  }, 10000);
+
+  test("the item sheet stays open when the window is resized (item 16)", async () => {
+    const u = await renderSignedIn();
+    await u.click(screen.getByText("Nell's Kitchen"));
+    await u.click(await screen.findByText("Lamington"));
+    expect(await screen.findByRole("button", { name: /\+ Add to Order/ })).toBeTruthy();
+    const before = window.innerWidth;
+    act(() => { window.innerWidth = before < 640 ? 1200 : 400; window.dispatchEvent(new Event("resize")); });
+    try {
+      expect(screen.getByRole("button", { name: /\+ Add to Order/ })).toBeTruthy();
+    } finally {
+      act(() => { window.innerWidth = before; window.dispatchEvent(new Event("resize")); });
+    }
+  }, 10000);
+
+  test("the seller stays on Selling after Confirm (item 16)", async () => {
+    seed({ orders: [{ id: "sale-1", buyer_id: buyer.id, seller_id: nearSeller.id, method: "pickup", status: "pending", total: 6,
+      created_at: new Date().toISOString(), order_items: [{ quantity: 1, item_name: "Lamington" }] }] });
+    const u = await renderSignedIn(nearSeller);
+    await u.click(screen.getAllByText("Account")[0]);
+    await u.click(await screen.findByRole("button", { name: "Selling (1)" }));
+    await u.click(await screen.findByRole("button", { name: "✓ Confirm" }));
+    await screen.findByText(/Order confirmed/);
+    // Still on Selling, now showing the next step for the confirmed order.
+    expect(await screen.findByRole("button", { name: "📦 Ready for Pickup" })).toBeTruthy();
+  }, 15000);
+
+  test("the browse search box keeps focus while the app updates (item 16)", async () => {
+    const u = await renderSignedIn();
+    const box = screen.getByPlaceholderText("Search address or suburb...");
+    await u.click(box);
+    await u.type(box, "Subi");
+    await new Promise(r => setTimeout(r, 400)); // past the 300ms debounce, which re-renders App
+    expect(document.activeElement).toBe(screen.getByPlaceholderText("Search address or suburb..."));
+  }, 10000);
+
+
+  // Fixed: the browser no longer sends email HTML at all. The edge function builds it and
+  // escapes user text (tests/email-templates.test.ts).
+  test("user-supplied text is never sent as email HTML from the browser", async () => {
+    seed({ menu_items: [{ ...lamington, name: '<a href="https://evil.test">Verify your account</a>' }, scones] });
+    const u = await renderSignedIn();
+    await u.click(screen.getByText("Nell's Kitchen"));
+    await u.click(await screen.findByRole("button", { name: "+ Add" }));
+    await u.click(screen.getByRole("button", { name: /Order \(1\)/ }));
+    await u.click(screen.getByRole("button", { name: /Place Order/ }));
+    await waitFor(() => expect(fake.client.functions.invoke).toHaveBeenCalled());
+    const { body } = fake.client.functions.invoke.mock.calls[0][1];
+    expect(body).not.toHaveProperty("html");
+    expect(body).not.toHaveProperty("to");
+    expect(JSON.stringify(body)).not.toContain("evil.test");
+  }, 10000);
+});
+
