@@ -89,6 +89,14 @@ const mkCss=bp=>{const mob=bp.mobile,px=mob?16:bp.tablet?24:32;return{
   tip:{padding:"12px 14px",borderRadius:t.rs,fontSize:12,lineHeight:1.5},px,mob};};
 
 // ━━━ APP ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// Google sign-in leaves the page and comes back, so the tab to return to is kept in
+// sessionStorage for one trip (item 15). Storage can be blocked; then we fall back to Browse.
+const OAUTH_RETURN_KEY="hb.authReturnTo";
+function saveOAuthReturn(tab){try{sessionStorage.setItem(OAUTH_RETURN_KEY,tab);}catch{/* storage blocked */}}
+function readOAuthReturn(){try{const v=sessionStorage.getItem(OAUTH_RETURN_KEY);sessionStorage.removeItem(OAUTH_RETURN_KEY);return v;}catch{return null;}}
+// Read once per page load (after the Google redirect), then cleared.
+const OAUTH_RETURN_ON_LOAD=readOAuthReturn();
+
 // Toast banner. Errors are red with a warning icon and announced to screen readers.
 function Toast({ toast, z }) {
   const err = toast.kind === "error";
@@ -130,7 +138,10 @@ export default function App(){
   const[order,setOrder]=useState(null);
   const[onboardStep,setOnboardStep]=useState(0);
   const[toast,setToast]=useState(null);
-  const[authReturnTo,setAuthReturnTo]=useState(null);
+  // Item 15: where to go after a sign-in the user started. A ref, because the auth
+  // listener below is registered once and would otherwise see a stale value.
+  const authReturnRef=useRef(OAUTH_RETURN_ON_LOAD);
+  const showAuthRef=useRef(false);
   const[teapotMode,setTeapotMode]=useState(false);
   const[lightbox,setLightbox]=useState(null);
   const debounceRef=useRef(null);
@@ -140,7 +151,24 @@ export default function App(){
   useEffect(()=>{const key=import.meta.env.VITE_GOOGLE_PLACES_KEY;if(!key||document.getElementById("gp-script"))return;const sc=document.createElement("script");sc.id="gp-script";sc.src=`https://maps.googleapis.com/maps/api/js?key=${key}&libraries=places`;sc.async=true;sc.onload=()=>{const ck=()=>{if(window.google?.maps?.places)setPlacesLoaded(true);else setTimeout(ck,100);};ck();};document.head.appendChild(sc);},[]);
 
   // Auth
-  useEffect(()=>{supabase.auth.getSession().then(({data:{session:s}})=>{setSession(s);setInitialLoading(false);});const{data:{subscription}}=supabase.auth.onAuthStateChange((_e,s)=>{setSession(s);if(s){setShowAuth(false);if(authReturnTo){setTab(authReturnTo);setAuthReturnTo(null);}else{setTab("sell");}}});return()=>subscription.unsubscribe();},[]);
+  useEffect(()=>{showAuthRef.current=showAuth;},[showAuth]);
+  useEffect(()=>{
+    supabase.auth.getSession().then(({data:{session:s}})=>{setSession(s);setInitialLoading(false);});
+    const{data:{subscription}}=supabase.auth.onAuthStateChange((event,s)=>{
+      setSession(s);
+      if(!s)return;
+      // Change tab only after a sign-in the user started: they tapped something that
+      // needs an account (a return target is set), the sign-in modal is open, or Google
+      // sign-in has just brought them back. Token refreshes and other events never move them.
+      const userStarted=authReturnRef.current!==null||showAuthRef.current;
+      if((event==="SIGNED_IN"||event==="INITIAL_SESSION")&&userStarted){
+        setShowAuth(false);
+        setTab(authReturnRef.current||"browse");setView(null);
+        authReturnRef.current=null;
+      }
+    });
+    return()=>subscription.unsubscribe();
+  },[]);
 
   useEffect(()=>{if(session?.user){loadProfile(session.user.id);if(!chosenSuburb)setChosenSuburb({name:"Perth",lat:-31.9505,lng:115.8605,fullAddress:"Perth, WA"});}else{setProfile(null);}loadSellers();},[session]);
 
@@ -205,9 +233,9 @@ export default function App(){
   // ─── Auth Handlers ────────────────────────────────────────────────────────
   const handleLogin=async()=>{setAuthErr("");setAuthLoading(true);const{error}=await supabase.auth.signInWithPassword({email:authEmail,password:authPass});if(error)setAuthErr(error.message);else{setAuthEmail("");setAuthPass("");}setAuthLoading(false);};
   const handleSignup=async()=>{if(!authFirst||!authLast||!authEmail||!authPass||!authPhone||!authAddress||!authSuburb||!authPostcode){setAuthErr("Please fill in all fields.");return;}if(authPass.length<6){setAuthErr("Password must be at least 6 characters.");return;}setAuthErr("");setAuthLoading(true);const{error}=await supabase.auth.signUp({email:authEmail,password:authPass,options:{data:{name:`${authFirst} ${authLast}`,first_name:authFirst,last_name:authLast,phone:authPhone,address:`${authAddress}, ${authSuburb} ${authState} ${authPostcode}`,suburb:authSuburb,state:authState,postcode:authPostcode}}});if(error)setAuthErr(error.message);else{showToast("Account created!");setAuthScreen("login");}setAuthLoading(false);};
-  const handleGoogleLogin=async()=>{const{error}=await supabase.auth.signInWithOAuth({provider:"google",options:{redirectTo:window.location.origin}});if(error)setAuthErr(error.message);};
+  const handleGoogleLogin=async()=>{saveOAuthReturn(authReturnRef.current||"browse");const{error}=await supabase.auth.signInWithOAuth({provider:"google",options:{redirectTo:window.location.origin}});if(error)setAuthErr(error.message);};
   const handleLogout=async()=>{await supabase.auth.signOut();setProfile(null);setCart([]);setOrder(null);setTab("browse");setView(null);setChosenSuburb(null);};
-  const requireAuth=(returnTo)=>{if(!session){setAuthReturnTo(returnTo);setShowAuth(true);setAuthScreen("login");return false;}return true;};
+  const requireAuth=(returnTo)=>{if(!session){authReturnRef.current=returnTo;setShowAuth(true);setAuthScreen("login");return false;}return true;};
 
   // ─── Helpers ──────────────────────────────────────────────────────────────
   // Errors show in red for 5s (long enough to read); other toasts in green for 2.5s.
@@ -254,9 +282,9 @@ export default function App(){
   if(initialLoading)return<div style={{...s.page,display:"flex",alignItems:"center",justifyContent:"center"}}><div style={{textAlign:"center"}}><div style={{fontSize:48}}>🍰</div><div style={{marginTop:12,color:t.mut}}>Loading...</div></div></div>;
 
   // ━━━ AUTH MODAL ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-  const authModal=showAuth?<div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.5)",zIndex:200,display:"flex",alignItems:"center",justifyContent:"center",padding:16}} onClick={()=>setShowAuth(false)}>
+  const authModal=showAuth?<div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.5)",zIndex:200,display:"flex",alignItems:"center",justifyContent:"center",padding:16}} onClick={()=>{authReturnRef.current=null;setShowAuth(false);}}>
     <div style={{width:"100%",maxWidth:440,maxHeight:"90vh",overflowY:"auto",borderRadius:t.r,background:t.card,boxShadow:"0 16px 48px rgba(0,0,0,0.2)",padding:24,position:"relative"}} onClick={e=>e.stopPropagation()}>
-      <button onClick={()=>setShowAuth(false)} style={{position:"absolute",top:12,right:12,background:"none",border:"none",cursor:"pointer",color:t.mut,padding:4}}><I d={ic.x} s={20}/></button>
+      <button onClick={()=>{authReturnRef.current=null;setShowAuth(false);}} style={{position:"absolute",top:12,right:12,background:"none",border:"none",cursor:"pointer",color:t.mut,padding:4}}><I d={ic.x} s={20}/></button>
       {authScreen==="login"&&<>
         <div style={{textAlign:"center",marginBottom:20}}><img src="/logo-full.png" alt="HomeBaked" style={{maxWidth:160,height:"auto",margin:"0 auto 8px"}} onError={e=>{e.target.style.display="none"}}/></div>
         <div style={{fontWeight:700,fontSize:18,marginBottom:16}}>Sign in</div>

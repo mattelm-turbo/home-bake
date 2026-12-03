@@ -186,6 +186,80 @@ describe("ordering", () => {
 });
 
 // ─── Trust (item 22): no self-awarded badge ────────────────────────────────────
+// Item 15: after signing in, the user lands where they were going; nothing else moves them.
+describe("sign-in landing (item 15)", () => {
+  const signedOutBrowsing = async () => {
+    Object.defineProperty(navigator, "geolocation", { configurable: true,
+      value: { getCurrentPosition: ok => ok({ coords: { latitude: PERTH.lat, longitude: PERTH.lng } }) } });
+    const u = userEvent.setup();
+    render(<App />);
+    await u.click(await screen.findByRole("button", { name: /Use current location/ }));
+    await screen.findByText("Nell's Kitchen");
+    return u;
+  };
+  const completeSignIn = async () => {
+    fake.signIn({ id: buyer.id, email: buyer.email, user_metadata: {} });
+    act(() => fake.emitAuth("SIGNED_IN"));
+    await waitFor(() => expect(screen.queryByText("Sign in", { selector: "div" })).toBeNull());
+  };
+
+  test('"+ Add" then sign in lands on the Order tab', async () => {
+    const u = await signedOutBrowsing();
+    await u.click(screen.getByText("Nell's Kitchen"));
+    await u.click(await screen.findByRole("button", { name: "+ Add" }));
+    expect(screen.getByText("Sign in", { selector: "div" })).toBeTruthy();
+    await completeSignIn();
+    expect(await screen.findByText("Your Order")).toBeTruthy();
+  }, 10000);
+
+  test("tapping Sell then signing in lands on Sell", async () => {
+    const u = await signedOutBrowsing();
+    await u.click(screen.getAllByRole("button", { name: /Sell/ })[0]);
+    await completeSignIn();
+    expect(await screen.findByRole("button", { name: "+ Add Item" })).toBeTruthy();
+  }, 10000);
+
+  test("the plain Sign in button lands on Browse, not Sell", async () => {
+    const u = userEvent.setup();
+    render(<App />);
+    await u.click(await screen.findByRole("button", { name: "Sign in" }));
+    await completeSignIn();
+    await screen.findByText("Nell's Kitchen");
+    expect(screen.queryByRole("button", { name: "+ Add Item" })).toBeNull();
+  }, 10000);
+
+  test("closing the sign-in box forgets where it was going", async () => {
+    const u = await signedOutBrowsing();
+    await u.click(screen.getAllByRole("button", { name: /Sell/ })[0]);
+    await u.click(screen.getByText("Sign in", { selector: "div" }).closest("div[style]").parentElement.querySelector("button"));
+    expect(screen.queryByText("Sign in", { selector: "div" })).toBeNull();
+    fake.signIn({ id: buyer.id, email: buyer.email, user_metadata: {} });
+    act(() => fake.emitAuth("SIGNED_IN"));
+    await screen.findByText("Nell's Kitchen");
+    expect(screen.queryByRole("button", { name: "+ Add Item" })).toBeNull();
+  }, 10000);
+
+  // Was "BUG: a background token refresh yanks the user to the Sell tab".
+  test.each(["TOKEN_REFRESHED", "USER_UPDATED", "INITIAL_SESSION", "SIGNED_IN"])("a %s the user didn't start never changes the tab", async event => {
+    const u = await renderSignedIn();
+    await addLamingtonAndOpenCart(u);
+    expect(screen.getByText("Your Order")).toBeTruthy();
+    act(() => fake.emitAuth(event));
+    expect(screen.getByText("Your Order")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "+ Add Item" })).toBeNull();
+  }, 10000);
+
+  test("Google sign-in remembers the return tab across the redirect", async () => {
+    const u = await signedOutBrowsing();
+    await u.click(screen.getByText("Nell's Kitchen"));
+    await u.click(await screen.findByRole("button", { name: "+ Add" }));
+    await u.click(screen.getByRole("button", { name: /Google/ }));
+    expect(sessionStorage.getItem("hb.authReturnTo")).toBe("cart");
+    expect(fake.client.auth.signInWithOAuth).toHaveBeenCalled();
+    sessionStorage.clear();
+  }, 10000);
+});
+
 describe("checkout limits (Security S-1, S-2)", () => {
   test("a seller can't order from their own shop", async () => {
     const u = await renderSignedIn(nearSeller);
@@ -291,15 +365,6 @@ describe("known bugs (fix, then change test.fails → test)", () => {
     expect(screen.getByPlaceholderText("Delivery address...")).toBeTruthy();
   }, 10000);
 
-  // The auth listener is registered once (useEffect [], stale authReturnTo) and on *every* event
-  // with a session it does setTab("sell") — including Supabase's routine hourly TOKEN_REFRESHED.
-  test.fails("BUG: a background token refresh yanks the user to the Sell tab", async () => {
-    const u = await renderSignedIn();
-    await addLamingtonAndOpenCart(u);
-    expect(screen.getByText("Your Order")).toBeTruthy();
-    act(() => fake.emitAuth("TOKEN_REFRESHED"));
-    expect(screen.getByText("Your Order")).toBeTruthy();
-  }, 10000);
 
   // Fixed: the browser no longer sends email HTML at all. The edge function builds it and
   // escapes user text (tests/email-templates.test.ts).
