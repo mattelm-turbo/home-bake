@@ -1,5 +1,9 @@
 import { useState, useEffect, useRef } from "react";
 import { supabase } from "./supabaseClient";
+
+// Columns of profiles that anyone may read. Contact details (email, phone, address) are
+// readable only by their owner, via the get_my_profile() RPC. See supabase/migrations.
+const PUBLIC_PROFILE_COLS="id,name,handle,suburb,state,bio,avatar_emoji,avatar_url,delivery,pickup,verified,created_at,shop_image_url,lat,lng,cuisine";
 import { notify } from "./lib/email.js";
 import { createOrders, sendOrderEmails, nextStatuses, updateOrderStatus } from "./lib/orders.js";
 
@@ -139,10 +143,10 @@ export default function App(){
   useEffect(()=>{window.scrollTo(0,0);},[tab,view]);
 
   // ─── DB Functions ─────────────────────────────────────────────────────────
-  async function loadProfile(uid){const{data}=await supabase.from("profiles").select("*").eq("id",uid).single();if(data){setProfile(data);setProfileIncomplete(!data.phone||!data.address||!data.suburb||!data.first_name);}else{setProfile(null);setProfileIncomplete(false);}}
+  async function loadProfile(){const{data}=await supabase.rpc("get_my_profile").maybeSingle();if(data){setProfile(data);setProfileIncomplete(!data.phone||!data.address||!data.suburb||!data.first_name);}else{setProfile(null);setProfileIncomplete(false);}}
   async function loadSellers(){
     setSellersLoading(true);
-    const{data}=await supabase.from("profiles").select(`*, menu_items(*), gallery_images(*)`).order("created_at",{ascending:false});
+    const{data}=await supabase.from("profiles").select(`${PUBLIC_PROFILE_COLS}, menu_items(*), gallery_images(*)`).order("created_at",{ascending:false});
     if(!data){setSellersLoading(false);return;}
     const sellers=data.filter(p=>p.menu_items?.some(m=>m.active));
     // Fetch reviews separately to avoid RLS join issues
