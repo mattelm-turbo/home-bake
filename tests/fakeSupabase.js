@@ -3,6 +3,8 @@
 // Every query is recorded in `calls` as
 //   { table, op: 'select'|'insert'|'update', payload, columns, filters, single }
 // (op may also be 'delete') and answered by `respond(query)`, which returns { data, error } (default: { data: null, error: null }).
+// rpc(name, args) is recorded as { table: 'rpc:<name>', op: 'rpc', payload: args } and
+// answered the same way.
 // Edge function calls are recorded in `invokes` and answered by `onInvoke`.
 //
 //   const sb = fakeSupabase(q => q.table === 'orders' && q.op === 'insert' ? { data: { id: 'o1' } } : undefined)
@@ -34,8 +36,17 @@ export function fakeSupabase(respond = () => undefined, onInvoke = () => ({ data
     return builder
   }
 
+  const rpc = (name, args) => {
+    const q = { table: `rpc:${name}`, op: 'rpc', payload: args, columns: undefined, filters: {}, single: false }
+    calls.push(q)
+    return Promise.resolve()
+      .then(() => respond(q) ?? { data: null, error: null })
+      .then(r => ({ data: null, error: null, ...r }))
+  }
+
   return {
     from,
+    rpc,
     functions: {
       invoke: async (name, opts) => {
         invokes.push({ name, ...opts })

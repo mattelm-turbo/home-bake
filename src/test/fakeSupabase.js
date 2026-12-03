@@ -68,13 +68,52 @@ export function createFakeSupabase(initial = {}) {
     return b;
   }
 
+  // Mirrors public.place_order (supabase/migrations/20261203000400_place_order.sql): names,
+  // prices and sellers come from menu_items, one order per baker, $8.50 per delivery order,
+  // all or nothing, and a repeated idempotency_key returns the orders already placed.
+  function placeOrder({ items, method, delivery_address, idempotency_key }) {
+    if (!session) return { data: null, error: { code: "28000", message: "sign in required" } };
+    const fail = message => ({ data: null, error: { code: "22023", message } });
+    const summary = o => ({ order_id: o.id, seller_id: o.seller_id, total: o.total });
+    if (!["pickup", "delivery"].includes(method)) return fail("method must be pickup or delivery");
+    const addr = method === "delivery" ? (delivery_address || "").trim() : "";
+    if (method === "delivery" && !addr) return fail("a delivery address is required");
+    if (!Array.isArray(items) || !items.length) return fail("items must be a list of 1 to 100 lines");
+    if (items.some(l => !Number.isInteger(l.qty) || l.qty < 1 || l.qty > 99)) return fail("each line needs a menu_item_id and a qty from 1 to 99");
+    const menu = items.map(l => db.menu_items.find(m => m.id === l.menu_item_id));
+    if (menu.some(m => !m || m.active === false)) return fail("an item in your cart is no longer available");
+    if (idempotency_key) {
+      const prior = db.orders.filter(o => o.buyer_id === session.user.id && o.idempotency_key === idempotency_key);
+      if (prior.length) return { data: prior.map(summary), error: null };
+    }
+    const sellers = [...new Set(menu.map(m => m.seller_id))];
+    const placed = sellers.map(sellerId => {
+      const order = { id: `id-${nextId++}`, created_at: new Date().toISOString(), buyer_id: session.user.id, seller_id: sellerId,
+        method, delivery_address: addr, status: "pending", notes: "", idempotency_key: idempotency_key ?? null, total: 0 };
+      const lines = {};
+      items.forEach((l, i) => {
+        const m = menu[i];
+        if (m.seller_id !== sellerId) return;
+        lines[m.id] ??= { id: `id-${nextId++}`, order_id: order.id, menu_item_id: m.id, item_name: m.name, quantity: 0, unit_price: m.price };
+        lines[m.id].quantity += l.qty;
+      });
+      const rows = Object.values(lines);
+      order.total = Math.round((rows.reduce((t, r) => t + r.quantity * r.unit_price, 0) + (method === "delivery" ? 8.5 : 0)) * 100) / 100;
+      db.orders.push(order);
+      db.order_items.push(...rows);
+      return order;
+    });
+    return { data: placed.map(summary), error: null };
+  }
+
   const client = {
     from: query,
     // get_my_profile(): the signed-in user's full row, private columns included.
-    rpc: vi.fn(name => {
+    rpc: vi.fn((name, args) => {
       let maybe = false;
       const run = () => {
-        calls.push({ table: `rpc:${name}`, op: "rpc" });
+        calls.push({ table: `rpc:${name}`, op: "rpc", payload: args });
+        if (name === "place_order") return placeOrder(args);
         if (name !== "get_my_profile") return { data: null, error: { message: `unknown rpc ${name}` } };
         const rows = session ? db.profiles.filter(p => p.id === session.user.id) : [];
         return { data: maybe ? rows[0] ?? null : rows, error: null };

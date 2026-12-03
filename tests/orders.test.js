@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import {
   DELIVERY_FEE, groupCartBySeller, sellerOrderTotal, cartSummary, createOrders, sendOrderEmails,
   nextStatuses, statusChatMessage, updateOrderStatus,
@@ -17,6 +17,18 @@ const BUYER = 'buyer-1'
 const BUYER_EMAIL = 'buyer@example.com'
 const emails = { 'seller-ann': 'ann@example.com', 'seller-bob': 'bob@example.com', [BUYER]: BUYER_EMAIL }
 
+// What place_order returns: one { order_id, seller_id, total } per baker, priced from the menu.
+const MENU = { 'm-lam': lamington, 'm-scone': scone, 'm-brownie': brownie }
+const SELLER_OF = { 'm-lam': 'seller-ann', 'm-scone': 'seller-ann', 'm-brownie': 'seller-bob' }
+function placeOrderReply({ items, method }, nextId) {
+  const bySeller = {}
+  for (const l of items) (bySeller[SELLER_OF[l.menu_item_id]] ??= []).push(l)
+  return Object.entries(bySeller).map(([seller_id, lines]) => ({
+    order_id: nextId(), seller_id,
+    total: lines.reduce((t, l) => t + MENU[l.menu_item_id].price * l.qty, 0) + (method === 'delivery' ? DELIVERY_FEE : 0),
+  }))
+}
+
 // A happy-path backend: inserts succeed with generated ids, profiles have emails, no prefs rows.
 function happyBackend(overrides = () => undefined) {
   let n = 0
@@ -24,6 +36,7 @@ function happyBackend(overrides = () => undefined) {
     const o = overrides(q)
     if (o !== undefined) return o
     if (q.table === 'orders' && q.op === 'insert') return { data: { id: `order-${++n}`, ...q.payload } }
+    if (q.table === 'rpc:place_order') return { data: placeOrderReply(q.payload, () => `order-${++n}`) }
     if (q.table === 'profiles') return { data: { email: emails[q.filters.id] ?? null } }
     if (q.table === 'notification_prefs') return { error: NO_ROWS }
   })
@@ -73,54 +86,57 @@ describe('cartSummary', () => {
 })
 
 describe('createOrders', () => {
-  it('writes one order and its line items for a single-seller cart', async () => {
+  // Item 9: checkout is one place_order call. The database reads names, prices and
+  // sellers from menu_items and writes every baker's order in one transaction.
+  it('places the whole cart in one place_order call with only item ids and quantities', async () => {
     const sb = happyBackend()
     const cart = [{ seller: ann, item: lamington, qty: 2 }, { seller: ann, item: scone, qty: 1 }]
-    const res = await createOrders(sb, { buyerId: BUYER, items: cart, method: 'pickup', addr: '' })
+    const res = await createOrders(sb, { buyerId: BUYER, items: cart, method: 'pickup', addr: '', idempotencyKey: 'key-1' })
 
     expect(res.ok).toBe(true)
-    expect(sb.find('orders', 'insert').map(c => c.payload)).toEqual([
-      { buyer_id: BUYER, seller_id: 'seller-ann', method: 'pickup', delivery_address: '', total: 12, notes: '' },
-    ])
-    expect(sb.find('order_items', 'insert')[0].payload).toEqual([
-      { order_id: 'order-1', menu_item_id: 'm-lam', item_name: 'Lamington', quantity: 2, unit_price: 4.5 },
-      { order_id: 'order-1', menu_item_id: 'm-scone', item_name: 'Scone', quantity: 1, unit_price: 3 },
-    ])
+    expect(sb.calls.map(c => c.table)).toEqual(['rpc:place_order'])
+    expect(sb.calls[0].payload).toEqual({
+      items: [{ menu_item_id: 'm-lam', qty: 2 }, { menu_item_id: 'm-scone', qty: 1 }],
+      method: 'pickup', delivery_address: '', idempotency_key: 'key-1',
+    })
+    expect(res.placed.map(p => [p.orderId, p.total, p.g.seller.id])).toEqual([['order-1', 12, 'seller-ann']])
   })
 
-  it('writes one order per seller, each with only that seller\'s items', async () => {
+  it('returns one placed order per seller, each with that seller\'s cart lines', async () => {
     const sb = happyBackend()
     const cart = [{ seller: ann, item: lamington, qty: 1 }, { seller: bob, item: brownie, qty: 2 }]
     const res = await createOrders(sb, { buyerId: BUYER, items: cart, method: 'pickup', addr: '' })
 
     expect(res.ok).toBe(true)
     expect(res.placed.map(p => [p.g.seller.id, p.total])).toEqual([['seller-ann', 4.5], ['seller-bob', 10]])
-    const itemInserts = sb.find('order_items', 'insert').map(c => c.payload.map(i => [i.order_id, i.menu_item_id]))
-    expect(itemInserts).toEqual([[['order-1', 'm-lam']], [['order-2', 'm-brownie']]])
+    expect(res.placed[1].g.items).toEqual([{ item: brownie, qty: 2 }])
   })
 
-  it('stores the delivery address for delivery orders', async () => {
-    const sb = happyBackend()
+  it('sends the delivery address only for delivery orders', async () => {
+    let sb = happyBackend()
     await createOrders(sb, { buyerId: BUYER, items: [{ seller: ann, item: scone, qty: 1 }], method: 'delivery', addr: '1 Hay St, Perth' })
-    expect(sb.find('orders', 'insert')[0].payload).toMatchObject({ method: 'delivery', delivery_address: '1 Hay St, Perth', total: 11.5 })
+    expect(sb.calls[0].payload).toMatchObject({ method: 'delivery', delivery_address: '1 Hay St, Perth' })
+    sb = happyBackend()
+    await createOrders(sb, { buyerId: BUYER, items: [{ seller: ann, item: scone, qty: 1 }], method: 'pickup', addr: '1 Hay St, Perth' })
+    expect(sb.calls[0].payload).toMatchObject({ method: 'pickup', delivery_address: '' })
   })
 
-  it('fails without writing line items when the order insert fails', async () => {
-    const sb = happyBackend(q => (q.table === 'orders' ? { error: { message: 'rls' } } : undefined))
+  it('never sends a name or price: the database reads them from the menu', async () => {
+    const sb = happyBackend()
+    await createOrders(sb, { buyerId: BUYER, items: [{ seller: ann, item: { ...scone, name: '<a>evil</a>', price: 0.01 }, qty: 1 }], method: 'pickup', addr: '' })
+    expect(JSON.stringify(sb.calls[0].payload)).not.toMatch(/evil|0\.01/)
+  })
+
+  it('fails when place_order fails', async () => {
+    const sb = happyBackend(q => (q.table === 'rpc:place_order' ? { error: { message: 'an item in your cart is no longer available' } } : undefined))
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const res = await createOrders(sb, { buyerId: BUYER, items: [{ seller: ann, item: scone, qty: 1 }], method: 'pickup', addr: '' })
     expect(res.ok).toBe(false)
-    expect(sb.find('order_items', 'insert')).toHaveLength(0)
+    expect(spy).toHaveBeenCalled()
   })
 
-  it('fails when the line-item insert fails', async () => {
-    const sb = happyBackend(q => (q.table === 'order_items' ? { error: { message: 'rls' } } : undefined))
-    const res = await createOrders(sb, { buyerId: BUYER, items: [{ seller: ann, item: scone, qty: 1 }], method: 'pickup', addr: '' })
-    expect(res.ok).toBe(false)
-  })
-
-  // ── Known bugs ──
-  // Item 8 (PM decision, 3 Dec): delivery is $8.50 PER BAKER. createOrders already stores
-  // that; the Cart shows one fee. The Cart must use cartTotals() from src/lib/orders.js:
+  // Item 8 (PM decision, 3 Dec): delivery is $8.50 PER BAKER. The Cart uses cartTotals()
+  // from src/lib/orders.js:
   //   cartTotals(cart, method) -> { subtotal, sellerCount, fee, total }
   // and its total must equal the sum of the stored order totals.
   // Fixed on dev (item 8); QA closes it.
@@ -141,23 +157,27 @@ describe('createOrders', () => {
     }
   })
 
-  // Seller A's order is committed, seller B's insert fails, the buyer is told
-  // "please try again" with the cart intact — retrying creates a duplicate order for A.
-  it.fails('KNOWN BUG (item 9): a failed checkout leaves no orders behind (multi-seller partial failure)', async () => {
-    const sb = happyBackend(q => (q.table === 'orders' && q.payload?.seller_id === 'seller-bob' ? { error: { message: 'timeout' } } : undefined))
+  // Was KNOWN BUG (item 9): seller A's order was committed, seller B's insert failed, and
+  // a retry created a duplicate order for A. place_order is one transaction now, so a
+  // failure reports nothing placed (the database checks are in the migration, and were
+  // run against dev).
+  it('a failed checkout leaves no orders behind (multi-seller partial failure)', async () => {
+    const sb = happyBackend(q => (q.table === 'rpc:place_order' ? { error: { message: 'timeout' } } : undefined))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
     const cart = [{ seller: ann, item: lamington, qty: 1 }, { seller: bob, item: brownie, qty: 1 }]
     const res = await createOrders(sb, { buyerId: BUYER, items: cart, method: 'pickup', addr: '' })
     expect(res.ok).toBe(false)
-    expect(res.placed).toEqual([]) // nothing committed / everything rolled back
+    expect(res.placed).toEqual([])
   })
 
-  // The order row is written before its items; if the items insert fails the
-  // seller is left with an empty order the buyer was told didn't go through.
-  it.fails('KNOWN BUG (item 9): a failed line-item insert does not leave an empty order row', async () => {
-    const sb = happyBackend(q => (q.table === 'order_items' ? { error: { message: 'rls' } } : undefined))
+  // Was KNOWN BUG (item 9): the order row was written before its items, so a failed items
+  // insert left the seller an empty order. The browser no longer writes orders or
+  // order_items at all.
+  it('a failed checkout does not leave an empty order row', async () => {
+    const sb = happyBackend(q => (q.table === 'rpc:place_order' ? { error: { message: 'rls' } } : undefined))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
     await createOrders(sb, { buyerId: BUYER, items: [{ seller: ann, item: scone, qty: 1 }], method: 'pickup', addr: '' })
-    const deletes = sb.calls.filter(c => c.table === 'orders' && c.op === 'delete')
-    expect(deletes).toHaveLength(1)
+    expect(sb.calls.filter(c => c.table === 'orders' || c.table === 'order_items')).toEqual([])
   })
 })
 

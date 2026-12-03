@@ -41,24 +41,26 @@ export function sellerOrderTotal(lines, method) {
   return lines.reduce((s, i) => s + i.item.price * i.qty, 0) + (method === "delivery" ? DELIVERY_FEE : 0);
 }
 
-// Creates one order (+ order_items) per seller.
-// Returns { ok: true, placed: [{ g, total }] } or { ok: false, placed } where
-// `placed` lists the orders that were already written before the failure.
-export async function createOrders(supabase, { buyerId, items, method, addr }) {
-  const placed = [];
-  for (const g of Object.values(groupCartBySeller(items))) {
-    const total = sellerOrderTotal(g.items, method);
-    const { data: ord, error } = await supabase.from("orders")
-      .insert({ buyer_id: buyerId, seller_id: g.seller.id, method, delivery_address: addr, total, notes: "" })
-      .select().single();
-    if (error || !ord) return { ok: false, placed };
-    const { error: itemErr } = await supabase.from("order_items").insert(g.items.map(i => ({
-      order_id: ord.id, menu_item_id: i.item.id, item_name: i.item.name, quantity: i.qty, unit_price: i.item.price,
-    })));
-    if (itemErr) return { ok: false, placed };
-    placed.push({ g, total, orderId: ord.id });
+// Places the whole cart in one database call (item 9). The place_order function reads
+// names, prices and sellers from menu_items and writes every baker's order in one
+// transaction, so the cart is placed in full or not at all.
+// idempotencyKey: a uuid made once per checkout. Sending the same key again (a double
+// tap, or a retry after a lost response) returns the orders already placed.
+// Returns { ok: true, placed: [{ orderId, total, g }] } or { ok: false, placed: [], error }.
+export async function createOrders(supabase, { items, method, addr, idempotencyKey = null }) {
+  const lines = items.map(i => ({ menu_item_id: i.item.id, qty: i.qty }));
+  const { data, error } = await supabase.rpc("place_order", {
+    items: lines,
+    method,
+    delivery_address: method === "delivery" ? addr : "",
+    idempotency_key: idempotencyKey,
+  });
+  if (error || !Array.isArray(data)) {
+    console.error("place_order failed:", error);
+    return { ok: false, placed: [], error };
   }
-  return { ok: true, placed };
+  const groups = groupCartBySeller(items);
+  return { ok: true, placed: data.map(o => ({ orderId: o.order_id, total: Number(o.total), g: groups[o.seller_id] })) };
 }
 
 // Background: tell the email function about each new order. It emails the seller

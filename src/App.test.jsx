@@ -98,17 +98,21 @@ async function addLamingtonAndOpenCart(u) {
 }
 
 describe("ordering", () => {
-  test("pickup order writes the order, its line items, and clears the cart", async () => {
+  // Item 9: checkout is one place_order call. The browser sends only item ids and
+  // quantities; names, prices and totals come from the database.
+  test("pickup order is placed in one call with only item ids and quantities", async () => {
     const u = await renderSignedIn();
     await addLamingtonAndOpenCart(u);
     await u.click(screen.getByRole("button", { name: "+" })); // qty 1 → 2
     await u.click(screen.getByRole("button", { name: /Place Order · \$12\.00/ }));
     expect(await screen.findByText("Order Placed")).toBeTruthy();
 
-    const [ord] = fake.writes("orders", "insert");
-    expect(ord.payload).toMatchObject({ buyer_id: buyer.id, seller_id: nearSeller.id, method: "pickup", total: 12 });
-    const [items] = fake.writes("order_items", "insert");
-    expect(items.payload).toEqual([expect.objectContaining({ menu_item_id: "item-1", quantity: 2, unit_price: 6 })]);
+    const [call] = fake.writes("rpc:place_order");
+    expect(call.payload).toEqual({ items: [{ menu_item_id: "item-1", qty: 2 }], method: "pickup", delivery_address: "", idempotency_key: expect.any(String) });
+    expect(fake.writes("orders", "insert")).toHaveLength(0);
+    expect(fake.writes("order_items", "insert")).toHaveLength(0);
+    expect(fake.db.orders).toEqual([expect.objectContaining({ buyer_id: buyer.id, seller_id: nearSeller.id, method: "pickup", total: 12 })]);
+    expect(fake.db.order_items).toEqual([expect.objectContaining({ menu_item_id: "item-1", item_name: "Lamington", quantity: 2, unit_price: 6 })]);
   }, 10000);
 
   test("delivery order adds the $8.50 fee and requires an address", async () => {
@@ -118,8 +122,26 @@ describe("ordering", () => {
     await u.type(screen.getByPlaceholderText("Delivery address..."), "9 Oven Rd");
     await u.click(screen.getByRole("button", { name: /Place Order · \$14\.50/ }));
     expect(await screen.findByText("Order Placed")).toBeTruthy();
-    expect(fake.writes("orders", "insert")[0].payload).toMatchObject({ method: "delivery", total: 14.5, delivery_address: "9 Oven Rd" });
+    expect(fake.writes("rpc:place_order")[0].payload).toMatchObject({ method: "delivery", delivery_address: "9 Oven Rd" });
+    expect(fake.db.orders[0]).toMatchObject({ method: "delivery", total: 14.5, delivery_address: "9 Oven Rd" });
   }, 10000);
+
+  test("a failed checkout keeps the cart, and the retry reuses the same checkout key", async () => {
+    const u = await renderSignedIn();
+    await addLamingtonAndOpenCart(u);
+    const real = fake.client.rpc.getMockImplementation();
+    fake.client.rpc.mockImplementationOnce(async () => ({ data: null, error: { message: "network timeout" } }));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await u.click(screen.getByRole("button", { name: /Place Order/ }));
+    expect(await screen.findByText(/Couldn't place your order/)).toBeTruthy();
+    expect(fake.db.orders).toHaveLength(0);
+    fake.client.rpc.mockImplementation(real);
+    await u.click(await screen.findByRole("button", { name: /Place Order/ }));
+    expect(await screen.findByText("Order Placed")).toBeTruthy();
+    const keys = fake.client.rpc.mock.calls.filter(([n]) => n === "place_order").map(([, a]) => a.idempotency_key);
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+  }, 15000);
 
   test("a two-baker delivery cart shows $8.50 per baker and says it will split", async () => {
     const second = { ...nearSeller, id: "seller-2", name: "Second Oven", email: "s2@test.dev", created_at: "2026-01-03" };
@@ -150,7 +172,7 @@ describe("ordering", () => {
     await waitFor(() => expect(fake.client.functions.invoke).toHaveBeenCalledTimes(1));
     const [[name, { body }]] = fake.client.functions.invoke.mock.calls;
     expect(name).toBe("send-notification");
-    expect(body).toEqual({ type: "new_order", order_id: fake.writes("orders", "insert")[0].payload.id ?? expect.any(String) });
+    expect(body).toEqual({ type: "new_order", order_id: fake.db.orders[0].id });
   }, 10000);
 
   test("the browser does not look up other users' email settings or addresses", async () => {

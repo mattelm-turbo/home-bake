@@ -126,6 +126,7 @@ export default function App(){
   const[teapotMode,setTeapotMode]=useState(false);
   const[lightbox,setLightbox]=useState(null);
   const debounceRef=useRef(null);
+  const checkoutKey=useRef(null);
 
   // Google Places
   useEffect(()=>{const key=import.meta.env.VITE_GOOGLE_PLACES_KEY;if(!key||document.getElementById("gp-script"))return;const sc=document.createElement("script");sc.id="gp-script";sc.src=`https://maps.googleapis.com/maps/api/js?key=${key}&libraries=places`;sc.async=true;sc.onload=()=>{const ck=()=>{if(window.google?.maps?.places)setPlacesLoaded(true);else setTimeout(ck,100);};ck();};document.head.appendChild(sc);},[]);
@@ -176,9 +177,14 @@ export default function App(){
     const{error}=await supabase.from("menu_items").insert({seller_id:session.user.id,name:item.name,category:item.cat,price:parseFloat(item.price),description:item.desc,emoji:item.emoji,allergens:item.allergens,image_url:item.image_url||null});if(error){showToast("Error adding");return false;}await loadProfile(session.user.id);await loadSellers();return true;}
   async function loadMyMenu(){if(!session?.user)return[];const{data}=await supabase.from("menu_items").select("*").eq("seller_id",session.user.id).eq("active",true);return data||[];}
   async function placeOrder(items,method,addr){
-    // Critical path: create the orders + line items. These must succeed before we confirm.
-    const{ok,placed}=await createOrders(supabase,{buyerId:session.user.id,items,method,addr});
+    // One key per checkout attempt: a double tap or a retry of the same cart reuses it,
+    // so the database returns the orders already placed instead of placing them twice.
+    // A different cart or method gets a new key.
+    const attempt=JSON.stringify([items.map(i=>[i.item.id,i.qty]),method,method==="delivery"?addr.trim():""]);
+    if(checkoutKey.current?.attempt!==attempt)checkoutKey.current={attempt,key:crypto.randomUUID()};
+    const{ok,placed}=await createOrders(supabase,{items,method,addr,idempotencyKey:checkoutKey.current.key});
     if(!ok){showToast("Couldn't place your order — please try again");return null;}
+    checkoutKey.current=null;
     // Fire notification emails in the background — the buyer doesn't wait on Resend.
     sendOrderEmails(supabase,placed);
     return true;
