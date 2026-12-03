@@ -282,6 +282,51 @@ describe("checkout limits (Security S-1, S-2)", () => {
   }, 10000);
 });
 
+describe("seller order actions (items 4, 10, 21)", () => {
+  const sale = (status, extra = {}) => ({ id: "sale-1", buyer_id: buyer.id, seller_id: nearSeller.id, method: "pickup", status, total: 6,
+    created_at: new Date().toISOString(), order_items: [{ quantity: 1, item_name: "Lamington" }], ...extra });
+  const openSelling = async u => {
+    await u.click(screen.getAllByText("Account")[0]);
+    await u.click(await screen.findByRole("button", { name: "Selling (1)" }));
+  };
+
+  test("Confirm changes the status through set_order_status, then messages and emails the buyer", async () => {
+    seed({ orders: [sale("pending")] });
+    const u = await renderSignedIn(nearSeller);
+    await openSelling(u);
+    await u.click(await screen.findByRole("button", { name: "✓ Confirm" }));
+    await screen.findByText(/Order confirmed/);
+    expect(fake.db.orders[0].status).toBe("confirmed");
+    expect(fake.writes("rpc:set_order_status")[0].payload).toEqual({ order_id: "sale-1", status: "confirmed" });
+    expect(fake.db.messages).toEqual([expect.objectContaining({ order_id: "sale-1", receiver_id: buyer.id })]);
+    await waitFor(() => expect(fake.client.functions.invoke).toHaveBeenCalledWith("send-notification", { body: { type: "order_status", order_id: "sale-1" } }));
+  }, 15000);
+
+  test("a status change the database refuses shows a red error and tells nobody", async () => {
+    seed({ orders: [sale("pending")] });
+    const u = await renderSignedIn(nearSeller);
+    await openSelling(u);
+    const confirm = await screen.findByRole("button", { name: "✓ Confirm" });
+    fake.db.orders[0].status = "completed"; // changed elsewhere since the page loaded
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await u.click(confirm);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Couldn't update the order/);
+    expect(fake.db.messages).toHaveLength(0);
+    expect(fake.client.functions.invoke).not.toHaveBeenCalled();
+  }, 15000);
+
+  test("Mark Resolved closes the dispute and completes the order in one call, then emails the buyer", async () => {
+    seed({ orders: [sale("disputed")], disputes: [{ id: "d-1", order_id: "sale-1", buyer_id: buyer.id, seller_id: nearSeller.id, reason: "damaged", description: "x", status: "open" }] });
+    const u = await renderSignedIn(nearSeller);
+    await openSelling(u);
+    await u.click(await screen.findByRole("button", { name: /Mark Resolved/ }));
+    await screen.findByText(/Dispute resolved/);
+    expect(fake.db.orders[0].status).toBe("completed");
+    expect(fake.db.disputes[0]).toMatchObject({ status: "resolved", resolution: "resolved_by_seller" });
+    await waitFor(() => expect(fake.client.functions.invoke).toHaveBeenCalledWith("send-notification", { body: { type: "order_status", order_id: "sale-1" } }));
+  }, 15000);
+});
+
 describe("toasts", () => {
   test("a validation error shows in red as an alert and stays for 5 seconds", async () => {
     const u = await renderSignedIn();

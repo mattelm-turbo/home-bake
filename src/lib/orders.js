@@ -98,20 +98,12 @@ export function statusChatMessage(status, method) {
   return msgs[status] || `Order status updated to ${status}`;
 }
 
-// Updates one order row and confirms it changed. An update that RLS or the status rules
-// filter out returns no error and no rows, so "no rows" counts as a failure too.
-async function updateOrder(supabase, orderId, changes) {
-  const { data, error } = await supabase.from("orders").update(changes).eq("id", orderId).select("id");
-  if (error) return error;
-  if (!data?.length) return { message: "order was not updated" };
-  return null;
-}
-
-// Seller moves an order to `status` (item 10). Only after the update has saved does it
-// post the chat message and email the buyer; on failure nothing is sent.
+// Seller moves an order to `status` (items 4 and 10). The set_order_status database
+// function checks the caller is the seller and the move is allowed. Only after it has
+// saved does this post the chat message and email the buyer; on failure nothing is sent.
 // Returns { ok: true } or { ok: false, error }.
 export async function updateOrderStatus(supabase, { order, status, sellerId }) {
-  const error = await updateOrder(supabase, order.id, { status });
+  const { error } = await supabase.rpc("set_order_status", { order_id: order.id, status });
   if (error) {
     console.error("Status update failed:", error);
     return { ok: false, error };
@@ -122,51 +114,37 @@ export async function updateOrderStatus(supabase, { order, status, sellerId }) {
   return { ok: true };
 }
 
-const DISPUTE_OUTCOMES = {
-  resolved: { status: "completed", resolution: "resolved_by_seller", body: "✅ This issue has been resolved. Thank you for your patience!" },
-  refund: { status: "cancelled", resolution: "refund_offered", body: "💰 A refund has been offered for this order. Please arrange directly." },
+const DISPUTE_MESSAGES = {
+  resolved: "✅ This issue has been resolved. Thank you for your patience!",
+  refund: "💰 A refund has been offered for this order. Please arrange directly.",
 };
 
-// Seller closes a dispute: "resolved" completes the order, "refund" cancels it, and the
-// buyer is emailed the new status once it has saved.
-// The dispute is closed first, then the order: if the order update fails the buttons
-// stay on screen, and pressing again is safe (no open dispute is left to close).
+// Seller closes a dispute: "resolved" completes the order, "refund" cancels it. The
+// resolve_dispute database function closes the dispute and updates the order in one
+// transaction. Once that has saved, the buyer gets a chat message and is emailed the new
+// status (item 21).
 export async function resolveDispute(supabase, { order, sellerId, outcome }) {
-  const o = DISPUTE_OUTCOMES[outcome];
-  const { error: dErr } = await supabase.from("disputes")
-    .update({ status: "resolved", resolution: o.resolution, resolved_at: new Date().toISOString() })
-    .eq("order_id", order.id).eq("status", "open");
-  if (dErr) {
-    console.error("Dispute update failed:", dErr);
-    return { ok: false, error: dErr };
-  }
-  const error = await updateOrder(supabase, order.id, { status: o.status });
+  const { error } = await supabase.rpc("resolve_dispute", { order_id: order.id, outcome });
   if (error) {
-    console.error("Order update failed:", error);
+    console.error("Resolving the dispute failed:", error);
     return { ok: false, error };
   }
-  const { error: msgErr } = await supabase.from("messages").insert({ order_id: order.id, sender_id: sellerId, receiver_id: order.buyer_id, body: o.body });
+  const { error: msgErr } = await supabase.from("messages").insert({ order_id: order.id, sender_id: sellerId, receiver_id: order.buyer_id, body: DISPUTE_MESSAGES[outcome] });
   if (msgErr) console.error("Dispute chat message failed:", msgErr);
-  // Item 21: email the buyer the outcome ("Order complete" or "Order cancelled").
   await notify(supabase, "order_status", { order_id: order.id });
   return { ok: true };
 }
 
 const REASON_LABELS = { wrong_item: "wrong item received", quality_issue: "quality not as described", damaged: "item arrived damaged", not_received: "order not received", other: "an issue" };
 
-// Buyer reports an issue: record the dispute, mark the order disputed, tell the seller.
-// The dispute is saved first so the order is never "disputed" without one; if that
-// fails, nothing else happens and the buyer can try again.
+// Buyer reports an issue. The report_issue database function records the dispute and
+// marks the order disputed in one transaction; then the seller gets a chat message and
+// the dispute email. If it fails, nothing is sent and the buyer can try again.
 export async function reportIssue(supabase, { order, buyerId, reason, description }) {
   const text = description.trim();
-  const { error: dErr } = await supabase.from("disputes").insert({ order_id: order.id, buyer_id: buyerId, seller_id: order.seller_id, reason, description: text });
-  if (dErr) {
-    console.error("Dispute insert failed:", dErr);
-    return { ok: false, error: dErr };
-  }
-  const error = await updateOrder(supabase, order.id, { status: "disputed" });
+  const { error } = await supabase.rpc("report_issue", { order_id: order.id, reason, description: text });
   if (error) {
-    console.error("Order update failed:", error);
+    console.error("Reporting the issue failed:", error);
     return { ok: false, error };
   }
   const { error: msgErr } = await supabase.from("messages").insert({ order_id: order.id, sender_id: buyerId, receiver_id: order.seller_id,

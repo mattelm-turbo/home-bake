@@ -23,6 +23,11 @@ export function createFakeSupabase(initial = {}) {
     const run = () => {
       calls.push({ table: st.table, op: st.op, payload: st.payload, filters: st.filters });
       const rows = db[st.table] || (db[st.table] = []);
+      // Like dev after item 4: no direct writes to orders, order_items or disputes.
+      if ((st.table === "orders" && ["insert", "update", "upsert", "delete"].includes(st.op)) ||
+          (["order_items", "disputes"].includes(st.table) && st.op !== "select")) {
+        return { data: null, error: { code: "42501", message: `permission denied for table ${st.table}` } };
+      }
       const match = r => st.filters.every(([k, v, kind]) => kind === "in" ? v.includes(r[k]) : r[k] === v);
       if (st.op === "insert") {
         const items = (Array.isArray(st.payload) ? st.payload : [st.payload]).map(p => ({ id: `id-${nextId++}`, created_at: new Date().toISOString(), active: true, ...p }));
@@ -110,6 +115,44 @@ export function createFakeSupabase(initial = {}) {
     return { data: placed.map(summary), error: null };
   }
 
+  // Mirror supabase/migrations/20261203000700_order_status_rpcs.sql: orders and disputes
+  // change only through these, with the same who-may and which-move rules.
+  const SELLER_MOVES = { pending: ["confirmed", "ready", "completed", "cancelled"], confirmed: ["ready", "completed", "cancelled"], ready: ["completed", "cancelled"] };
+  const rpcErr = (code, message) => ({ data: null, error: { code, message } });
+  function setOrderStatus({ order_id, status }) {
+    const o = db.orders.find(r => r.id === order_id);
+    if (!session) return rpcErr("28000", "sign in required");
+    if (!o) return rpcErr("P0002", "order not found");
+    if (o.seller_id !== session.user.id) return rpcErr("42501", "only the seller can change this order's status");
+    if (!(SELLER_MOVES[o.status] || []).includes(status)) return rpcErr("22023", `status change ${o.status} -> ${status} not allowed`);
+    o.status = status;
+    return { data: { order_id, status }, error: null };
+  }
+  function reportIssue({ order_id, reason, description }) {
+    const o = db.orders.find(r => r.id === order_id);
+    if (!session) return rpcErr("28000", "sign in required");
+    if (!o) return rpcErr("P0002", "order not found");
+    if (o.buyer_id !== session.user.id) return rpcErr("42501", "only the buyer can report an issue with this order");
+    if (!["pending", "confirmed", "ready"].includes(o.status)) return rpcErr("22023", `an issue can't be reported on a ${o.status} order`);
+    if (!(description || "").trim()) return rpcErr("22023", "please describe the issue (up to 2000 characters)");
+    const d = { id: `id-${nextId++}`, order_id, buyer_id: o.buyer_id, seller_id: o.seller_id, reason, description: description.trim(), status: "open", created_at: new Date().toISOString() };
+    db.disputes.push(d);
+    o.status = "disputed";
+    return { data: { order_id, dispute_id: d.id, status: "disputed" }, error: null };
+  }
+  function resolveDispute({ order_id, outcome }) {
+    const o = db.orders.find(r => r.id === order_id);
+    if (!session) return rpcErr("28000", "sign in required");
+    if (!o) return rpcErr("P0002", "order not found");
+    if (o.seller_id !== session.user.id) return rpcErr("42501", "only the seller can resolve this issue");
+    if (o.status !== "disputed") return rpcErr("22023", "this order has no open issue");
+    const how = { resolved: ["completed", "resolved_by_seller"], refund: ["cancelled", "refund_offered"] }[outcome];
+    if (!how) return rpcErr("22023", "outcome must be resolved or refund");
+    db.disputes.filter(d => d.order_id === order_id && d.status === "open").forEach(d => Object.assign(d, { status: "resolved", resolution: how[1], resolved_at: new Date().toISOString() }));
+    o.status = how[0];
+    return { data: { order_id, status: how[0], resolution: how[1] }, error: null };
+  }
+
   const client = {
     from: query,
     // get_my_profile(): the signed-in user's full row, private columns included.
@@ -118,6 +161,9 @@ export function createFakeSupabase(initial = {}) {
       const run = () => {
         calls.push({ table: `rpc:${name}`, op: "rpc", payload: args });
         if (name === "place_order") return placeOrder(args);
+        if (name === "set_order_status") return setOrderStatus(args);
+        if (name === "report_issue") return reportIssue(args);
+        if (name === "resolve_dispute") return resolveDispute(args);
         if (name !== "get_my_profile") return { data: null, error: { message: `unknown rpc ${name}` } };
         const rows = session ? db.profiles.filter(p => p.id === session.user.id) : [];
         return { data: maybe ? rows[0] ?? null : rows, error: null };

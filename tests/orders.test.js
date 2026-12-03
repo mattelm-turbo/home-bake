@@ -36,7 +36,6 @@ function happyBackend(overrides = () => undefined) {
     const o = overrides(q)
     if (o !== undefined) return o
     if (q.table === 'orders' && q.op === 'insert') return { data: { id: `order-${++n}`, ...q.payload } }
-    if (q.table === 'orders' && q.op === 'update') return { data: [{ id: q.filters.id }] }
     if (q.table === 'rpc:place_order') return { data: placeOrderReply(q.payload, () => `order-${++n}`) }
     if (q.table === 'profiles') return { data: { email: emails[q.filters.id] ?? null } }
     if (q.table === 'notification_prefs') return { error: NO_ROWS }
@@ -257,22 +256,24 @@ describe('status chat messages', () => {
 describe('updateOrderStatus', () => {
   const order = { id: 'order-1', buyer_id: BUYER, seller_id: 'seller-ann', method: 'pickup' }
   const run = (sb, status = 'confirmed') => updateOrderStatus(sb, { order, status, sellerId: 'seller-ann' })
+  const rpcFails = error => q => (q.table === 'rpc:set_order_status' ? { error } : undefined)
 
-  it('updates the order, messages the buyer and asks the email function to email them', async () => {
+  // Item 4: the status changes through set_order_status, never a direct update.
+  it('calls set_order_status, then messages the buyer and asks the email function to email them', async () => {
     const sb = happyBackend()
-    await run(sb, 'ready')
-
-    expect(sb.find('orders', 'update')).toMatchObject([{ payload: { status: 'ready' }, filters: { id: 'order-1' } }])
+    expect((await run(sb, 'ready')).ok).toBe(true)
+    expect(sb.calls.map(c => c.table)).toEqual(['rpc:set_order_status', 'messages'])
+    expect(sb.calls[0].payload).toEqual({ order_id: 'order-1', status: 'ready' })
     expect(sb.find('messages', 'insert')[0].payload).toEqual({
       order_id: 'order-1', sender_id: 'seller-ann', receiver_id: BUYER, body: 'Your order is ready for pickup! 📦',
     })
     expect(sb.invokes.map(i => i.body)).toEqual([{ type: 'order_status', order_id: 'order-1' }])
   })
 
-  // Was KNOWN BUG (item 10): with no error check on the update, a rejected change (RLS,
-  // network) still messaged and emailed the buyer "Your order has been confirmed!".
+  // Was KNOWN BUG (item 10): a rejected change still messaged and emailed the buyer
+  // "Your order has been confirmed!".
   it('does not post the status message when the status update fails', async () => {
-    const sb = happyBackend(q => (q.table === 'orders' && q.op === 'update' ? { error: { message: 'network' } } : undefined))
+    const sb = happyBackend(rpcFails({ message: 'network' }))
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const res = await run(sb, 'confirmed')
     expect(res.ok).toBe(false)
@@ -280,8 +281,8 @@ describe('updateOrderStatus', () => {
     expect(sb.invokes).toHaveLength(0)
   })
 
-  it('treats an update that changed no rows (blocked by RLS or the status rules) as a failure', async () => {
-    const sb = happyBackend(q => (q.table === 'orders' && q.op === 'update' ? { data: [] } : undefined))
+  it('a move the database refuses (e.g. completed -> confirmed) sends nothing', async () => {
+    const sb = happyBackend(rpcFails({ code: '22023', message: 'status change completed -> confirmed not allowed' }))
     vi.spyOn(console, 'error').mockImplementation(() => {})
     expect((await run(sb, 'confirmed')).ok).toBe(false)
     expect(sb.find('messages', 'insert')).toHaveLength(0)
@@ -296,19 +297,19 @@ describe('updateOrderStatus', () => {
   })
 })
 
-// ─── Disputes (item 10, step 3) ─────────────────────────────────────────────
+// ─── Disputes (items 4, 10 and 21) ──────────────────────────────────────────
 describe('resolveDispute', () => {
   const order = { id: 'order-1', buyer_id: BUYER, seller_id: 'seller-ann', method: 'pickup', status: 'disputed' }
 
   it.each([
-    ['resolved', 'completed', 'resolved_by_seller', /resolved/],
-    ['refund', 'cancelled', 'refund_offered', /refund has been offered/],
-  ])('%s: closes the dispute, then sets the order to %s, then messages the buyer', async (outcome, status, resolution, body) => {
+    ['resolved', /resolved/],
+    ['refund', /refund has been offered/],
+  ])('%s: one resolve_dispute call, then a chat message to the buyer', async (outcome, body) => {
     const sb = happyBackend()
     expect((await resolveDispute(sb, { order, sellerId: 'seller-ann', outcome })).ok).toBe(true)
-    expect(sb.calls.map(c => `${c.table}:${c.op}`)).toEqual(['disputes:update', 'orders:update', 'messages:insert'])
-    expect(sb.find('disputes', 'update')[0]).toMatchObject({ payload: { status: 'resolved', resolution }, filters: { order_id: 'order-1', status: 'open' } })
-    expect(sb.find('orders', 'update')[0].payload).toEqual({ status })
+    expect(sb.calls.map(c => c.table)).toEqual(['rpc:resolve_dispute', 'messages'])
+    expect(sb.calls[0].payload).toEqual({ order_id: 'order-1', outcome })
+    expect(sb.find('messages', 'insert')[0].payload).toMatchObject({ sender_id: 'seller-ann', receiver_id: BUYER })
     expect(sb.find('messages', 'insert')[0].payload.body).toMatch(body)
   })
 
@@ -320,19 +321,11 @@ describe('resolveDispute', () => {
     expect(sb.invokes.map(i => [i.name, i.body])).toEqual([['send-notification', { type: 'order_status', order_id: 'order-1' }]])
   })
 
-  it('stops if closing the dispute fails: the order and chat are untouched', async () => {
-    const sb = happyBackend(q => (q.table === 'disputes' ? { error: { message: 'network' } } : undefined))
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-    expect((await resolveDispute(sb, { order, sellerId: 'seller-ann', outcome: 'resolved' })).ok).toBe(false)
-    expect(sb.calls.map(c => c.table)).toEqual(['disputes'])
-    expect(sb.invokes).toHaveLength(0)
-  })
-
-  it('stops if the order update fails: no message is posted', async () => {
-    const sb = happyBackend(q => (q.table === 'orders' && q.op === 'update' ? { data: [] } : undefined))
+  it('if resolve_dispute fails, no message is posted and nobody is emailed', async () => {
+    const sb = happyBackend(q => (q.table === 'rpc:resolve_dispute' ? { error: { message: 'network' } } : undefined))
     vi.spyOn(console, 'error').mockImplementation(() => {})
     expect((await resolveDispute(sb, { order, sellerId: 'seller-ann', outcome: 'refund' })).ok).toBe(false)
-    expect(sb.find('messages', 'insert')).toHaveLength(0)
+    expect(sb.calls.map(c => c.table)).toEqual(['rpc:resolve_dispute'])
     expect(sb.invokes).toHaveLength(0)
   })
 })
@@ -341,26 +334,17 @@ describe('reportIssue', () => {
   const order = { id: 'order-1', buyer_id: BUYER, seller_id: 'seller-ann', method: 'pickup', status: 'confirmed' }
   const report = sb => reportIssue(sb, { order, buyerId: BUYER, reason: 'damaged', description: '  Squashed  ' })
 
-  it('saves the dispute, marks the order disputed, messages the seller and asks for the dispute email', async () => {
+  it('one report_issue call, then a chat message to the seller and the dispute email', async () => {
     const sb = happyBackend()
     expect((await report(sb)).ok).toBe(true)
-    expect(sb.calls.map(c => `${c.table}:${c.op}`)).toEqual(['disputes:insert', 'orders:update', 'messages:insert'])
-    expect(sb.find('disputes', 'insert')[0].payload).toEqual({ order_id: 'order-1', buyer_id: BUYER, seller_id: 'seller-ann', reason: 'damaged', description: 'Squashed' })
-    expect(sb.find('orders', 'update')[0].payload).toEqual({ status: 'disputed' })
+    expect(sb.calls.map(c => c.table)).toEqual(['rpc:report_issue', 'messages'])
+    expect(sb.calls[0].payload).toEqual({ order_id: 'order-1', reason: 'damaged', description: 'Squashed' })
     expect(sb.find('messages', 'insert')[0].payload.body).toBe('⚠️ Issue reported: item arrived damaged. "Squashed". Please respond to resolve this.')
     expect(sb.invokes.map(i => i.body)).toEqual([{ type: 'dispute', order_id: 'order-1' }])
   })
 
-  it('stops if saving the dispute fails: the order is not marked disputed and nobody is emailed', async () => {
-    const sb = happyBackend(q => (q.table === 'disputes' ? { error: { message: 'rls' } } : undefined))
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-    expect((await report(sb)).ok).toBe(false)
-    expect(sb.find('orders', 'update')).toHaveLength(0)
-    expect(sb.invokes).toHaveLength(0)
-  })
-
-  it('stops if marking the order disputed fails: no message and no email', async () => {
-    const sb = happyBackend(q => (q.table === 'orders' && q.op === 'update' ? { error: { message: 'network' } } : undefined))
+  it('if report_issue fails, no message is posted and nobody is emailed', async () => {
+    const sb = happyBackend(q => (q.table === 'rpc:report_issue' ? { error: { message: 'rls' } } : undefined))
     vi.spyOn(console, 'error').mockImplementation(() => {})
     expect((await report(sb)).ok).toBe(false)
     expect(sb.find('messages', 'insert')).toHaveLength(0)
