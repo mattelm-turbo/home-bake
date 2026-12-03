@@ -134,8 +134,8 @@ describe("ordering", () => {
       await screen.findByText("Second Oven");
     }
     await u.click(screen.getByRole("button", { name: /Order \(2\)/ }));
-    await u.click(screen.getByRole("button", { name: /Delivery \+\$8\.50 per baker/ }));
-    expect(screen.getByText(/placed as 2 separate orders/)).toBeTruthy();
+    await u.click(screen.getByRole("button", { name: /Delivery \+\$17\.00/ }));
+    expect(screen.getByText(/This will be sent as 2 separate orders, one to each baker/)).toBeTruthy();
     expect(screen.getAllByText("$8.50")).toHaveLength(2);
     expect(screen.getByRole("button", { name: /Place Order · \$28\.00/ })).toBeTruthy(); // 6 + 5 + 2 × 8.50
   }, 20000);

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   escapeHtml, money, emailHtml, ctaButton, newOrderSellerEmail, orderConfirmedBuyerEmail, statusEmail, newMessageEmail, disputeEmail,
 } from '../supabase/functions/send-notification/templates.ts'
+import * as templates from '../supabase/functions/send-notification/templates.ts'
 
 const APP = 'https://home-bake.pages.dev'
 const lines = [{ name: 'Lamington', qty: 2 }, { name: 'Scone', qty: 1 }]
@@ -99,5 +100,22 @@ describe('message and dispute emails', () => {
     const { html } = disputeEmail(APP, { sellerFirstName: 'Ann', buyerFirstName: 'Bea', orderId: 'abcdef1234567', reason: 'not_received', description: 'Never came' })
     expect(html).toContain('<strong>Reason:</strong> order not received')
     expect(html).toContain('"Never came"')
+  })
+})
+
+// Item 14 (product review E1): the email sent when the buyer PLACES an order must not say
+// "Order confirmed" — only the seller's Confirm does that. Expected: a new template
+// orderReceivedBuyerEmail(appUrl, { sellerName, lines, method, total }).
+describe('order-placed email wording (item 14)', () => {
+  it.fails('KNOWN BUG (item 14): order-placed email says "Order received" and names the baker', () => {
+    const em = (templates as Record<string, any>).orderReceivedBuyerEmail(APP, { sellerName: "Ann's Kitchen", lines, method: 'pickup', total: 12 })
+    expect(em.subject).toBe('🧾 Order received — HomeBaked')
+    expect(em.html).toContain('We&#39;ve sent your order to Ann&#39;s Kitchen')
+    expect(em.html).toContain('will confirm your order soon. We&#39;ll email you when they do.')
+    expect(em.html).toContain('$12.00')
+  })
+
+  it('the seller\'s Confirm still sends "Order confirmed"', () => {
+    expect(statusEmail(APP, 'confirmed', 'pickup', 'Ann')?.subject).toBe('✅ Order confirmed — HomeBaked')
   })
 })

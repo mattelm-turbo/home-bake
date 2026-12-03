@@ -3,6 +3,7 @@ import {
   DELIVERY_FEE, groupCartBySeller, sellerOrderTotal, cartSummary, createOrders, sendOrderEmails,
   nextStatuses, statusChatMessage, updateOrderStatus,
 } from '../src/lib/orders.js'
+import * as orders from '../src/lib/orders.js'
 import { fakeSupabase, NO_ROWS } from './fakeSupabase.js'
 
 // ─── Fixtures ────────────────────────────────────────────────────────────────
@@ -15,9 +16,6 @@ const brownie = { id: 'm-brownie', name: 'Brownie', price: 5 }
 const BUYER = 'buyer-1'
 const BUYER_EMAIL = 'buyer@example.com'
 const emails = { 'seller-ann': 'ann@example.com', 'seller-bob': 'bob@example.com', [BUYER]: BUYER_EMAIL }
-
-// What the checkout screen shows (Cart in App.jsx uses cartSummary).
-const checkoutTotal = (cart, method) => cartSummary(cart, method).total
 
 // A happy-path backend: inserts succeed with generated ids, profiles have emails, no prefs rows.
 function happyBackend(overrides = () => undefined) {
@@ -121,20 +119,31 @@ describe('createOrders', () => {
   })
 
   // ── Known bugs ──
-  // Checkout shows ONE $8.50 fee, but each seller's order row adds its own fee,
-  // so a 2-seller delivery order stores $8.50 more than the buyer agreed to pay.
-  // Was KNOWN BUG (item 8): the cart showed one fee but each seller's order stored one.
-  it('stored order totals add up to what the buyer saw at checkout (multi-seller delivery)', async () => {
-    const sb = happyBackend()
-    const cart = [{ seller: ann, item: lamington, qty: 1 }, { seller: bob, item: brownie, qty: 1 }]
-    const res = await createOrders(sb, { buyerId: BUYER, items: cart, method: 'delivery', addr: '1 Hay St' })
-    const stored = res.placed.reduce((a, p) => a + p.total, 0)
-    expect(stored).toBeCloseTo(checkoutTotal(cart, 'delivery'))
+  // Item 8 (PM decision, 3 Dec): delivery is $8.50 PER BAKER. createOrders already stores
+  // that; the Cart shows one fee. The Cart must use cartTotals() from src/lib/orders.js:
+  //   cartTotals(cart, method) -> { subtotal, sellerCount, fee, total }
+  // and its total must equal the sum of the stored order totals.
+  // Fixed on dev (item 8); QA closes it.
+  it('item 8: checkout charges $8.50 per baker and matches the stored order totals', async () => {
+    expect(typeof orders.cartTotals).toBe('function')
+    for (const [cart, method, fee] of [
+      [[{ seller: ann, item: lamington, qty: 1 }], 'delivery', 8.5],
+      [[{ seller: ann, item: lamington, qty: 1 }, { seller: bob, item: brownie, qty: 2 }], 'delivery', 17],
+      [[{ seller: ann, item: lamington, qty: 1 }, { seller: bob, item: brownie, qty: 2 }], 'pickup', 0],
+    ]) {
+      const sb = happyBackend()
+      const res = await createOrders(sb, { buyerId: BUYER, items: cart, method, addr: '1 Hay St' })
+      const stored = res.placed.reduce((a, p) => a + p.total, 0)
+      const shown = orders.cartTotals(cart, method)
+      expect(shown.fee).toBeCloseTo(fee)
+      expect(shown.sellerCount).toBe(new Set(cart.map(c => c.seller.id)).size)
+      expect(shown.total).toBeCloseTo(stored)
+    }
   })
 
   // Seller A's order is committed, seller B's insert fails, the buyer is told
   // "please try again" with the cart intact — retrying creates a duplicate order for A.
-  it.fails('KNOWN BUG: a failed checkout leaves no orders behind (multi-seller partial failure)', async () => {
+  it.fails('KNOWN BUG (item 9): a failed checkout leaves no orders behind (multi-seller partial failure)', async () => {
     const sb = happyBackend(q => (q.table === 'orders' && q.payload?.seller_id === 'seller-bob' ? { error: { message: 'timeout' } } : undefined))
     const cart = [{ seller: ann, item: lamington, qty: 1 }, { seller: bob, item: brownie, qty: 1 }]
     const res = await createOrders(sb, { buyerId: BUYER, items: cart, method: 'pickup', addr: '' })
@@ -144,7 +153,7 @@ describe('createOrders', () => {
 
   // The order row is written before its items; if the items insert fails the
   // seller is left with an empty order the buyer was told didn't go through.
-  it.fails('KNOWN BUG: a failed line-item insert does not leave an empty order row', async () => {
+  it.fails('KNOWN BUG (item 9): a failed line-item insert does not leave an empty order row', async () => {
     const sb = happyBackend(q => (q.table === 'order_items' ? { error: { message: 'rls' } } : undefined))
     await createOrders(sb, { buyerId: BUYER, items: [{ seller: ann, item: scone, qty: 1 }], method: 'pickup', addr: '' })
     const deletes = sb.calls.filter(c => c.table === 'orders' && c.op === 'delete')
@@ -220,7 +229,7 @@ describe('updateOrderStatus', () => {
 
   // No error check on the update: if it's rejected (RLS, network) the buyer is
   // still messaged and emailed "Your order has been confirmed!".
-  it.fails('KNOWN BUG: does not notify the buyer when the status update fails', async () => {
+  it.fails('KNOWN BUG (item 10): does not post the status message when the status update fails', async () => {
     const sb = happyBackend(q => (q.table === 'orders' && q.op === 'update' ? { error: { message: 'network' } } : undefined))
     await run(sb, 'confirmed').catch(() => {})
     expect(sb.find('messages', 'insert')).toHaveLength(0)

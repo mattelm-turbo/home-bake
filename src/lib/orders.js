@@ -30,6 +30,12 @@ export function cartSummary(items, method) {
   return { bakers, subtotal: sum("subtotal"), fee: sum("fee"), total: sum("total"), splits: bakers.length > 1 };
 }
 
+// The cart's figures in the shape QA's tests use: { subtotal, sellerCount, fee, total }.
+export function cartTotals(items, method) {
+  const s = cartSummary(items, method);
+  return { subtotal: s.subtotal, sellerCount: s.bakers.length, fee: s.fee, total: s.total };
+}
+
 // Total stored on one seller's order row.
 export function sellerOrderTotal(lines, method) {
   return lines.reduce((s, i) => s + i.item.price * i.qty, 0) + (method === "delivery" ? DELIVERY_FEE : 0);
