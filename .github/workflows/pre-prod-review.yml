@@ -1,0 +1,58 @@
+name: Pre-prod review
+
+# AI reviewer whose job is to stop regressions from large rewrites. It fails closed:
+# the check is red unless the reviewer explicitly writes PASS.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: pre-prod-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+  id-token: write
+
+jobs:
+  review:
+    name: pre-prod review
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Review
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_args: >-
+            --max-turns 40
+            --allowedTools "Read,Glob,Grep,Write,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(npm test:*),Bash(npm run lint:*),Bash(gh pr comment:*),Bash(gh pr view:*),Bash(gh pr diff:*)"
+          prompt: |
+            You are the pre-prod reviewer for this repository, PR #${{ github.event.pull_request.number }}.
+            Base: origin/${{ github.base_ref }}. Read .github/pre-prod-review.md first and follow it exactly.
+
+            Review `git diff origin/${{ github.base_ref }}...HEAD`. Then:
+            1. Post ONE PR comment with `gh pr comment ${{ github.event.pull_request.number }} --body-file <file>`
+               using the format in .github/pre-prod-review.md.
+            2. Write the single word PASS or BLOCK (nothing else) to the file `review-verdict.txt`
+               in the repository root. This file decides whether the check passes.
+
+      - name: Enforce verdict
+        if: always()
+        run: |
+          verdict="$(tr -d '[:space:]' < review-verdict.txt 2>/dev/null || true)"
+          echo "Reviewer verdict: ${verdict:-<none>}"
+          if [ "$verdict" != "PASS" ]; then
+            echo "::error::Pre-prod review did not pass (verdict: ${verdict:-missing}). See the PR comment."
+            exit 1
+          fi
