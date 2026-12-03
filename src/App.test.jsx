@@ -186,6 +186,28 @@ describe("ordering", () => {
 });
 
 // ─── Trust (item 22): no self-awarded badge ────────────────────────────────────
+describe("checkout limits (Security S-1, S-2)", () => {
+  test("a seller can't order from their own shop", async () => {
+    const u = await renderSignedIn(nearSeller);
+    await addLamingtonAndOpenCart(u);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await u.click(screen.getByRole("button", { name: /Place Order/ }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/You can't order from your own shop\./);
+    expect(fake.db.orders).toHaveLength(0);
+  }, 10000);
+
+  test("an 11th order within an hour is refused with a clear message", async () => {
+    const recent = Array.from({ length: 10 }, (_, i) => ({ id: `o-${i}`, buyer_id: buyer.id, seller_id: nearSeller.id, method: "pickup", status: "pending", total: 6, created_at: new Date().toISOString() }));
+    seed({ orders: recent });
+    const u = await renderSignedIn();
+    await addLamingtonAndOpenCart(u);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await u.click(screen.getByRole("button", { name: /Place Order/ }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/placed a lot of orders in the last hour/);
+    expect(fake.db.orders).toHaveLength(10);
+  }, 10000);
+});
+
 describe("toasts", () => {
   test("a validation error shows in red as an alert and stays for 5 seconds", async () => {
     const u = await renderSignedIn();

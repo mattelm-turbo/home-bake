@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import {
-  DELIVERY_FEE, groupCartBySeller, sellerOrderTotal, cartSummary, createOrders, sendOrderEmails,
+  DELIVERY_FEE, groupCartBySeller, sellerOrderTotal, cartSummary, createOrders, sendOrderEmails, checkoutErrorMessage,
   nextStatuses, statusChatMessage, updateOrderStatus, resolveDispute, reportIssue,
 } from '../src/lib/orders.js'
 import * as orders from '../src/lib/orders.js'
@@ -134,6 +134,27 @@ describe('createOrders', () => {
     const res = await createOrders(sb, { buyerId: BUYER, items: [{ seller: ann, item: scone, qty: 1 }], method: 'pickup', addr: '' })
     expect(res.ok).toBe(false)
     expect(spy).toHaveBeenCalled()
+  })
+
+  // S-1 / S-2: place_order's own refusals are shown to the buyer as written.
+  it('returns a readable message when place_order refuses the checkout', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    for (const [error, message] of [
+      [{ code: '22023', message: "You can't order from your own shop." }, "You can't order from your own shop."],
+      [{ code: '54000', message: "You've placed a lot of orders in the last hour. Please try again later." }, "You've placed a lot of orders in the last hour. Please try again later."],
+      [{ code: '22023', message: 'an item in your cart is no longer available' }, 'An item in your cart is no longer available.'],
+      [{ code: '08006', message: 'connection reset' }, "Couldn't place your order — please try again"],
+      [{ message: 'FetchError: network down' }, "Couldn't place your order — please try again"],
+    ]) {
+      const sb = happyBackend(q => (q.table === 'rpc:place_order' ? { error } : undefined))
+      const res = await createOrders(sb, { buyerId: BUYER, items: [{ seller: ann, item: scone, qty: 1 }], method: 'pickup', addr: '' })
+      expect(res).toMatchObject({ ok: false, message })
+    }
+  })
+
+  it('checkoutErrorMessage never shows database internals', () => {
+    expect(checkoutErrorMessage({ code: '23514', message: 'new row violates check constraint "orders_buyer_not_seller"' })).toBe("Couldn't place your order — please try again")
+    expect(checkoutErrorMessage(null)).toBe("Couldn't place your order — please try again")
   })
 
   // Item 8 (PM decision, 3 Dec): delivery is $8.50 PER BAKER. The Cart uses cartTotals()

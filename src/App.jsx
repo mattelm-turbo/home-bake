@@ -190,8 +190,8 @@ export default function App(){
     // A different cart or method gets a new key.
     const attempt=JSON.stringify([items.map(i=>[i.item.id,i.qty]),method,method==="delivery"?addr.trim():""]);
     if(checkoutKey.current?.attempt!==attempt)checkoutKey.current={attempt,key:crypto.randomUUID()};
-    const{ok,placed}=await createOrders(supabase,{items,method,addr,idempotencyKey:checkoutKey.current.key});
-    if(!ok){showError("Couldn't place your order — please try again");return null;}
+    const{ok,placed,message}=await createOrders(supabase,{items,method,addr,idempotencyKey:checkoutKey.current.key});
+    if(!ok){showError(message);return null;}
     checkoutKey.current=null;
     // Fire notification emails in the background — the buyer doesn't wait on Resend.
     sendOrderEmails(supabase,placed);

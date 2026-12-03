@@ -70,7 +70,8 @@ export function createFakeSupabase(initial = {}) {
 
   // Mirrors public.place_order (supabase/migrations/20261203000400_place_order.sql): names,
   // prices and sellers come from menu_items, one order per baker, $8.50 per delivery order,
-  // all or nothing, and a repeated idempotency_key returns the orders already placed.
+  // all or nothing, a repeated idempotency_key returns the orders already placed, no
+  // ordering from your own shop, and at most 10 orders per buyer per hour (S-1, S-2).
   function placeOrder({ items, method, delivery_address, idempotency_key }) {
     if (!session) return { data: null, error: { code: "28000", message: "sign in required" } };
     const fail = message => ({ data: null, error: { code: "22023", message } });
@@ -86,6 +87,9 @@ export function createFakeSupabase(initial = {}) {
       const prior = db.orders.filter(o => o.buyer_id === session.user.id && o.idempotency_key === idempotency_key);
       if (prior.length) return { data: prior.map(summary), error: null };
     }
+    const recent = db.orders.filter(o => o.buyer_id === session.user.id && Date.now() - new Date(o.created_at) < 3600e3);
+    if (recent.length >= 10) return { data: null, error: { code: "54000", message: "You've placed a lot of orders in the last hour. Please try again later." } };
+    if (menu.some(m => m.seller_id === session.user.id)) return fail("You can't order from your own shop.");
     const sellers = [...new Set(menu.map(m => m.seller_id))];
     const placed = sellers.map(sellerId => {
       const order = { id: `id-${nextId++}`, created_at: new Date().toISOString(), buyer_id: session.user.id, seller_id: sellerId,

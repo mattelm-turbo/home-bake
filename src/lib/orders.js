@@ -41,6 +41,17 @@ export function sellerOrderTotal(lines, method) {
   return lines.reduce((s, i) => s + i.item.price * i.qty, 0) + (method === "delivery" ? DELIVERY_FEE : 0);
 }
 
+// What to tell the buyer when place_order refuses a checkout. Its own checks (bad cart,
+// own shop, too many orders: codes 22023 and 54000) have messages written for people;
+// anything else (network, server) gets a generic retry message.
+export function checkoutErrorMessage(error) {
+  if ((error?.code === "22023" || error?.code === "54000") && error.message) {
+    const m = error.message.trim();
+    return m.charAt(0).toUpperCase() + m.slice(1) + (/[.!?]$/.test(m) ? "" : ".");
+  }
+  return "Couldn't place your order — please try again";
+}
+
 // Places the whole cart in one database call (item 9). The place_order function reads
 // names, prices and sellers from menu_items and writes every baker's order in one
 // transaction, so the cart is placed in full or not at all.
@@ -57,7 +68,7 @@ export async function createOrders(supabase, { items, method, addr, idempotencyK
   });
   if (error || !Array.isArray(data)) {
     console.error("place_order failed:", error);
-    return { ok: false, placed: [], error };
+    return { ok: false, placed: [], error, message: checkoutErrorMessage(error) };
   }
   const groups = groupCartBySeller(items);
   return { ok: true, placed: data.map(o => ({ orderId: o.order_id, total: Number(o.total), g: groups[o.seller_id] })) };
