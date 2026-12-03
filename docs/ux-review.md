@@ -1,5 +1,7 @@
 # HomeBaked: product & UX review
 
+> **Work queue moved (3 Dec 2026).** This review is reference only. The single work queue is the backlog doc **"HomeBaked: Order & Email Fixes"**, and the Developer makes every change on `dev`. Mapping: B3 → backlog item 8 · E1 → items 11 (done on dev) and 14 · B1 → item 15 · X1 → item 16 · SEC1 → items 1, 5–7. The "Suggested order of work" section below is superseded by that backlog.
+
 **Date:** 2 Dec 2026 · **Scope:** the two core journeys, mobile layout, accessibility, and how consistent the design is.
 **Method:** I read all of `src/App.jsx` and the email edge function. I ran the app at 375 px and 1280 px against mocked Supabase data, ran axe-core on five buyer screens, and did keyboard and tap-target checks. I could not run the logged-in seller screens live, so those findings come from reading the code. Line numbers refer to `src/App.jsx` at `478e8d6`.
 
