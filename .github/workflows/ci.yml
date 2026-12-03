@@ -25,6 +25,12 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
+      - name: Every test file is collected
+        # Guards against a config change (e.g. a narrower `include`) silently dropping tests.
+        run: |
+          diff <(git ls-files | grep -E '\.test\.(js|jsx|ts|tsx)$' | sort) \
+               <(npx vitest list --filesOnly | sort) \
+            || { echo "::error::Test files on disk that vitest does not run (lines starting with <)"; exit 1; }
       - run: npm test
       - name: Build
         run: npm run build

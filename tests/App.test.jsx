@@ -1,12 +1,18 @@
-import { describe, test, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, act } from "@testing-library/react";
+// @vitest-environment jsdom
+// UI tests: render the real App against an in-memory Supabase (tests/fakeSupabaseApp.js).
+import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, waitFor, act, cleanup } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createFakeSupabase } from "./test/fakeSupabase";
+import { createFakeSupabase } from "./fakeSupabaseApp";
 
 // App.jsx imports this module; swap in a fresh in-memory fake per test.
 let fake;
-vi.mock("./supabaseClient", () => ({ get supabase() { return fake.client; } }));
-const { default: App } = await import("./App.jsx");
+vi.mock("../src/supabaseClient", () => ({ get supabase() { return fake.client; } }));
+const { default: App } = await import("../src/App.jsx");
+
+window.scrollTo = () => {};
+Element.prototype.scrollIntoView = () => {};
+afterEach(() => cleanup());
 
 const PERTH = { lat: -31.9505, lng: 115.8605 };
 const buyer = { id: "buyer-1", email: "buyer@test.dev", first_name: "Bea", last_name: "Buyer", name: "Bea Buyer",
@@ -114,24 +120,20 @@ describe("ordering", () => {
     expect(fake.writes("orders", "insert")[0].payload).toMatchObject({ method: "delivery", total: 14.5, delivery_address: "9 Oven Rd" });
   }, 10000);
 
-  test("placing an order emails the seller and the buyer", async () => {
-    const u = await renderSignedIn();
-    await addLamingtonAndOpenCart(u);
-    await u.click(screen.getByRole("button", { name: /Place Order/ }));
-    await screen.findByText("Order Placed");
-    await waitFor(() => expect(fake.client.functions.invoke).toHaveBeenCalledTimes(2));
-    const recipients = fake.client.functions.invoke.mock.calls.map(([, { body }]) => body.to);
-    expect(recipients).toEqual([nearSeller.email, buyer.email]);
-  }, 10000);
-
-  test("a seller who has turned off new-order emails is not emailed", async () => {
-    seed({ notification_prefs: [{ id: nearSeller.id, email_new_order: false }] });
+  // Since dev ab2c342 the edge function addresses and builds every email (opt-outs and escaping are
+  // tested in tests/send-notification.test.ts and tests/email-templates.test.ts). The app's side of
+  // that contract: one new_order event per placed order, and never an address, subject or HTML.
+  test("placing an order sends one new_order event with no address, subject or HTML", async () => {
+    seed({ menu_items: [{ ...lamington, name: '<a href="https://evil.test">Verify</a>' }, scones] });
     const u = await renderSignedIn();
     await addLamingtonAndOpenCart(u);
     await u.click(screen.getByRole("button", { name: /Place Order/ }));
     await screen.findByText("Order Placed");
     await waitFor(() => expect(fake.client.functions.invoke).toHaveBeenCalledTimes(1));
-    expect(fake.client.functions.invoke.mock.calls[0][1].body.to).toBe(buyer.email);
+    const [[fn, { body }]] = fake.client.functions.invoke.mock.calls;
+    const [order] = fake.db.orders;
+    expect(fn).toBe("send-notification");
+    expect(body).toEqual({ type: "new_order", order_id: order.id });
   }, 10000);
 });
 
@@ -161,16 +163,5 @@ describe("known bugs (fix, then change test.fails → test)", () => {
     expect(screen.getByText("Your Order")).toBeTruthy();
   }, 10000);
 
-  test.fails("BUG: user-supplied text is injected unescaped into notification email HTML", async () => {
-    seed({ menu_items: [{ ...lamington, name: '<a href="https://evil.test">Verify your account</a>' }, scones] });
-    const u = await renderSignedIn();
-    await u.click(screen.getByText("Nell's Kitchen"));
-    await u.click(await screen.findByRole("button", { name: "+ Add" }));
-    await u.click(screen.getByRole("button", { name: /Order \(1\)/ }));
-    await u.click(screen.getByRole("button", { name: /Place Order/ }));
-    await waitFor(() => expect(fake.client.functions.invoke).toHaveBeenCalled());
-    const html = fake.client.functions.invoke.mock.calls[0][1].body.html;
-    expect(html).not.toContain('<a href="https://evil.test">');
-  }, 10000);
 });
 

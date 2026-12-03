@@ -14,8 +14,10 @@ any rewrite silently dropped behaviour until you've checked it didn't.
    where that behaviour lives now. Pay most attention to these flows:
    - Ordering: `placeOrder` groups the cart by seller, writes `orders` and `order_items`, adds the $8.50
      delivery fee per seller order, and returns `null` on any write error so the cart is kept.
-   - Emails: `sendEmailIfEnabled` respects `notification_prefs` (missing row means send). Emails go
-     out in the background and must never block or fail the order.
+   - Emails: the app only sends events (`notify(supabase, type, ids)` in `src/lib/email.js`) and must
+     never send an address, subject or HTML. The edge function (`supabase/functions/send-notification/`)
+     checks the caller, reads the recipient and their `notification_prefs` (missing row means send),
+     and escapes user text. Emails go out in the background and must never block or fail the order.
    - Auth: `requireAuth` gates cart, sell and account, and logout clears cart, order, view and suburb.
    - Browse: sellers are hidden unless they have at least one active menu item, then filtered by radius and sorted.
    - Teapot easter egg: an item named "teapot" must never be inserted.
@@ -35,11 +37,15 @@ any rewrite silently dropped behaviour until you've checked it didn't.
 ## Tests are part of the gate
 
 - Run `npm test` and `npm run lint`. If either fails, the verdict is BLOCK.
-- `src/App.test.jsx` has a "known bugs" block of `test.fails(...)`. If one starts failing,
-  the bug was fixed: the PR must change it to `test(...)`. A `test.fails` turned into `test.skip`,
+- Known bugs are `it.fails`/`test.fails` tests named `KNOWN BUG: …` or `BUG: …` under `tests/`. If one
+  starts failing, the bug was fixed: the PR must change it to a plain `it`/`test`. A `test.fails` turned into `test.skip`,
   deleted, or loosened without a fix is a BLOCK.
+- Any change to test configuration (`vite.config.js` `test:`, a new `vitest.config.*`, `include`/`exclude`)
+  that could stop existing test files from running is a BLOCK unless the PR says why.
 - Deleting or weakening any existing test (fewer assertions, looser matchers, removed cases)
   without a stated reason is a BLOCK.
+- The QA work queue is the "HomeBaked: Order & Email Fixes" doc. When a PR or commit says it fixes
+  a doc item, check that a test proves it. Flag any item claimed done with no test.
 - A PR that changes behaviour in the flows listed under (1) without adding or updating a test
   should be BLOCKed unless the change is trivially safe. Say what test is missing.
 
