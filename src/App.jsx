@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, createContext, useContext } from "react";
 import { supabase } from "./supabaseClient";
 import { notify } from "./lib/email.js";
 import { PUBLIC_PROFILE_COLUMNS, loadMyProfile } from "./lib/profiles.js";
@@ -103,228 +103,14 @@ function Toast({ toast, z }) {
   return <div role={err ? "alert" : "status"} style={{position:"fixed",top:20,left:"50%",transform:"translateX(-50%)",background:err?t.no:t.ok,color:"#fff",padding:"10px 24px",borderRadius:24,fontSize:13,fontWeight:600,zIndex:z,maxWidth:"calc(100vw - 32px)",textAlign:"center",boxShadow:t.shLg}}>{err?"⚠️":"✓"} {toast.msg}</div>;
 }
 
-export default function App(){
-  const bp=useBreakpoint();const s=mkCss(bp);
-  const[session,setSession]=useState(null);
-  const[showAuth,setShowAuth]=useState(false);
-  const[authScreen,setAuthScreen]=useState("login");
-  const[authEmail,setAuthEmail]=useState("");
-  const[authPass,setAuthPass]=useState("");
-  const[authFirst,setAuthFirst]=useState("");
-  const[authLast,setAuthLast]=useState("");
-  const[authPhone,setAuthPhone]=useState("");
-  const[authAddress,setAuthAddress]=useState("");
-  const[authSuburb,setAuthSuburb]=useState("");
-  const[authState,setAuthState]=useState("WA");
-  const[authPostcode,setAuthPostcode]=useState("");
-  const[authErr,setAuthErr]=useState("");
-  const[authLoading,setAuthLoading]=useState(false);
-  const[initialLoading,setInitialLoading]=useState(true);
-  const[chosenSuburb,setChosenSuburb]=useState(null);
-  const[addressSearch,setAddressSearch]=useState("");
-  const[placeSuggestions,setPlaceSuggestions]=useState([]);
-  const[showDropdown,setShowDropdown]=useState(false);
-  const[,setPlacesLoaded]=useState(false);
-  const[tab,setTab]=useState("browse");
-  const[view,setView]=useState(null);
-  const[cart,setCart]=useState([]);
-  const[catF,setCatF]=useState("All");
-  const[sort,setSort]=useState("distance");
-  const[radius,setRadius]=useState(20);
-  const[profile,setProfile]=useState(null);
-  const[profileIncomplete,setProfileIncomplete]=useState(false);
-  const[sellers,setSellers]=useState([]);
-  const[sellersLoading,setSellersLoading]=useState(true);
-  const[order,setOrder]=useState(null);
-  const[onboardStep,setOnboardStep]=useState(0);
-  const[toast,setToast]=useState(null);
-  // Item 15: where to go after a sign-in the user started. A ref, because the auth
-  // listener below is registered once and would otherwise see a stale value.
-  const authReturnRef=useRef(OAUTH_RETURN_ON_LOAD);
-  const showAuthRef=useRef(false);
-  const[teapotMode,setTeapotMode]=useState(false);
-  const[lightbox,setLightbox]=useState(null);
-  const debounceRef=useRef(null);
-  const checkoutKey=useRef(null);
+// Item 16: the screens below used to be defined inside App(), so every App render made
+// them new component types and React remounted them, losing their state (cart method,
+// Account tab, filters, input focus). They now live at module scope and read what they
+// need from App through this context.
+const AppCtx=createContext(null);
 
-  // Google Places
-  useEffect(()=>{const key=import.meta.env.VITE_GOOGLE_PLACES_KEY;if(!key||document.getElementById("gp-script"))return;const sc=document.createElement("script");sc.id="gp-script";sc.src=`https://maps.googleapis.com/maps/api/js?key=${key}&libraries=places`;sc.async=true;sc.onload=()=>{const ck=()=>{if(window.google?.maps?.places)setPlacesLoaded(true);else setTimeout(ck,100);};ck();};document.head.appendChild(sc);},[]);
-
-  // Auth
-  useEffect(()=>{showAuthRef.current=showAuth;},[showAuth]);
-  useEffect(()=>{
-    supabase.auth.getSession().then(({data:{session:s}})=>{setSession(s);setInitialLoading(false);});
-    const{data:{subscription}}=supabase.auth.onAuthStateChange((event,s)=>{
-      setSession(s);
-      if(!s)return;
-      // Change tab only after a sign-in the user started: they tapped something that
-      // needs an account (a return target is set), the sign-in modal is open, or Google
-      // sign-in has just brought them back. Token refreshes and other events never move them.
-      const userStarted=authReturnRef.current!==null||showAuthRef.current;
-      if((event==="SIGNED_IN"||event==="INITIAL_SESSION")&&userStarted){
-        setShowAuth(false);
-        setTab(authReturnRef.current||"browse");setView(null);
-        authReturnRef.current=null;
-      }
-    });
-    return()=>subscription.unsubscribe();
-  },[]);
-
-  useEffect(()=>{if(session?.user){loadProfile(session.user.id);if(!chosenSuburb)setChosenSuburb({name:"Perth",lat:-31.9505,lng:115.8605,fullAddress:"Perth, WA"});}else{setProfile(null);}loadSellers();},[session]);
-
-  // Reset scroll to top when switching tabs or opening/closing the seller page
-  useEffect(()=>{window.scrollTo(0,0);},[tab,view]);
-
-  // ─── DB Functions ─────────────────────────────────────────────────────────
-  async function loadProfile(){const data=await loadMyProfile(supabase);if(data){setProfile(data);setProfileIncomplete(!data.phone||!data.address||!data.suburb||!data.first_name);}else{setProfile(null);setProfileIncomplete(false);}}
-  async function loadSellers(){
-    setSellersLoading(true);
-    const{data}=await supabase.from("profiles").select(`${PUBLIC_PROFILE_COLUMNS}, menu_items(*), gallery_images(*)`).order("created_at",{ascending:false});
-    if(!data){setSellersLoading(false);return;}
-    const sellers=data.filter(p=>p.menu_items?.some(m=>m.active));
-    // Fetch reviews separately to avoid RLS join issues
-    const sellerIds=sellers.map(p=>p.id);
-    const{data:revData}=sellerIds.length?await supabase.from("reviews").select("*").in("seller_id",sellerIds):{data:[]};
-    const revs=revData||[];
-    setSellers(sellers.map(p=>{
-      const pRevs=revs.filter(r=>r.seller_id===p.id);
-      const avg=pRevs.length?Math.round((pRevs.reduce((a,r)=>a+r.rating,0)/pRevs.length)*10)/10:null;
-      return{...p,menu:p.menu_items.filter(m=>m.active),gallery:p.gallery_images||[],rating:avg,reviewCount:pRevs.length,reviewList:pRevs};
-    }));
-    setSellersLoading(false);
-  }
-  async function geocodeSuburb(suburb,state){
-    if(!window.google?.maps)return null;
-    try{
-      const geocoder=new google.maps.Geocoder();
-      const result=await new Promise((resolve,reject)=>{geocoder.geocode({address:`${suburb}, ${state}, Australia`},(results,status)=>{if(status==="OK"&&results[0])resolve(results[0]);else reject(status);});});
-      return{lat:result.geometry.location.lat(),lng:result.geometry.location.lng()};
-    }catch{return null;}
-  }
-
-  async function saveProfile(d){const h="@"+d.name.toLowerCase().replace(/[^a-z0-9]/g,"");
-    const coords=await geocodeSuburb(d.suburb,d.state);
-    const{error}=await supabase.from("profiles").upsert({id:session.user.id,name:d.name,handle:h,suburb:d.suburb,state:d.state,bio:d.bio,avatar_emoji:d.avatar_emoji||"🍰",delivery:d.delivery,pickup:d.pickup,lat:coords?.lat||null,lng:coords?.lng||null,...(d.councilDeclaredAt?{council_declared_at:d.councilDeclaredAt}:{})});
-    if(error){showError("Error saving");return false;}await loadProfile(session.user.id);return true;}
-  async function addMenuItem(item){
-    if(item.name.toLowerCase().trim()==="teapot"||item.name.toLowerCase().trim()==="a teapot"){
-      setTeapotMode(true);return false;
-    }
-    const{error}=await supabase.from("menu_items").insert({seller_id:session.user.id,name:item.name,category:item.cat,price:parseFloat(item.price),description:item.desc,emoji:item.emoji,allergens:item.allergens,image_url:item.image_url||null});if(error){showError("Error adding");return false;}await loadProfile(session.user.id);await loadSellers();return true;}
-  async function loadMyMenu(){if(!session?.user)return[];const{data}=await supabase.from("menu_items").select("*").eq("seller_id",session.user.id).eq("active",true);return data||[];}
-  async function placeOrder(items,method,addr){
-    // One key per checkout attempt: a double tap or a retry of the same cart reuses it,
-    // so the database returns the orders already placed instead of placing them twice.
-    // A different cart or method gets a new key.
-    const attempt=JSON.stringify([items.map(i=>[i.item.id,i.qty]),method,method==="delivery"?addr.trim():""]);
-    if(checkoutKey.current?.attempt!==attempt)checkoutKey.current={attempt,key:crypto.randomUUID()};
-    const{ok,placed,message}=await createOrders(supabase,{items,method,addr,idempotencyKey:checkoutKey.current.key});
-    if(!ok){showError(message);return null;}
-    checkoutKey.current=null;
-    // Fire notification emails in the background — the buyer doesn't wait on Resend.
-    sendOrderEmails(supabase,placed);
-    return true;
-  }
-  // ─── Places Search ────────────────────────────────────────────────────────
-  const searchPlaces=async(input)=>{if(!input||input.length<3||!window.google?.maps?.places){setPlaceSuggestions([]);return;}try{const{suggestions}=await google.maps.places.AutocompleteSuggestion.fetchAutocompleteSuggestions({input,includedRegionCodes:["au"],includedPrimaryTypes:["geocode"]});if(suggestions?.length){setPlaceSuggestions(suggestions.map(s=>({description:s.placePrediction.text.text,place_id:s.placePrediction.placeId})));setShowDropdown(true);}else setPlaceSuggestions([]);}catch(e){console.error("Places error:",e);setPlaceSuggestions([]);}};
-
-  const selectPlace=async(placeId,desc)=>{setAddressSearch(desc);setShowDropdown(false);try{const{Place}=google.maps.places;const place=new Place({id:placeId});await place.fetchFields({fields:["location","addressComponents"]});const loc=place.location;const comp=place.addressComponents||[];const sub=comp.find(c=>c.types.includes("locality"))||comp.find(c=>c.types.includes("sublocality"));setChosenSuburb({name:sub?.longText||desc.split(",")[0],lat:loc.lat(),lng:loc.lng(),fullAddress:desc});}catch{setChosenSuburb({name:desc.split(",")[0],lat:-31.9505,lng:115.8605,fullAddress:desc});}};
-
-  // ─── Auth Handlers ────────────────────────────────────────────────────────
-  const handleLogin=async()=>{setAuthErr("");setAuthLoading(true);const{error}=await supabase.auth.signInWithPassword({email:authEmail,password:authPass});if(error)setAuthErr(error.message);else{setAuthEmail("");setAuthPass("");}setAuthLoading(false);};
-  const handleSignup=async()=>{if(!authFirst||!authLast||!authEmail||!authPass||!authPhone||!authAddress||!authSuburb||!authPostcode){setAuthErr("Please fill in all fields.");return;}if(authPass.length<6){setAuthErr("Password must be at least 6 characters.");return;}setAuthErr("");setAuthLoading(true);const{error}=await supabase.auth.signUp({email:authEmail,password:authPass,options:{data:{name:`${authFirst} ${authLast}`,first_name:authFirst,last_name:authLast,phone:authPhone,address:`${authAddress}, ${authSuburb} ${authState} ${authPostcode}`,suburb:authSuburb,state:authState,postcode:authPostcode}}});if(error)setAuthErr(error.message);else{showToast("Account created!");setAuthScreen("login");}setAuthLoading(false);};
-  const handleGoogleLogin=async()=>{saveOAuthReturn(authReturnRef.current||"browse");const{error}=await supabase.auth.signInWithOAuth({provider:"google",options:{redirectTo:window.location.origin}});if(error)setAuthErr(error.message);};
-  const handleLogout=async()=>{await supabase.auth.signOut();setProfile(null);setCart([]);setOrder(null);setTab("browse");setView(null);setChosenSuburb(null);};
-  const requireAuth=(returnTo)=>{if(!session){authReturnRef.current=returnTo;setShowAuth(true);setAuthScreen("login");return false;}return true;};
-
-  // ─── Helpers ──────────────────────────────────────────────────────────────
-  // Errors show in red for 5s (long enough to read); other toasts in green for 2.5s.
-  // A new toast replaces the old one and restarts the timer.
-  const toastTimer=useRef(null);
-  const showToast=(msg,kind="ok")=>{clearTimeout(toastTimer.current);setToast({msg,kind});toastTimer.current=setTimeout(()=>setToast(null),kind==="error"?5000:2500);};
-  const showError=msg=>showToast(msg,"error");
-  const money=v=>"$"+Number(v||0).toFixed(2);
-  const addCart=(seller,item)=>{if(!requireAuth("cart"))return;setCart(p=>{const i=p.findIndex(c=>c.item.id===item.id);if(i>-1){const n=[...p];n[i]={...n[i],qty:n[i].qty+1};return n;}return[...p,{seller,item,qty:1}];});showToast(`Added ${item.name}`);};
-  const rmCart=id=>setCart(p=>p.filter(c=>c.item.id!==id));
-  const updQty=(id,d)=>setCart(p=>p.map(c=>c.item.id===id?{...c,qty:Math.max(1,c.qty+d)}:c));
-  const cartN=cart.reduce((a,c)=>a+c.qty,0);
-  const go=v=>setView(v);const back=()=>setView(null);
-
-  const sellersWithDist=sellers.map(sv=>{
-    const dist=(chosenSuburb&&sv.lat&&sv.lng)?Math.round(getDistance(chosenSuburb.lat,chosenSuburb.lng,sv.lat,sv.lng)*10)/10:-1;
-    return{...sv,dist};
-  }).filter(sv=>sv.dist===-1||sv.dist<=radius);
-  const handleNavClick=id=>{if((id==="sell"||id==="account"||id==="cart")&&!session){requireAuth(id);return;}setTab(id);setView(null);};
-
-  // ━━━ 🫖 ERROR 418 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-  if(teapotMode)return<div style={{...s.page,display:"flex",alignItems:"center",justifyContent:"center",minHeight:"100vh",padding:20}} onClick={()=>setTeapotMode(false)}>
-    <div style={{textAlign:"center",maxWidth:420}}>
-      <div style={{fontSize:120,marginBottom:8,animation:"wobble 0.5s ease-in-out",filter:"drop-shadow(0 8px 24px rgba(0,0,0,0.15))"}}>🫖</div>
-      <div style={{fontFamily:"monospace",fontSize:14,color:t.no,background:"#fef2f2",padding:"8px 16px",borderRadius:8,display:"inline-block",marginBottom:16,fontWeight:700,letterSpacing:1}}>HTTP 418</div>
-      <div style={{fontSize:28,fontWeight:800,marginBottom:8,color:t.txt}}>I'm a Teapot</div>
-      <div style={{fontSize:15,color:t.mut,lineHeight:1.7,marginBottom:8}}>The server refuses to brew coffee because it is, permanently, a teapot.</div>
-      <div style={{fontSize:14,color:t.mut,lineHeight:1.7,marginBottom:24,fontStyle:"italic"}}>This is a baking platform, not a tea party.<br/>Although... we do accept scones. 🫡</div>
-      <div style={{background:t.card,borderRadius:t.r,padding:16,boxShadow:t.sh,textAlign:"left",marginBottom:20}}>
-        <div style={{fontFamily:"monospace",fontSize:12,color:t.mut,lineHeight:1.8}}>
-          <span style={{color:t.no}}>POST</span> /api/menu-items<br/>
-          <span style={{color:t.no}}>Status:</span> 418 I'm a Teapot<br/>
-          <span style={{color:t.no}}>Body:</span> {`{ "item": "Teapot", "error": "Nice try." }`}<br/>
-          <span style={{color:t.no}}>RFC:</span> 2324 — Hyper Text Coffee Pot Control Protocol<br/>
-          <span style={{color:t.no}}>Suggestion:</span> Try listing a lamington instead.
-        </div>
-      </div>
-      <div style={{fontSize:13,color:t.lit,marginBottom:12}}>Tap anywhere to return to reality</div>
-      <style>{`@keyframes wobble { 0%{transform:rotate(0)} 25%{transform:rotate(-15deg)} 50%{transform:rotate(10deg)} 75%{transform:rotate(-5deg)} 100%{transform:rotate(0)} }`}</style>
-    </div>
-  </div>;
-
-  // ━━━ LOADING ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-  if(initialLoading)return<div style={{...s.page,display:"flex",alignItems:"center",justifyContent:"center"}}><div style={{textAlign:"center"}}><div style={{fontSize:48}}>🍰</div><div style={{marginTop:12,color:t.mut}}>Loading...</div></div></div>;
-
-  // ━━━ AUTH MODAL ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-  const authModal=showAuth?<div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.5)",zIndex:200,display:"flex",alignItems:"center",justifyContent:"center",padding:16}} onClick={()=>{authReturnRef.current=null;setShowAuth(false);}}>
-    <div style={{width:"100%",maxWidth:440,maxHeight:"90vh",overflowY:"auto",borderRadius:t.r,background:t.card,boxShadow:"0 16px 48px rgba(0,0,0,0.2)",padding:24,position:"relative"}} onClick={e=>e.stopPropagation()}>
-      <button onClick={()=>{authReturnRef.current=null;setShowAuth(false);}} style={{position:"absolute",top:12,right:12,background:"none",border:"none",cursor:"pointer",color:t.mut,padding:4}}><I d={ic.x} s={20}/></button>
-      {authScreen==="login"&&<>
-        <div style={{textAlign:"center",marginBottom:20}}><img src="/logo-full.png" alt="HomeBaked" style={{maxWidth:160,height:"auto",margin:"0 auto 8px"}} onError={e=>{e.target.style.display="none"}}/></div>
-        <div style={{fontWeight:700,fontSize:18,marginBottom:16}}>Sign in</div>
-        <div style={{marginBottom:12}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Email</label><input style={s.inp} type="email" placeholder="you@example.com" value={authEmail} onChange={e=>{setAuthEmail(e.target.value);setAuthErr("");}}/></div>
-        <div style={{marginBottom:16}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Password</label><input style={s.inp} type="password" placeholder="••••••••" value={authPass} onChange={e=>{setAuthPass(e.target.value);setAuthErr("");}} onKeyDown={e=>e.key==="Enter"&&handleLogin()}/></div>
-        {authErr&&<div style={{padding:"10px 14px",background:"#fef2f2",borderRadius:t.rs,color:t.no,fontSize:13,marginBottom:12}}>{authErr}</div>}
-        <button style={{...s.btn(true),opacity:authLoading?0.6:1}} onClick={handleLogin} disabled={authLoading}>{authLoading?"Signing in...":"Sign In"}</button>
-        <div style={{display:"flex",alignItems:"center",gap:12,margin:"16px 0"}}><div style={{flex:1,height:1,background:t.bdr}}/><span style={{fontSize:12,color:t.lit}}>or</span><div style={{flex:1,height:1,background:t.bdr}}/></div>
-        <button style={{...s.btn(false),display:"flex",alignItems:"center",justifyContent:"center",gap:10}} onClick={handleGoogleLogin}><GoogleIcon/> Continue with Google</button>
-        <div style={{display:"flex",justifyContent:"space-between",marginTop:14,fontSize:13}}>
-          <button style={{background:"none",border:"none",color:t.acc,cursor:"pointer",fontSize:13,padding:0}} onClick={()=>{setAuthScreen("signup");setAuthErr("");}}>Create account</button>
-          <button style={{background:"none",border:"none",color:t.mut,cursor:"pointer",fontSize:13,padding:0}} onClick={()=>{setAuthScreen("forgot");setAuthErr("");}}>Forgot password?</button>
-        </div>
-      </>}
-      {authScreen==="signup"&&<>
-        <div style={{textAlign:"center",marginBottom:16}}><img src="/logo-full.png" alt="HomeBaked" style={{maxWidth:140,height:"auto",margin:"0 auto 4px"}} onError={e=>{e.target.style.display="none"}}/></div>
-        <div style={{fontWeight:700,fontSize:18,marginBottom:16}}>Create Account</div>
-        <div style={{display:"flex",gap:8,marginBottom:12}}><div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>First name *</label><input style={s.inp} placeholder="Sarah" value={authFirst} onChange={e=>setAuthFirst(e.target.value)}/></div><div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Last name *</label><input style={s.inp} placeholder="Smith" value={authLast} onChange={e=>setAuthLast(e.target.value)}/></div></div>
-        <div style={{marginBottom:12}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Email *</label><input style={s.inp} type="email" placeholder="sarah@example.com" value={authEmail} onChange={e=>setAuthEmail(e.target.value)}/></div>
-        <div style={{marginBottom:12}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Phone *</label><input style={s.inp} type="tel" placeholder="0412 345 678" value={authPhone} onChange={e=>setAuthPhone(e.target.value)}/></div>
-        <div style={{marginBottom:12}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Street address *</label><input style={s.inp} placeholder="123 Baker Street" value={authAddress} onChange={e=>setAuthAddress(e.target.value)}/></div>
-        <div style={{display:"flex",gap:8,marginBottom:12}}><div style={{flex:2}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Suburb *</label><input style={s.inp} placeholder="Subiaco" value={authSuburb} onChange={e=>setAuthSuburb(e.target.value)}/></div><div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>State</label><select style={s.sel} value={authState} onChange={e=>setAuthState(e.target.value)}>{["WA","NSW","VIC","QLD","SA","TAS","NT","ACT"].map(x=><option key={x}>{x}</option>)}</select></div><div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Postcode *</label><input style={s.inp} placeholder="6008" value={authPostcode} onChange={e=>setAuthPostcode(e.target.value)}/></div></div>
-        <div style={{marginBottom:16}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Password * (min 6 chars)</label><input style={s.inp} type="password" placeholder="••••••••" value={authPass} onChange={e=>setAuthPass(e.target.value)}/></div>
-        {authErr&&<div style={{padding:"10px 14px",background:"#fef2f2",borderRadius:t.rs,color:t.no,fontSize:13,marginBottom:12}}>{authErr}</div>}
-        <button style={{...s.btn(true),opacity:authLoading?0.6:1}} onClick={handleSignup} disabled={authLoading}>{authLoading?"Creating...":"Create Account"}</button>
-        <div style={{display:"flex",alignItems:"center",gap:12,margin:"16px 0"}}><div style={{flex:1,height:1,background:t.bdr}}/><span style={{fontSize:12,color:t.lit}}>or</span><div style={{flex:1,height:1,background:t.bdr}}/></div>
-        <button style={{...s.btn(false),display:"flex",alignItems:"center",justifyContent:"center",gap:10}} onClick={handleGoogleLogin}><GoogleIcon/> Continue with Google</button>
-        <button style={{background:"none",border:"none",color:t.acc,cursor:"pointer",fontSize:13,padding:0,marginTop:12}} onClick={()=>setAuthScreen("login")}>← Already have an account? Sign in</button>
-      </>}
-      {authScreen==="forgot"&&<>
-        <div style={{fontWeight:700,fontSize:18,marginBottom:16}}>Reset Password</div>
-        <input style={{...s.inp,marginBottom:12}} type="email" placeholder="you@example.com" value={authEmail} onChange={e=>setAuthEmail(e.target.value)}/>
-        <button style={s.btn(true)} onClick={async()=>{await supabase.auth.resetPasswordForEmail(authEmail);showToast("Check your email");}}>Send Reset Link</button>
-        <button style={{background:"none",border:"none",color:t.acc,cursor:"pointer",fontSize:13,padding:0,marginTop:12}} onClick={()=>setAuthScreen("login")}>← Back</button>
-      </>}
-    </div>
-  </div>:null;
-
-  // ━━━ COMPLETE PROFILE ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-  const CompleteProfile=()=>{
+// ─── CompleteProfile (item 16: module scope, reads App state from AppCtx) ───
+const CompleteProfile=()=>{const {geocodeSuburb,handleLogout,loadProfile,profile,s,session,showToast,toast}=useContext(AppCtx);
     const meta=session.user.user_metadata||{};const fn=meta.full_name||meta.name||"";
     const[cpF,setCpF]=useState(profile?.first_name||meta.first_name||fn.split(" ")[0]||"");
     const[cpL,setCpL]=useState(profile?.last_name||meta.last_name||fn.split(" ").slice(1).join(" ")||"");
@@ -349,44 +135,12 @@ export default function App(){
       <button style={{background:"none",border:"none",color:t.mut,cursor:"pointer",fontSize:13,display:"block",margin:"12px auto 0"}} onClick={handleLogout}>Sign out</button>
     </div>{toast&&<Toast toast={toast} z={200}/>}</div>;
   };
-  if(session&&profileIncomplete)return<CompleteProfile/>;
 
-  // ━━━ LANDING PAGE ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-  if(!chosenSuburb&&!session){
-    const doSearch=(val)=>{setAddressSearch(val);if(val.length<3){setPlaceSuggestions([]);setShowDropdown(false);return;}clearTimeout(debounceRef.current);debounceRef.current=setTimeout(()=>{if(window.google?.maps?.places)searchPlaces(val);else{setPlaceSuggestions([]);setShowDropdown(false);}},300);};
-    return<div style={{...s.page,display:"flex",alignItems:"center",justifyContent:"center",padding:20,minHeight:"100vh"}}>
-      <div style={{width:"100%",maxWidth:500,textAlign:"center"}}>
-        <img src="/logo-full.png" alt="HomeBaked" style={{maxWidth:280,width:"100%",height:"auto",margin:"0 auto 16px"}} onError={e=>{e.target.style.display="none"}}/>
-        <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400;1,500;1,600&display=swap" rel="stylesheet"/>
-        <div style={{fontSize:20,color:t.txt,lineHeight:1.6,marginBottom:28,padding:"0 10px",fontWeight:500,fontFamily:"'Playfair Display',Georgia,serif",fontStyle:"italic"}}>Discover homemade <span style={{color:t.pri,fontWeight:600}}>cakes</span>, <span style={{color:t.pri,fontWeight:600}}>biscuits</span>, <span style={{color:t.pri,fontWeight:600}}>preserves</span> and <span style={{color:t.pri,fontWeight:600}}>sweets</span> from bakers in your neighbourhood.</div>
-        <div style={{position:"relative",maxWidth:400,margin:"0 auto"}}>
-          <div style={{position:"relative"}}>
-            <input style={{...s.inp,paddingLeft:40,fontSize:16,padding:"16px 16px 16px 44px",borderRadius:14,boxShadow:"0 2px 8px rgba(0,0,0,0.08)"}} placeholder="Enter your address or suburb..." value={addressSearch} onChange={e=>doSearch(e.target.value)} onFocus={()=>{if(placeSuggestions.length)setShowDropdown(true);}}/>
-            <span style={{position:"absolute",left:14,top:"50%",transform:"translateY(-50%)",color:t.acc}}><I d={ic.loc} s={20}/></span>
-            {addressSearch&&<button onClick={()=>{setAddressSearch("");setPlaceSuggestions([]);setShowDropdown(false);}} style={{position:"absolute",right:12,top:"50%",transform:"translateY(-50%)",background:"none",border:"none",cursor:"pointer",color:t.lit,padding:4}}><I d={ic.x} s={16}/></button>}
-          </div>
-          {showDropdown&&placeSuggestions.length>0&&<div style={{position:"absolute",top:"100%",left:0,right:0,marginTop:4,background:t.card,borderRadius:t.rs,boxShadow:"0 8px 24px rgba(0,0,0,0.12)",border:`1px solid ${t.bdr}`,zIndex:10,maxHeight:300,overflowY:"auto"}}>{placeSuggestions.map((p,i)=><button key={p.place_id||i} onClick={()=>{if(p._sub){setChosenSuburb(p._sub);setAddressSearch(p.description);setShowDropdown(false);}else selectPlace(p.place_id,p.description);}} style={{display:"flex",alignItems:"center",gap:10,width:"100%",padding:"12px 16px",border:"none",background:"none",cursor:"pointer",fontSize:14,color:t.txt,textAlign:"left",borderBottom:`1px solid ${t.bdr}`}} onMouseEnter={e=>e.currentTarget.style.background=t.bg} onMouseLeave={e=>e.currentTarget.style.background="none"}><I d={ic.loc} s={16} c={t.lit}/><span style={{flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.description}</span></button>)}</div>}
-          <button onClick={()=>{navigator.geolocation?.getCurrentPosition(pos=>{setChosenSuburb({name:"Current location",lat:pos.coords.latitude,lng:pos.coords.longitude,fullAddress:"Current location"});setAddressSearch("Current location");},()=>showError("Couldn't get your location — please allow location access"));}} style={{display:"flex",alignItems:"center",gap:8,margin:"12px auto 0",background:"none",border:"none",cursor:"pointer",color:t.acc,fontSize:14,fontWeight:500,padding:4}}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/></svg>
-            Use current location
-          </button>
-        </div>
-        <div style={{marginTop:24,display:"flex",gap:12,justifyContent:"center",flexWrap:"wrap"}}>
-          <button style={{...s.btnS(false),fontSize:13}} onClick={()=>{setAuthScreen("login");setShowAuth(true);}}>Sign in</button>
-          <button style={{...s.btnS(true),fontSize:13}} onClick={()=>{setAuthScreen("signup");setShowAuth(true);}}>Create account</button>
-        </div>
-      </div>
-      {authModal}
-      {toast&&<Toast toast={toast} z={300}/>}
-    </div>;
-  }
+// ─── NavIcon (item 16: module scope, reads App state from AppCtx) ───
+const NavIcon=({x,size})=>{const {tab,view}=useContext(AppCtx);const active=tab===x.id&&!view;return<img src={x.img} alt="" style={{width:size,height:size,objectFit:"contain",opacity:active?1:0.5}} onError={e=>{e.target.style.display="none";}}/>;};
 
-  // ━━━ MAIN APP ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-  const ToastEl=toast?<Toast toast={toast} z={300}/>:null;
-  const navItems=[{id:"browse",img:"/nav-browse.png",icon:ic.home,label:"Browse"},{id:"cart",img:"/nav-cart.png",icon:ic.cart,label:`Order${cartN?` (${cartN})`:""}`},{id:"sell",img:"/nav-sell.png",icon:ic.store,label:"Sell"},{id:"account",img:"/nav-account.png",icon:ic.user,label:"Account"}];
-  const NavIcon=({x,size})=>{const active=tab===x.id&&!view;return<img src={x.img} alt="" style={{width:size,height:size,objectFit:"contain",opacity:active?1:0.5}} onError={e=>{e.target.style.display="none";}}/>;};
-
-  const NavBar=()=>{
+// ─── NavBar (item 16: module scope, reads App state from AppCtx) ───
+const NavBar=()=>{const {bp,handleLogout,handleNavClick,navItems,s,session,setShowAuth,tab,view}=useContext(AppCtx);
     if(bp.mobile)return<nav style={s.nav}>{navItems.map(x=><button key={x.id} style={s.navB(tab===x.id&&!view)} onClick={()=>handleNavClick(x.id)}><NavIcon x={x} size={26}/><span>{x.label}</span></button>)}</nav>;
     return<nav style={s.nav}><div style={{display:"flex",alignItems:"center",gap:10,marginRight:16}}><img src="/logo-hb.png" alt="HB" style={{height:30,width:"auto"}} onError={e=>{e.target.style.display="none"}}/><span style={{fontSize:20,fontWeight:800}}><span style={{color:t.pri}}>Home</span>Baked</span></div>
       <div style={{flex:1,display:"flex",gap:4}}>{navItems.map(x=><button key={x.id} style={s.navB(tab===x.id&&!view)} onClick={()=>handleNavClick(x.id)}><NavIcon x={x} size={22}/>{x.label}</button>)}</div>
@@ -394,32 +148,8 @@ export default function App(){
     </nav>;
   };
 
-  // ─── Browse Search ─────────────────────────────────────────────────────────
-  const browseSearchBar=<div style={{padding:`0 ${s.px}px`,marginBottom:10}}><div style={{position:"relative"}}>
-    <input style={{...s.inp,paddingLeft:38}} placeholder="Search address or suburb..." ref={el=>{if(el&&!el._hb){el._hb=true;let tm=null;el.addEventListener("input",ev=>{const v=ev.target.value;clearTimeout(tm);tm=setTimeout(()=>{setAddressSearch(v);if(v.length<3){setPlaceSuggestions([]);setShowDropdown(false);return;}if(window.google?.maps?.places)searchPlaces(v);else{setPlaceSuggestions([]);setShowDropdown(false);}},300);});}}}/>
-    <span style={{position:"absolute",left:12,top:"50%",transform:"translateY(-50%)",color:t.lit,pointerEvents:"none"}}><I d={ic.loc} s={16}/></span>
-    {showDropdown&&placeSuggestions.length>0&&<div style={{position:"absolute",top:"100%",left:0,right:0,marginTop:4,background:t.card,borderRadius:t.rs,boxShadow:"0 8px 24px rgba(0,0,0,0.12)",border:`1px solid ${t.bdr}`,zIndex:10,maxHeight:300,overflowY:"auto"}}>{placeSuggestions.map((p,i)=><button key={p.place_id||i} onClick={()=>selectPlace(p.place_id,p.description)} style={{display:"flex",alignItems:"center",gap:10,width:"100%",padding:"12px 16px",border:"none",background:"none",cursor:"pointer",fontSize:14,color:t.txt,textAlign:"left",borderBottom:`1px solid ${t.bdr}`}} onMouseEnter={e=>e.currentTarget.style.background=t.bg} onMouseLeave={e=>e.currentTarget.style.background="none"}><I d={ic.loc} s={16} c={t.lit}/><span style={{flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.description}</span></button>)}</div>}
-  </div></div>;
-
-  // ─── Lightbox ──────────────────────────────────────────────────────────────
-  const openLightbox=(images,index)=>setLightbox({images,index});
-  const closeLightbox=()=>setLightbox(null);
-  const lbPrev=()=>setLightbox(p=>p?{...p,index:(p.index-1+p.images.length)%p.images.length}:null);
-  const lbNext=()=>setLightbox(p=>p?{...p,index:(p.index+1)%p.images.length}:null);
-  const lbGo=(i)=>setLightbox(p=>p?{...p,index:i}:null);
-
-  const mobileHeader=bp.mobile?<div style={{padding:"12px 16px 8px"}}><div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}><div style={{display:"flex",alignItems:"center",gap:10}}><img src="/logo-hb.png" alt="HB" style={{height:32,width:"auto"}} onError={e=>{e.target.style.display="none"}}/><div><div style={{fontSize:18,fontWeight:800}}><span style={{color:t.pri}}>Home</span>Baked</div><button onClick={()=>{setChosenSuburb(null);setAddressSearch("");}} style={{fontSize:11,color:t.acc,background:"none",border:"none",cursor:"pointer",padding:0,display:"flex",alignItems:"center",gap:4}}><I d={ic.loc} s={12} c={t.acc}/> {chosenSuburb?.name||"Perth"} · {radius}km <span style={{color:t.lit,textDecoration:"underline",marginLeft:2}}>Change</span></button></div></div>
-    {session?<div style={{width:32,height:32,borderRadius:10,background:t.priL,display:"flex",alignItems:"center",justifyContent:"center",fontSize:14,cursor:"pointer"}} onClick={()=>{setTab("account");setView(null);}}>{profile?.first_name?.[0]||"?"}</div>:<button onClick={()=>setShowAuth(true)} style={{...s.btnS(true),fontSize:11}}>Sign in</button>}
-  </div></div>:null;
-
-  // ─── Browse Header ────────────────────────────────────────────────────────
-  const browseHeader=<>
-    {mobileHeader}
-    {!bp.mobile&&<div style={{padding:"0 0 8px",display:"flex",justifyContent:"space-between",alignItems:"center"}}><div style={{fontSize:13,color:t.mut,display:"flex",alignItems:"center",gap:6}}><I d={ic.loc} s={14} c={t.acc}/> Showing bakers within {radius}km of <strong style={{color:t.txt}}>{chosenSuburb?.fullAddress||chosenSuburb?.name||"Perth"}</strong></div><button onClick={()=>{setChosenSuburb(null);setAddressSearch("");}} style={{...s.btnS(false),fontSize:12}}>Change location</button></div>}
-  </>;
-
-  // ─── Browse ───────────────────────────────────────────────────────────────
-  const Browse=()=>{
+// ─── Browse (item 16: module scope, reads App state from AppCtx) ───
+const Browse=()=>{const {catF,go,radius,s,sellersLoading,sellersWithDist,setCatF,setRadius,setSort,sort}=useContext(AppCtx);
     let list=sellersWithDist.filter(x=>{const mc=catF==="All"||x.menu.some(m=>m.category===catF);return mc;});
     if(sort==="distance")list.sort((a,b)=>a.dist-b.dist);else list.sort((a,b)=>b.rating-a.rating);
     return<>
@@ -440,8 +170,8 @@ export default function App(){
     </>;
   };
 
-  // ─── Seller Page ──────────────────────────────────────────────────────────
-  const SellerPage=({x})=>{const[mc,setMc]=useState("All");const[itemView,setItemView]=useState(null);const cats=["All",...new Set(x.menu.map(m=>m.category))];const items=mc==="All"?x.menu:x.menu.filter(m=>m.category===mc);
+// ─── SellerPage (item 16: module scope, reads App state from AppCtx) ───
+const SellerPage=({x})=>{const {addCart,back,bp,mobileHeader,money,openLightbox,s}=useContext(AppCtx);const[mc,setMc]=useState("All");const[itemView,setItemView]=useState(null);const cats=["All",...new Set(x.menu.map(m=>m.category))];const items=mc==="All"?x.menu:x.menu.filter(m=>m.category===mc);
     return<>{mobileHeader}<div style={s.hdr}><button style={s.bck} onClick={back}><I d={ic.back}/></button><span style={s.hdrT}>{x.name}</span></div>
       <div style={s.sec}><div style={{...s.card,padding:bp.mobile?18:24,marginBottom:16}}><div style={{display:"flex",gap:14,alignItems:"center",marginBottom:10}}><div style={{width:bp.mobile?60:72,height:bp.mobile?60:72,borderRadius:18,background:t.priL,display:"flex",alignItems:"center",justifyContent:"center",fontSize:bp.mobile?30:36,overflow:"hidden"}}>{x.shop_image_url?<img src={x.shop_image_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:(x.avatar_emoji||"🍰")}</div>
         <div><div style={{fontWeight:700,fontSize:bp.mobile?17:20}}>{x.name}</div><div style={{fontSize:13,color:t.mut}}>{x.suburb}, {x.state}{x.dist>0&&x.dist<999?` · ${x.dist}km`:""}</div><Stars r={x.rating}/> <span style={{fontSize:11,color:t.lit}}>{x.reviewCount>0?`(${x.reviewCount} reviews)`:""}</span></div></div>
@@ -494,8 +224,8 @@ export default function App(){
     </>;
   };
 
-  // ─── Cart ─────────────────────────────────────────────────────────────────
-  const Cart=()=>{const[method,setMethod]=useState("pickup");const[addr,setAddr]=useState("");const[placing,setPlacing]=useState(false);const sum=cartSummary(cart,method);const canDel=cart.length>0&&cart.every(c=>c.seller.delivery);
+// ─── Cart (item 16: module scope, reads App state from AppCtx) ───
+const Cart=()=>{const {cart,mobileHeader,money,order,placeOrder,rmCart,s,setCart,setOrder,setTab,showError,updQty}=useContext(AppCtx);const[method,setMethod]=useState("pickup");const[addr,setAddr]=useState("");const[placing,setPlacing]=useState(false);const sum=cartSummary(cart,method);const canDel=cart.length>0&&cart.every(c=>c.seller.delivery);
     if(order)return<>{mobileHeader}<div style={s.hdr}><span style={s.hdrT}>Confirmed!</span></div><div style={{...s.sec,maxWidth:500,margin:"0 auto",textAlign:"center",padding:"40px 20px"}}><div style={{fontSize:56,marginBottom:12}}>🎉</div><div style={{fontSize:18,fontWeight:700,marginBottom:6}}>Order Placed</div><button style={s.btn(true)} onClick={()=>{setOrder(null);setTab("browse");}}>Back to Browsing</button></div></>;
     return<>{mobileHeader}<div style={s.hdr}><span style={s.hdrT}>Your Order</span></div><div style={{maxWidth:600,margin:"0 auto"}}>
       {cart.length===0?<div style={{textAlign:"center",padding:"50px 20px",color:t.mut}}><div style={{fontSize:44,marginBottom:10}}>🛒</div><div style={{fontWeight:600}}>Nothing here yet</div></div>:<div style={s.sec}>
@@ -519,8 +249,8 @@ export default function App(){
       </div>}</div></>;
   };
 
-  // ─── Sell ─────────────────────────────────────────────────────────────────
-  const Sell=()=>{
+// ─── Sell (item 16: module scope, reads App state from AppCtx) ───
+const Sell=()=>{const {addMenuItem,geocodeSuburb,loadMyMenu,loadProfile,loadSellers,mobileHeader,money,onboardStep,openLightbox,profile,s,saveProfile,session,setOnboardStep,showError,showToast}=useContext(AppCtx);
     const[f,setF]=useState({name:"",suburb:"",state:"WA",bio:"",delivery:true,pickup:true});
     const[mf,setMf]=useState({name:"",cat:"Cakes",price:"",desc:"",allergens:[],emoji:"🍰",image_url:null});
     const[myMenu,setMyMenu]=useState([]);
@@ -540,6 +270,7 @@ export default function App(){
 
     const loadMyGallery=async()=>{if(!session?.user)return;const{data}=await supabase.from("gallery_images").select("*").eq("seller_id",session.user.id).order("created_at",{ascending:false});setMyGallery(data||[]);};
 
+    // eslint-disable-next-line react-hooks/set-state-in-effect, react-hooks/exhaustive-deps -- unchanged since before item 16; the linter only sees it now that this is a module-level component. Effects run after render, when the loaders exist.
     useEffect(()=>{if(profile){loadMyMenu().then(setMyMenu);loadMyGallery();}},[profile]);
 
     const handleGalleryUpload=async(e)=>{const file=e.target.files?.[0];if(!file)return;if(file.size>5*1024*1024){showError("Image must be under 5MB");return;}setUploadingGallery(true);const ext=file.name.split(".").pop();const path=`${session.user.id}/${Date.now()}.${ext}`;const{error}=await supabase.storage.from("gallery").upload(path,file);if(error){showError("Upload failed");setUploadingGallery(false);return;}const{data:urlData}=supabase.storage.from("gallery").getPublicUrl(path);if(urlData?.publicUrl){await supabase.from("gallery_images").insert({seller_id:session.user.id,image_url:urlData.publicUrl,caption:galleryCaption});setGalleryCaption("");loadMyGallery();await loadSellers();}setUploadingGallery(false);showToast("Photo added to gallery!");if(galleryInputRef.current)galleryInputRef.current.value="";};
@@ -599,8 +330,8 @@ export default function App(){
     </div></>;
   };
 
-  // ─── Account ──────────────────────────────────────────────────────────────
-  const Account=()=>{
+// ─── Account (item 16: module scope, reads App state from AppCtx) ───
+const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileHeader,money,profile,s,session,setTab,setView,showError,showToast}=useContext(AppCtx);
     const[acctTab,setAcctTab]=useState("menu");
     const[completedOpen,setCompletedOpen]=useState(false);
     const[completedPage,setCompletedPage]=useState(0);
@@ -632,9 +363,12 @@ export default function App(){
     const[reviewedOrderIds,setReviewedOrderIds]=useState([]);
     const msgEndRef=useRef(null);
 
+    // eslint-disable-next-line react-hooks/immutability, react-hooks/exhaustive-deps -- unchanged since before item 16; the linter only sees it now that this is a module-level component. Effects run after render, when the loaders exist.
     useEffect(()=>{loadOrders();loadUnread();loadNotifPrefs();},[]);
+    // eslint-disable-next-line react-hooks/immutability, react-hooks/exhaustive-deps -- unchanged since before item 16; the linter only sees it now that this is a module-level component. Effects run after render, when the loaders exist.
     useEffect(()=>{if(activeOrder)loadMessages(activeOrder.id);},[activeOrder]);
     useEffect(()=>{msgEndRef.current?.scrollIntoView({behavior:"smooth"});},[messages]);
+    // eslint-disable-next-line react-hooks/immutability, react-hooks/exhaustive-deps -- unchanged since before item 16; the linter only sees it now that this is a module-level component. Effects run after render, when the loaders exist.
     useEffect(()=>{if(orders.length)loadReviewedOrders();},[orders]);
 
     const loadReviewedOrders=async()=>{
@@ -1034,8 +768,8 @@ export default function App(){
     </>;
   };
 
-  // ─── Menu Item Form ───────────────────────────────────────────────────────
-  const MenuItemForm=({mf,setMf,s:_s})=>{
+// ─── MenuItemForm (item 16: module scope, reads App state from AppCtx) ───
+const MenuItemForm=({mf,setMf,s:_s})=>{const {session,showError}=useContext(AppCtx);
     const photoRef=useRef(null);
     const[uploadingItemPhoto,setUploadingItemPhoto]=useState(false);
     const handleItemPhoto=async(e)=>{
@@ -1071,8 +805,307 @@ export default function App(){
   </>;
   };
 
+export default function App(){
+  const bp=useBreakpoint();const s=mkCss(bp);
+  const[session,setSession]=useState(null);
+  const[showAuth,setShowAuth]=useState(false);
+  const[authScreen,setAuthScreen]=useState("login");
+  const[authEmail,setAuthEmail]=useState("");
+  const[authPass,setAuthPass]=useState("");
+  const[authFirst,setAuthFirst]=useState("");
+  const[authLast,setAuthLast]=useState("");
+  const[authPhone,setAuthPhone]=useState("");
+  const[authAddress,setAuthAddress]=useState("");
+  const[authSuburb,setAuthSuburb]=useState("");
+  const[authState,setAuthState]=useState("WA");
+  const[authPostcode,setAuthPostcode]=useState("");
+  const[authErr,setAuthErr]=useState("");
+  const[authLoading,setAuthLoading]=useState(false);
+  const[initialLoading,setInitialLoading]=useState(true);
+  const[chosenSuburb,setChosenSuburb]=useState(null);
+  const[addressSearch,setAddressSearch]=useState("");
+  const[placeSuggestions,setPlaceSuggestions]=useState([]);
+  const[showDropdown,setShowDropdown]=useState(false);
+  const[,setPlacesLoaded]=useState(false);
+  const[tab,setTab]=useState("browse");
+  const[view,setView]=useState(null);
+  const[cart,setCart]=useState([]);
+  const[catF,setCatF]=useState("All");
+  const[sort,setSort]=useState("distance");
+  const[radius,setRadius]=useState(20);
+  const[profile,setProfile]=useState(null);
+  const[profileIncomplete,setProfileIncomplete]=useState(false);
+  const[sellers,setSellers]=useState([]);
+  const[sellersLoading,setSellersLoading]=useState(true);
+  const[order,setOrder]=useState(null);
+  const[onboardStep,setOnboardStep]=useState(0);
+  const[toast,setToast]=useState(null);
+  // Item 15: where to go after a sign-in the user started. A ref, because the auth
+  // listener below is registered once and would otherwise see a stale value.
+  const authReturnRef=useRef(OAUTH_RETURN_ON_LOAD);
+  const showAuthRef=useRef(false);
+  const[teapotMode,setTeapotMode]=useState(false);
+  const[lightbox,setLightbox]=useState(null);
+  const debounceRef=useRef(null);
+  const checkoutKey=useRef(null);
+
+  // Google Places
+  useEffect(()=>{const key=import.meta.env.VITE_GOOGLE_PLACES_KEY;if(!key||document.getElementById("gp-script"))return;const sc=document.createElement("script");sc.id="gp-script";sc.src=`https://maps.googleapis.com/maps/api/js?key=${key}&libraries=places`;sc.async=true;sc.onload=()=>{const ck=()=>{if(window.google?.maps?.places)setPlacesLoaded(true);else setTimeout(ck,100);};ck();};document.head.appendChild(sc);},[]);
+
+  // Auth
+  useEffect(()=>{showAuthRef.current=showAuth;},[showAuth]);
+  useEffect(()=>{
+    supabase.auth.getSession().then(({data:{session:s}})=>{setSession(s);setInitialLoading(false);});
+    const{data:{subscription}}=supabase.auth.onAuthStateChange((event,s)=>{
+      setSession(s);
+      if(!s)return;
+      // Change tab only after a sign-in the user started: they tapped something that
+      // needs an account (a return target is set), the sign-in modal is open, or Google
+      // sign-in has just brought them back. Token refreshes and other events never move them.
+      const userStarted=authReturnRef.current!==null||showAuthRef.current;
+      if((event==="SIGNED_IN"||event==="INITIAL_SESSION")&&userStarted){
+        setShowAuth(false);
+        setTab(authReturnRef.current||"browse");setView(null);
+        authReturnRef.current=null;
+      }
+    });
+    return()=>subscription.unsubscribe();
+  },[]);
+
+  // eslint-disable-next-line react-hooks/immutability, react-hooks/exhaustive-deps -- unchanged since before item 16; the linter only sees it now that this is a module-level component. Effects run after render, when the loaders exist.
+  useEffect(()=>{if(session?.user){loadProfile(session.user.id);if(!chosenSuburb)setChosenSuburb({name:"Perth",lat:-31.9505,lng:115.8605,fullAddress:"Perth, WA"});}else{setProfile(null);}loadSellers();},[session]);
+
+  // Reset scroll to top when switching tabs or opening/closing the seller page
+  useEffect(()=>{window.scrollTo(0,0);},[tab,view]);
+
+  // ─── DB Functions ─────────────────────────────────────────────────────────
+  async function loadProfile(){const data=await loadMyProfile(supabase);if(data){setProfile(data);setProfileIncomplete(!data.phone||!data.address||!data.suburb||!data.first_name);}else{setProfile(null);setProfileIncomplete(false);}}
+  async function loadSellers(){
+    setSellersLoading(true);
+    const{data}=await supabase.from("profiles").select(`${PUBLIC_PROFILE_COLUMNS}, menu_items(*), gallery_images(*)`).order("created_at",{ascending:false});
+    if(!data){setSellersLoading(false);return;}
+    const sellers=data.filter(p=>p.menu_items?.some(m=>m.active));
+    // Fetch reviews separately to avoid RLS join issues
+    const sellerIds=sellers.map(p=>p.id);
+    const{data:revData}=sellerIds.length?await supabase.from("reviews").select("*").in("seller_id",sellerIds):{data:[]};
+    const revs=revData||[];
+    setSellers(sellers.map(p=>{
+      const pRevs=revs.filter(r=>r.seller_id===p.id);
+      const avg=pRevs.length?Math.round((pRevs.reduce((a,r)=>a+r.rating,0)/pRevs.length)*10)/10:null;
+      return{...p,menu:p.menu_items.filter(m=>m.active),gallery:p.gallery_images||[],rating:avg,reviewCount:pRevs.length,reviewList:pRevs};
+    }));
+    setSellersLoading(false);
+  }
+  async function geocodeSuburb(suburb,state){
+    if(!window.google?.maps)return null;
+    try{
+      const geocoder=new google.maps.Geocoder();
+      const result=await new Promise((resolve,reject)=>{geocoder.geocode({address:`${suburb}, ${state}, Australia`},(results,status)=>{if(status==="OK"&&results[0])resolve(results[0]);else reject(status);});});
+      return{lat:result.geometry.location.lat(),lng:result.geometry.location.lng()};
+    }catch{return null;}
+  }
+
+  async function saveProfile(d){const h="@"+d.name.toLowerCase().replace(/[^a-z0-9]/g,"");
+    const coords=await geocodeSuburb(d.suburb,d.state);
+    const{error}=await supabase.from("profiles").upsert({id:session.user.id,name:d.name,handle:h,suburb:d.suburb,state:d.state,bio:d.bio,avatar_emoji:d.avatar_emoji||"🍰",delivery:d.delivery,pickup:d.pickup,lat:coords?.lat||null,lng:coords?.lng||null,...(d.councilDeclaredAt?{council_declared_at:d.councilDeclaredAt}:{})});
+    if(error){showError("Error saving");return false;}await loadProfile(session.user.id);return true;}
+  async function addMenuItem(item){
+    if(item.name.toLowerCase().trim()==="teapot"||item.name.toLowerCase().trim()==="a teapot"){
+      setTeapotMode(true);return false;
+    }
+    const{error}=await supabase.from("menu_items").insert({seller_id:session.user.id,name:item.name,category:item.cat,price:parseFloat(item.price),description:item.desc,emoji:item.emoji,allergens:item.allergens,image_url:item.image_url||null});if(error){showError("Error adding");return false;}await loadProfile(session.user.id);await loadSellers();return true;}
+  async function loadMyMenu(){if(!session?.user)return[];const{data}=await supabase.from("menu_items").select("*").eq("seller_id",session.user.id).eq("active",true);return data||[];}
+  async function placeOrder(items,method,addr){
+    // One key per checkout attempt: a double tap or a retry of the same cart reuses it,
+    // so the database returns the orders already placed instead of placing them twice.
+    // A different cart or method gets a new key.
+    const attempt=JSON.stringify([items.map(i=>[i.item.id,i.qty]),method,method==="delivery"?addr.trim():""]);
+    if(checkoutKey.current?.attempt!==attempt)checkoutKey.current={attempt,key:crypto.randomUUID()};
+    const{ok,placed,message}=await createOrders(supabase,{items,method,addr,idempotencyKey:checkoutKey.current.key});
+    if(!ok){showError(message);return null;}
+    checkoutKey.current=null;
+    // Fire notification emails in the background — the buyer doesn't wait on Resend.
+    sendOrderEmails(supabase,placed);
+    return true;
+  }
+  // ─── Places Search ────────────────────────────────────────────────────────
+  const searchPlaces=async(input)=>{if(!input||input.length<3||!window.google?.maps?.places){setPlaceSuggestions([]);return;}try{const{suggestions}=await google.maps.places.AutocompleteSuggestion.fetchAutocompleteSuggestions({input,includedRegionCodes:["au"],includedPrimaryTypes:["geocode"]});if(suggestions?.length){setPlaceSuggestions(suggestions.map(s=>({description:s.placePrediction.text.text,place_id:s.placePrediction.placeId})));setShowDropdown(true);}else setPlaceSuggestions([]);}catch(e){console.error("Places error:",e);setPlaceSuggestions([]);}};
+
+  const selectPlace=async(placeId,desc)=>{setAddressSearch(desc);setShowDropdown(false);try{const{Place}=google.maps.places;const place=new Place({id:placeId});await place.fetchFields({fields:["location","addressComponents"]});const loc=place.location;const comp=place.addressComponents||[];const sub=comp.find(c=>c.types.includes("locality"))||comp.find(c=>c.types.includes("sublocality"));setChosenSuburb({name:sub?.longText||desc.split(",")[0],lat:loc.lat(),lng:loc.lng(),fullAddress:desc});}catch{setChosenSuburb({name:desc.split(",")[0],lat:-31.9505,lng:115.8605,fullAddress:desc});}};
+
+  // ─── Auth Handlers ────────────────────────────────────────────────────────
+  const handleLogin=async()=>{setAuthErr("");setAuthLoading(true);const{error}=await supabase.auth.signInWithPassword({email:authEmail,password:authPass});if(error)setAuthErr(error.message);else{setAuthEmail("");setAuthPass("");}setAuthLoading(false);};
+  const handleSignup=async()=>{if(!authFirst||!authLast||!authEmail||!authPass||!authPhone||!authAddress||!authSuburb||!authPostcode){setAuthErr("Please fill in all fields.");return;}if(authPass.length<6){setAuthErr("Password must be at least 6 characters.");return;}setAuthErr("");setAuthLoading(true);const{error}=await supabase.auth.signUp({email:authEmail,password:authPass,options:{data:{name:`${authFirst} ${authLast}`,first_name:authFirst,last_name:authLast,phone:authPhone,address:`${authAddress}, ${authSuburb} ${authState} ${authPostcode}`,suburb:authSuburb,state:authState,postcode:authPostcode}}});if(error)setAuthErr(error.message);else{showToast("Account created!");setAuthScreen("login");}setAuthLoading(false);};
+  const handleGoogleLogin=async()=>{saveOAuthReturn(authReturnRef.current||"browse");const{error}=await supabase.auth.signInWithOAuth({provider:"google",options:{redirectTo:window.location.origin}});if(error)setAuthErr(error.message);};
+  const handleLogout=async()=>{await supabase.auth.signOut();setProfile(null);setCart([]);setOrder(null);setTab("browse");setView(null);setChosenSuburb(null);};
+  const requireAuth=(returnTo)=>{if(!session){authReturnRef.current=returnTo;setShowAuth(true);setAuthScreen("login");return false;}return true;};
+
+  // ─── Helpers ──────────────────────────────────────────────────────────────
+  // Errors show in red for 5s (long enough to read); other toasts in green for 2.5s.
+  // A new toast replaces the old one and restarts the timer.
+  const toastTimer=useRef(null);
+  const showToast=(msg,kind="ok")=>{clearTimeout(toastTimer.current);setToast({msg,kind});toastTimer.current=setTimeout(()=>setToast(null),kind==="error"?5000:2500);};
+  const showError=msg=>showToast(msg,"error");
+  const money=v=>"$"+Number(v||0).toFixed(2);
+  const addCart=(seller,item)=>{if(!requireAuth("cart"))return;setCart(p=>{const i=p.findIndex(c=>c.item.id===item.id);if(i>-1){const n=[...p];n[i]={...n[i],qty:n[i].qty+1};return n;}return[...p,{seller,item,qty:1}];});showToast(`Added ${item.name}`);};
+  const rmCart=id=>setCart(p=>p.filter(c=>c.item.id!==id));
+  const updQty=(id,d)=>setCart(p=>p.map(c=>c.item.id===id?{...c,qty:Math.max(1,c.qty+d)}:c));
+  const cartN=cart.reduce((a,c)=>a+c.qty,0);
+  const go=v=>setView(v);const back=()=>setView(null);
+
+  const sellersWithDist=sellers.map(sv=>{
+    const dist=(chosenSuburb&&sv.lat&&sv.lng)?Math.round(getDistance(chosenSuburb.lat,chosenSuburb.lng,sv.lat,sv.lng)*10)/10:-1;
+    return{...sv,dist};
+  }).filter(sv=>sv.dist===-1||sv.dist<=radius);
+  const handleNavClick=id=>{if((id==="sell"||id==="account"||id==="cart")&&!session){requireAuth(id);return;}setTab(id);setView(null);};
+
+  // ━━━ 🫖 ERROR 418 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  if(teapotMode)return<div style={{...s.page,display:"flex",alignItems:"center",justifyContent:"center",minHeight:"100vh",padding:20}} onClick={()=>setTeapotMode(false)}>
+    <div style={{textAlign:"center",maxWidth:420}}>
+      <div style={{fontSize:120,marginBottom:8,animation:"wobble 0.5s ease-in-out",filter:"drop-shadow(0 8px 24px rgba(0,0,0,0.15))"}}>🫖</div>
+      <div style={{fontFamily:"monospace",fontSize:14,color:t.no,background:"#fef2f2",padding:"8px 16px",borderRadius:8,display:"inline-block",marginBottom:16,fontWeight:700,letterSpacing:1}}>HTTP 418</div>
+      <div style={{fontSize:28,fontWeight:800,marginBottom:8,color:t.txt}}>I'm a Teapot</div>
+      <div style={{fontSize:15,color:t.mut,lineHeight:1.7,marginBottom:8}}>The server refuses to brew coffee because it is, permanently, a teapot.</div>
+      <div style={{fontSize:14,color:t.mut,lineHeight:1.7,marginBottom:24,fontStyle:"italic"}}>This is a baking platform, not a tea party.<br/>Although... we do accept scones. 🫡</div>
+      <div style={{background:t.card,borderRadius:t.r,padding:16,boxShadow:t.sh,textAlign:"left",marginBottom:20}}>
+        <div style={{fontFamily:"monospace",fontSize:12,color:t.mut,lineHeight:1.8}}>
+          <span style={{color:t.no}}>POST</span> /api/menu-items<br/>
+          <span style={{color:t.no}}>Status:</span> 418 I'm a Teapot<br/>
+          <span style={{color:t.no}}>Body:</span> {`{ "item": "Teapot", "error": "Nice try." }`}<br/>
+          <span style={{color:t.no}}>RFC:</span> 2324 — Hyper Text Coffee Pot Control Protocol<br/>
+          <span style={{color:t.no}}>Suggestion:</span> Try listing a lamington instead.
+        </div>
+      </div>
+      <div style={{fontSize:13,color:t.lit,marginBottom:12}}>Tap anywhere to return to reality</div>
+      <style>{`@keyframes wobble { 0%{transform:rotate(0)} 25%{transform:rotate(-15deg)} 50%{transform:rotate(10deg)} 75%{transform:rotate(-5deg)} 100%{transform:rotate(0)} }`}</style>
+    </div>
+  </div>;
+
+  // ━━━ LOADING ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  if(initialLoading)return<div style={{...s.page,display:"flex",alignItems:"center",justifyContent:"center"}}><div style={{textAlign:"center"}}><div style={{fontSize:48}}>🍰</div><div style={{marginTop:12,color:t.mut}}>Loading...</div></div></div>;
+
+  // ━━━ AUTH MODAL ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  const authModal=showAuth?<div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.5)",zIndex:200,display:"flex",alignItems:"center",justifyContent:"center",padding:16}} onClick={()=>{authReturnRef.current=null;setShowAuth(false);}}>
+    <div style={{width:"100%",maxWidth:440,maxHeight:"90vh",overflowY:"auto",borderRadius:t.r,background:t.card,boxShadow:"0 16px 48px rgba(0,0,0,0.2)",padding:24,position:"relative"}} onClick={e=>e.stopPropagation()}>
+      <button onClick={()=>{authReturnRef.current=null;setShowAuth(false);}} style={{position:"absolute",top:12,right:12,background:"none",border:"none",cursor:"pointer",color:t.mut,padding:4}}><I d={ic.x} s={20}/></button>
+      {authScreen==="login"&&<>
+        <div style={{textAlign:"center",marginBottom:20}}><img src="/logo-full.png" alt="HomeBaked" style={{maxWidth:160,height:"auto",margin:"0 auto 8px"}} onError={e=>{e.target.style.display="none"}}/></div>
+        <div style={{fontWeight:700,fontSize:18,marginBottom:16}}>Sign in</div>
+        <div style={{marginBottom:12}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Email</label><input style={s.inp} type="email" placeholder="you@example.com" value={authEmail} onChange={e=>{setAuthEmail(e.target.value);setAuthErr("");}}/></div>
+        <div style={{marginBottom:16}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Password</label><input style={s.inp} type="password" placeholder="••••••••" value={authPass} onChange={e=>{setAuthPass(e.target.value);setAuthErr("");}} onKeyDown={e=>e.key==="Enter"&&handleLogin()}/></div>
+        {authErr&&<div style={{padding:"10px 14px",background:"#fef2f2",borderRadius:t.rs,color:t.no,fontSize:13,marginBottom:12}}>{authErr}</div>}
+        <button style={{...s.btn(true),opacity:authLoading?0.6:1}} onClick={handleLogin} disabled={authLoading}>{authLoading?"Signing in...":"Sign In"}</button>
+        <div style={{display:"flex",alignItems:"center",gap:12,margin:"16px 0"}}><div style={{flex:1,height:1,background:t.bdr}}/><span style={{fontSize:12,color:t.lit}}>or</span><div style={{flex:1,height:1,background:t.bdr}}/></div>
+        <button style={{...s.btn(false),display:"flex",alignItems:"center",justifyContent:"center",gap:10}} onClick={handleGoogleLogin}><GoogleIcon/> Continue with Google</button>
+        <div style={{display:"flex",justifyContent:"space-between",marginTop:14,fontSize:13}}>
+          <button style={{background:"none",border:"none",color:t.acc,cursor:"pointer",fontSize:13,padding:0}} onClick={()=>{setAuthScreen("signup");setAuthErr("");}}>Create account</button>
+          <button style={{background:"none",border:"none",color:t.mut,cursor:"pointer",fontSize:13,padding:0}} onClick={()=>{setAuthScreen("forgot");setAuthErr("");}}>Forgot password?</button>
+        </div>
+      </>}
+      {authScreen==="signup"&&<>
+        <div style={{textAlign:"center",marginBottom:16}}><img src="/logo-full.png" alt="HomeBaked" style={{maxWidth:140,height:"auto",margin:"0 auto 4px"}} onError={e=>{e.target.style.display="none"}}/></div>
+        <div style={{fontWeight:700,fontSize:18,marginBottom:16}}>Create Account</div>
+        <div style={{display:"flex",gap:8,marginBottom:12}}><div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>First name *</label><input style={s.inp} placeholder="Sarah" value={authFirst} onChange={e=>setAuthFirst(e.target.value)}/></div><div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Last name *</label><input style={s.inp} placeholder="Smith" value={authLast} onChange={e=>setAuthLast(e.target.value)}/></div></div>
+        <div style={{marginBottom:12}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Email *</label><input style={s.inp} type="email" placeholder="sarah@example.com" value={authEmail} onChange={e=>setAuthEmail(e.target.value)}/></div>
+        <div style={{marginBottom:12}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Phone *</label><input style={s.inp} type="tel" placeholder="0412 345 678" value={authPhone} onChange={e=>setAuthPhone(e.target.value)}/></div>
+        <div style={{marginBottom:12}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Street address *</label><input style={s.inp} placeholder="123 Baker Street" value={authAddress} onChange={e=>setAuthAddress(e.target.value)}/></div>
+        <div style={{display:"flex",gap:8,marginBottom:12}}><div style={{flex:2}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Suburb *</label><input style={s.inp} placeholder="Subiaco" value={authSuburb} onChange={e=>setAuthSuburb(e.target.value)}/></div><div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>State</label><select style={s.sel} value={authState} onChange={e=>setAuthState(e.target.value)}>{["WA","NSW","VIC","QLD","SA","TAS","NT","ACT"].map(x=><option key={x}>{x}</option>)}</select></div><div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Postcode *</label><input style={s.inp} placeholder="6008" value={authPostcode} onChange={e=>setAuthPostcode(e.target.value)}/></div></div>
+        <div style={{marginBottom:16}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Password * (min 6 chars)</label><input style={s.inp} type="password" placeholder="••••••••" value={authPass} onChange={e=>setAuthPass(e.target.value)}/></div>
+        {authErr&&<div style={{padding:"10px 14px",background:"#fef2f2",borderRadius:t.rs,color:t.no,fontSize:13,marginBottom:12}}>{authErr}</div>}
+        <button style={{...s.btn(true),opacity:authLoading?0.6:1}} onClick={handleSignup} disabled={authLoading}>{authLoading?"Creating...":"Create Account"}</button>
+        <div style={{display:"flex",alignItems:"center",gap:12,margin:"16px 0"}}><div style={{flex:1,height:1,background:t.bdr}}/><span style={{fontSize:12,color:t.lit}}>or</span><div style={{flex:1,height:1,background:t.bdr}}/></div>
+        <button style={{...s.btn(false),display:"flex",alignItems:"center",justifyContent:"center",gap:10}} onClick={handleGoogleLogin}><GoogleIcon/> Continue with Google</button>
+        <button style={{background:"none",border:"none",color:t.acc,cursor:"pointer",fontSize:13,padding:0,marginTop:12}} onClick={()=>setAuthScreen("login")}>← Already have an account? Sign in</button>
+      </>}
+      {authScreen==="forgot"&&<>
+        <div style={{fontWeight:700,fontSize:18,marginBottom:16}}>Reset Password</div>
+        <input style={{...s.inp,marginBottom:12}} type="email" placeholder="you@example.com" value={authEmail} onChange={e=>setAuthEmail(e.target.value)}/>
+        <button style={s.btn(true)} onClick={async()=>{await supabase.auth.resetPasswordForEmail(authEmail);showToast("Check your email");}}>Send Reset Link</button>
+        <button style={{background:"none",border:"none",color:t.acc,cursor:"pointer",fontSize:13,padding:0,marginTop:12}} onClick={()=>setAuthScreen("login")}>← Back</button>
+      </>}
+    </div>
+  </div>:null;
+
+  // ━━━ LANDING PAGE ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  if(!chosenSuburb&&!session){
+    const doSearch=(val)=>{setAddressSearch(val);if(val.length<3){setPlaceSuggestions([]);setShowDropdown(false);return;}clearTimeout(debounceRef.current);debounceRef.current=setTimeout(()=>{if(window.google?.maps?.places)searchPlaces(val);else{setPlaceSuggestions([]);setShowDropdown(false);}},300);};
+    return<div style={{...s.page,display:"flex",alignItems:"center",justifyContent:"center",padding:20,minHeight:"100vh"}}>
+      <div style={{width:"100%",maxWidth:500,textAlign:"center"}}>
+        <img src="/logo-full.png" alt="HomeBaked" style={{maxWidth:280,width:"100%",height:"auto",margin:"0 auto 16px"}} onError={e=>{e.target.style.display="none"}}/>
+        <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400;1,500;1,600&display=swap" rel="stylesheet"/>
+        <div style={{fontSize:20,color:t.txt,lineHeight:1.6,marginBottom:28,padding:"0 10px",fontWeight:500,fontFamily:"'Playfair Display',Georgia,serif",fontStyle:"italic"}}>Discover homemade <span style={{color:t.pri,fontWeight:600}}>cakes</span>, <span style={{color:t.pri,fontWeight:600}}>biscuits</span>, <span style={{color:t.pri,fontWeight:600}}>preserves</span> and <span style={{color:t.pri,fontWeight:600}}>sweets</span> from bakers in your neighbourhood.</div>
+        <div style={{position:"relative",maxWidth:400,margin:"0 auto"}}>
+          <div style={{position:"relative"}}>
+            <input style={{...s.inp,paddingLeft:40,fontSize:16,padding:"16px 16px 16px 44px",borderRadius:14,boxShadow:"0 2px 8px rgba(0,0,0,0.08)"}} placeholder="Enter your address or suburb..." value={addressSearch} onChange={e=>doSearch(e.target.value)} onFocus={()=>{if(placeSuggestions.length)setShowDropdown(true);}}/>
+            <span style={{position:"absolute",left:14,top:"50%",transform:"translateY(-50%)",color:t.acc}}><I d={ic.loc} s={20}/></span>
+            {addressSearch&&<button onClick={()=>{setAddressSearch("");setPlaceSuggestions([]);setShowDropdown(false);}} style={{position:"absolute",right:12,top:"50%",transform:"translateY(-50%)",background:"none",border:"none",cursor:"pointer",color:t.lit,padding:4}}><I d={ic.x} s={16}/></button>}
+          </div>
+          {showDropdown&&placeSuggestions.length>0&&<div style={{position:"absolute",top:"100%",left:0,right:0,marginTop:4,background:t.card,borderRadius:t.rs,boxShadow:"0 8px 24px rgba(0,0,0,0.12)",border:`1px solid ${t.bdr}`,zIndex:10,maxHeight:300,overflowY:"auto"}}>{placeSuggestions.map((p,i)=><button key={p.place_id||i} onClick={()=>{if(p._sub){setChosenSuburb(p._sub);setAddressSearch(p.description);setShowDropdown(false);}else selectPlace(p.place_id,p.description);}} style={{display:"flex",alignItems:"center",gap:10,width:"100%",padding:"12px 16px",border:"none",background:"none",cursor:"pointer",fontSize:14,color:t.txt,textAlign:"left",borderBottom:`1px solid ${t.bdr}`}} onMouseEnter={e=>e.currentTarget.style.background=t.bg} onMouseLeave={e=>e.currentTarget.style.background="none"}><I d={ic.loc} s={16} c={t.lit}/><span style={{flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.description}</span></button>)}</div>}
+          <button onClick={()=>{navigator.geolocation?.getCurrentPosition(pos=>{setChosenSuburb({name:"Current location",lat:pos.coords.latitude,lng:pos.coords.longitude,fullAddress:"Current location"});setAddressSearch("Current location");},()=>showError("Couldn't get your location — please allow location access"));}} style={{display:"flex",alignItems:"center",gap:8,margin:"12px auto 0",background:"none",border:"none",cursor:"pointer",color:t.acc,fontSize:14,fontWeight:500,padding:4}}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/></svg>
+            Use current location
+          </button>
+        </div>
+        <div style={{marginTop:24,display:"flex",gap:12,justifyContent:"center",flexWrap:"wrap"}}>
+          <button style={{...s.btnS(false),fontSize:13}} onClick={()=>{setAuthScreen("login");setShowAuth(true);}}>Sign in</button>
+          <button style={{...s.btnS(true),fontSize:13}} onClick={()=>{setAuthScreen("signup");setShowAuth(true);}}>Create account</button>
+        </div>
+      </div>
+      {authModal}
+      {toast&&<Toast toast={toast} z={300}/>}
+    </div>;
+  }
+
+  // ━━━ MAIN APP ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  const ToastEl=toast?<Toast toast={toast} z={300}/>:null;
+  const navItems=[{id:"browse",img:"/nav-browse.png",icon:ic.home,label:"Browse"},{id:"cart",img:"/nav-cart.png",icon:ic.cart,label:`Order${cartN?` (${cartN})`:""}`},{id:"sell",img:"/nav-sell.png",icon:ic.store,label:"Sell"},{id:"account",img:"/nav-account.png",icon:ic.user,label:"Account"}];
+
+
+  // ─── Browse Search ─────────────────────────────────────────────────────────
+  const browseSearchBar=<div style={{padding:`0 ${s.px}px`,marginBottom:10}}><div style={{position:"relative"}}>
+    <input style={{...s.inp,paddingLeft:38}} placeholder="Search address or suburb..." ref={el=>{if(el&&!el._hb){el._hb=true;let tm=null;el.addEventListener("input",ev=>{const v=ev.target.value;clearTimeout(tm);tm=setTimeout(()=>{setAddressSearch(v);if(v.length<3){setPlaceSuggestions([]);setShowDropdown(false);return;}if(window.google?.maps?.places)searchPlaces(v);else{setPlaceSuggestions([]);setShowDropdown(false);}},300);});}}}/>
+    <span style={{position:"absolute",left:12,top:"50%",transform:"translateY(-50%)",color:t.lit,pointerEvents:"none"}}><I d={ic.loc} s={16}/></span>
+    {showDropdown&&placeSuggestions.length>0&&<div style={{position:"absolute",top:"100%",left:0,right:0,marginTop:4,background:t.card,borderRadius:t.rs,boxShadow:"0 8px 24px rgba(0,0,0,0.12)",border:`1px solid ${t.bdr}`,zIndex:10,maxHeight:300,overflowY:"auto"}}>{placeSuggestions.map((p,i)=><button key={p.place_id||i} onClick={()=>selectPlace(p.place_id,p.description)} style={{display:"flex",alignItems:"center",gap:10,width:"100%",padding:"12px 16px",border:"none",background:"none",cursor:"pointer",fontSize:14,color:t.txt,textAlign:"left",borderBottom:`1px solid ${t.bdr}`}} onMouseEnter={e=>e.currentTarget.style.background=t.bg} onMouseLeave={e=>e.currentTarget.style.background="none"}><I d={ic.loc} s={16} c={t.lit}/><span style={{flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.description}</span></button>)}</div>}
+  </div></div>;
+
+  // ─── Lightbox ──────────────────────────────────────────────────────────────
+  const openLightbox=(images,index)=>setLightbox({images,index});
+  const closeLightbox=()=>setLightbox(null);
+  const lbPrev=()=>setLightbox(p=>p?{...p,index:(p.index-1+p.images.length)%p.images.length}:null);
+  const lbNext=()=>setLightbox(p=>p?{...p,index:(p.index+1)%p.images.length}:null);
+  const lbGo=(i)=>setLightbox(p=>p?{...p,index:i}:null);
+
+  const mobileHeader=bp.mobile?<div style={{padding:"12px 16px 8px"}}><div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}><div style={{display:"flex",alignItems:"center",gap:10}}><img src="/logo-hb.png" alt="HB" style={{height:32,width:"auto"}} onError={e=>{e.target.style.display="none"}}/><div><div style={{fontSize:18,fontWeight:800}}><span style={{color:t.pri}}>Home</span>Baked</div><button onClick={()=>{setChosenSuburb(null);setAddressSearch("");}} style={{fontSize:11,color:t.acc,background:"none",border:"none",cursor:"pointer",padding:0,display:"flex",alignItems:"center",gap:4}}><I d={ic.loc} s={12} c={t.acc}/> {chosenSuburb?.name||"Perth"} · {radius}km <span style={{color:t.lit,textDecoration:"underline",marginLeft:2}}>Change</span></button></div></div>
+    {session?<div style={{width:32,height:32,borderRadius:10,background:t.priL,display:"flex",alignItems:"center",justifyContent:"center",fontSize:14,cursor:"pointer"}} onClick={()=>{setTab("account");setView(null);}}>{profile?.first_name?.[0]||"?"}</div>:<button onClick={()=>setShowAuth(true)} style={{...s.btnS(true),fontSize:11}}>Sign in</button>}
+  </div></div>:null;
+
+  // ─── Browse Header ────────────────────────────────────────────────────────
+  const browseHeader=<>
+    {mobileHeader}
+    {!bp.mobile&&<div style={{padding:"0 0 8px",display:"flex",justifyContent:"space-between",alignItems:"center"}}><div style={{fontSize:13,color:t.mut,display:"flex",alignItems:"center",gap:6}}><I d={ic.loc} s={14} c={t.acc}/> Showing bakers within {radius}km of <strong style={{color:t.txt}}>{chosenSuburb?.fullAddress||chosenSuburb?.name||"Perth"}</strong></div><button onClick={()=>{setChosenSuburb(null);setAddressSearch("");}} style={{...s.btnS(false),fontSize:12}}>Change location</button></div>}
+  </>;
+
+  // ─── Browse ───────────────────────────────────────────────────────────────
+
+  // ─── Seller Page ──────────────────────────────────────────────────────────
+
+  // ─── Cart ─────────────────────────────────────────────────────────────────
+
+  // ─── Sell ─────────────────────────────────────────────────────────────────
+
+  // ─── Account ──────────────────────────────────────────────────────────────
+
+  // ─── Menu Item Form ───────────────────────────────────────────────────────
+
+  // ─── Context for the screens (item 16) ───────────────────────────────────
+  const ctx={addCart,addMenuItem,back,bp,cart,catF,geocodeSuburb,go,handleLogout,handleNavClick,loadMyMenu,loadProfile,loadSellers,mobileHeader,money,navItems,onboardStep,openLightbox,order,placeOrder,profile,radius,rmCart,s,saveProfile,sellersLoading,sellersWithDist,session,setCart,setCatF,setOnboardStep,setOrder,setRadius,setShowAuth,setSort,setTab,setView,showError,showToast,sort,tab,toast,updQty,view};
+
+  // ━━━ COMPLETE PROFILE ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  // (After the landing page check: that one needs no session, this one needs a session.)
+  if(session&&profileIncomplete)return<AppCtx.Provider value={ctx}><CompleteProfile/></AppCtx.Provider>;
+
   // ━━━ RENDER ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-  return<div style={s.page}>
+  return<AppCtx.Provider value={ctx}><div style={s.page}>
     <SkStyle/>
     {ToastEl}{authModal}
     {lightbox&&<div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.9)",zIndex:300,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center"}} onClick={closeLightbox}>
@@ -1092,5 +1125,5 @@ export default function App(){
         :tab==="account"?<Account/>
         :<Sell/>}
     </div>
-  </div>;
+  </div></AppCtx.Provider>;
 }

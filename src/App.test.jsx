@@ -398,16 +398,51 @@ describe("trust", () => {
 // `test.fails` passes while the bug exists. When someone fixes it, the test goes red:
 // flip it to a plain `test` so the fix can't regress.
 describe("known bugs (fix, then change test.fails → test)", () => {
-  // Root cause: Cart/Sell/Account/SellerPage are components *defined inside App*, so every
-  // App re-render (any toast, loadSellers, profile reload) gives them a new identity and React
-  // remounts them, wiping their local state.
-  test.fails("BUG: cart forgets 'Delivery' and the address when a toast appears", async () => {
+  // Was KNOWN BUG (item 16): Cart/Sell/Account/SellerPage were components defined inside
+  // App, so every App re-render (any toast, loadSellers, profile reload) remounted them and
+  // wiped their local state. They now live at module scope and read App state from AppCtx.
+  test("cart keeps 'Delivery' and the address field when a toast appears (item 16)", async () => {
     const u = await renderSignedIn();
     await addLamingtonAndOpenCart(u);
     await u.click(screen.getByRole("button", { name: /Delivery \+\$8\.50/ }));
     await u.click(screen.getByRole("button", { name: /Place Order/ })); // no address → validation toast
     expect(await screen.findByText(/Please enter a delivery address/)).toBeTruthy();
     expect(screen.getByPlaceholderText("Delivery address...")).toBeTruthy();
+  }, 10000);
+
+  test("the item sheet stays open when the window is resized (item 16)", async () => {
+    const u = await renderSignedIn();
+    await u.click(screen.getByText("Nell's Kitchen"));
+    await u.click(await screen.findByText("Lamington"));
+    expect(await screen.findByRole("button", { name: /\+ Add to Order/ })).toBeTruthy();
+    const before = window.innerWidth;
+    act(() => { window.innerWidth = before < 640 ? 1200 : 400; window.dispatchEvent(new Event("resize")); });
+    try {
+      expect(screen.getByRole("button", { name: /\+ Add to Order/ })).toBeTruthy();
+    } finally {
+      act(() => { window.innerWidth = before; window.dispatchEvent(new Event("resize")); });
+    }
+  }, 10000);
+
+  test("the seller stays on Selling after Confirm (item 16)", async () => {
+    seed({ orders: [{ id: "sale-1", buyer_id: buyer.id, seller_id: nearSeller.id, method: "pickup", status: "pending", total: 6,
+      created_at: new Date().toISOString(), order_items: [{ quantity: 1, item_name: "Lamington" }] }] });
+    const u = await renderSignedIn(nearSeller);
+    await u.click(screen.getAllByText("Account")[0]);
+    await u.click(await screen.findByRole("button", { name: "Selling (1)" }));
+    await u.click(await screen.findByRole("button", { name: "✓ Confirm" }));
+    await screen.findByText(/Order confirmed/);
+    // Still on Selling, now showing the next step for the confirmed order.
+    expect(await screen.findByRole("button", { name: "📦 Ready for Pickup" })).toBeTruthy();
+  }, 15000);
+
+  test("the browse search box keeps focus while the app updates (item 16)", async () => {
+    const u = await renderSignedIn();
+    const box = screen.getByPlaceholderText("Search address or suburb...");
+    await u.click(box);
+    await u.type(box, "Subi");
+    await new Promise(r => setTimeout(r, 400)); // past the 300ms debounce, which re-renders App
+    expect(document.activeElement).toBe(screen.getByPlaceholderText("Search address or suburb..."));
   }, 10000);
 
 
