@@ -266,7 +266,7 @@ describe('send-notification: follow-ups', () => {
   // The dedupe key is written to email_log BEFORE Resend is called. If Resend fails
   // (outage, rate limit, bad domain) the event is marked done and can never be retried,
   // so the seller never hears about the order.
-  it.fails('KNOWN BUG: an event whose email failed can be retried', async () => {
+  it.fails('KNOWN BUG (item 17): an event whose email failed can be retried', async () => {
     const t = setup({ fetchImpl: resendReply({ message: 'internal' }, 500) })
     const first = await t.call(BUYER, { type: 'new_order', order_id: ORDER })
     expect(first.status).toBe(500)
@@ -280,7 +280,7 @@ describe('send-notification: follow-ups', () => {
   // The 30/hour limit is per caller and counts every event type. A seller confirming,
   // readying and completing 11 orders in an hour makes 33 status events, so the last
   // buyers silently get no email (the app ignores the 429). Same for a busy chat.
-  it.fails('KNOWN BUG: a busy seller (11 orders x 3 status changes in an hour) still notifies every buyer', async () => {
+  it.fails('KNOWN BUG (item 18): a busy seller (11 orders x 3 status changes in an hour) still notifies every buyer', async () => {
     const w = world()
     const t = setup({ w })
     const statuses: number[] = []
@@ -342,5 +342,13 @@ describe('send-notification: follow-ups', () => {
   // browser writes (doc items 4 and 9). Escaping stops HTML, but a buyer can still put
   // arbitrary text in a seller's inbox under our name. Fixed when place_order copies names
   // from menu_items.
+  // Item 14: when the order-placed email is renamed, also update the subject asserted in
+  // 'new_order emails the seller and sends the buyer a confirmation' above.
+  it.fails('KNOWN BUG (item 14): new_order sends the buyer "Order received", not "Order confirmed"', async () => {
+    const t = setup()
+    await t.call(BUYER, { type: 'new_order', order_id: ORDER })
+    expect(t.sent().find(e => e.to === 'buyer@example.com')?.subject).toBe('🧾 Order received — HomeBaked')
+  })
+
   it.todo('KNOWN BUG (doc item 4/9): item names in new-order emails come from menu_items, not the buyer')
 })
