@@ -163,6 +163,33 @@ describe("ordering", () => {
   }, 10000);
 });
 
+// ─── Trust (item 22): no self-awarded badge ────────────────────────────────────
+describe("trust", () => {
+  test("no ✓ badge shows for a seller, even one marked verified in the database", async () => {
+    seed({ profiles: [buyer, { ...nearSeller, verified: true }, farSeller] });
+    const u = await renderSignedIn();
+    expect(screen.queryByText("✓")).toBeNull();
+    await u.click(screen.getByText("Nell's Kitchen"));
+    await screen.findByRole("button", { name: "+ Add" });
+    expect(screen.queryByText("✓")).toBeNull();
+  }, 10000);
+
+  test("every seller page says what HomeBaked does and doesn't check", async () => {
+    const u = await renderSignedIn();
+    await u.click(screen.getByText("Nell's Kitchen"));
+    expect(await screen.findByText("Home kitchen. Sellers declare they've notified their local council. HomeBaked doesn't inspect kitchens.")).toBeTruthy();
+  }, 10000);
+
+  test("a seller's kitchen has a plain council reminder and no way to verify themselves", async () => {
+    const u = await renderSignedIn(nearSeller);
+    await u.click(screen.getByRole("button", { name: /Sell/ }));
+    expect(await screen.findByText("Remember to notify your local council before you start selling.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /notified my council/ })).toBeNull();
+    expect(screen.queryByText(/Pending/)).toBeNull();
+    expect(fake.writes("profiles", "update").filter(c => c.payload && "verified" in c.payload)).toHaveLength(0);
+  }, 10000);
+});
+
 // ─── Known bugs ────────────────────────────────────────────────────────────────
 // `test.fails` passes while the bug exists. When someone fixes it, the test goes red:
 // flip it to a plain `test` so the fix can't regress.
