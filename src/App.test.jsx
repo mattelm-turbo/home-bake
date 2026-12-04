@@ -392,6 +392,7 @@ describe("trust", () => {
     expect(screen.queryByText(/Pending/)).toBeNull();
     expect(fake.writes("profiles", "update").filter(c => c.payload && "verified" in c.payload)).toHaveLength(0);
   }, 10000);
+
 });
 
 // ─── Known bugs ────────────────────────────────────────────────────────────────
@@ -461,5 +462,22 @@ describe("known bugs (fix, then change test.fails → test)", () => {
     expect(body).not.toHaveProperty("to");
     expect(JSON.stringify(body)).not.toContain("evil.test");
   }, 10000);
+
+  // KNOWN BUG (item 23): the onboarding steps that hold the required council declaration
+  // (and save council_declared_at, item 22) can't be reached. Sell shows them only when the
+  // profile has no suburb, but sign-up always stores one, CompleteProfile requires one, and
+  // with no profile row Sell is stuck on "Get Started". So a new seller lists items without
+  // ever declaring, while every seller page says "Sellers declare they've notified their
+  // local council". When fixed: flip to `test`, and also assert Go Live saves
+  // council_declared_at and never sends `verified`.
+  test.fails("KNOWN BUG (item 23): a newly signed-up seller must declare council notification before listing", async () => {
+    const fresh = { id: "fresh-1", email: "fresh@test.dev", first_name: "Fred", last_name: "F", name: "Fred F",
+      phone: "0400000001", address: "2 Test St, Perth WA 6000", suburb: "Perth", state: "WA", postcode: "6000" };
+    seed({ profiles: [buyer, nearSeller, farSeller, fresh] });
+    const u = await renderSignedIn(fresh);
+    await u.click(screen.getByRole("button", { name: /Sell/ }));
+    await screen.findByText(/Remember to notify your local council/);
+    expect(screen.getByRole("checkbox", { name: /notify my local council/ })).toBeTruthy();
+  }, 15000);
 });
 
