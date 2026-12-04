@@ -589,6 +589,17 @@ describe("account deletion (hotfix)", () => {
     expect(fake.db.account_deletion_requests).toHaveLength(1);
   }, 15000);
 
+  test("a request refused for too many cancellations says to try tomorrow", async () => {
+    const u = await renderSignedIn();
+    await openSettings(u);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const rpc = fake.client.rpc.getMockImplementation();
+    fake.client.rpc.mockImplementation((name, args) => name === "request_account_deletion" ? Promise.resolve({ data: null, error: { code: "54000", message: "too many requests, try again tomorrow" } }) : rpc(name, args));
+    await u.click(await screen.findByRole("button", { name: "Request account deletion" }));
+    await screen.findByText(/Too many requests today — please try again tomorrow/);
+    expect(screen.queryByText(/^Deletion requested on/)).toBeNull();
+  }, 15000);
+
   test("cancelling the confirmation records nothing", async () => {
     const u = await renderSignedIn();
     await openSettings(u);
