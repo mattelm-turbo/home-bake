@@ -746,7 +746,7 @@ describe("batch 2", () => {
     expect((main.textContent.match(/local council/gi) || []).length).toBeLessThanOrEqual(2);
   }, 15000);
 
-  // KNOWN BUG (items 32, 33): after requesting deletion, Settings looks unchanged once the
+  // Was KNOWN BUG (items 32, 33), fixed on dev 4b01351: after requesting deletion, Settings looks unchanged once the
   // toast fades (2.5 s), and there is no way to withdraw the request. Show the pending state
   // and a Cancel request button (dev has my_account_deletion_request and cancel_account_deletion).
   test("a deletion request stays visible as pending and can be cancelled (items 32, 33)", async () => {
