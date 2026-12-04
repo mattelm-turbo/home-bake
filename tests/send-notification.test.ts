@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { createHandler, DEFAULT_ALLOWED_ORIGINS, MESSAGE_RATE_LIMIT_PER_HOUR, PENDING_CLAIM_TIMEOUT_MS, type Db, type Order, type Profile, type Message, type Dispute, type PrefKey } from '../supabase/functions/send-notification/handler.ts'
+import { createHandler, DEFAULT_ALLOWED_ORIGINS, DELETION_ALERTS_PER_DAY, MESSAGE_RATE_LIMIT_PER_HOUR, PENDING_CLAIM_TIMEOUT_MS, type Db, type Order, type Profile, type Message, type Dispute, type PrefKey } from '../supabase/functions/send-notification/handler.ts'
 
 // ─── Fixtures ────────────────────────────────────────────────────────────────
 const BUYER = '11111111-1111-4111-8111-111111111111'
@@ -16,6 +16,7 @@ type World = {
   prefs: Record<string, Partial<Record<PrefKey, boolean>>>
   messages: Record<string, Message>
   disputes: Dispute[]
+  deletionRequests: Record<string, string>
   log: { user_id: string; recipient_id?: string; type: string; dedupe_key: string; status: 'pending' | 'sent'; at: string }[]
 }
 
@@ -30,6 +31,7 @@ function world(): World {
     prefs: {},
     messages: { [MESSAGE]: { id: MESSAGE, order_id: ORDER, sender_id: BUYER, receiver_id: SELLER, body: 'When can I pick up?' } },
     disputes: [{ id: DISPUTE, order_id: ORDER, buyer_id: BUYER, seller_id: SELLER, reason: 'damaged', description: 'Squashed' }],
+    deletionRequests: {},
     log: [],
   }
 }
@@ -41,6 +43,8 @@ function fakeDb(w: World): Db {
     getPref: async (id, key) => (w.prefs[id] ? w.prefs[id][key] !== false : null),
     getMessage: async id => w.messages[id] ?? null,
     getLatestDispute: async (orderId, buyerId) => w.disputes.filter(d => d.order_id === orderId && d.buyer_id === buyerId).at(-1) ?? null,
+    getDeletionRequest: async id => w.deletionRequests[id] ?? null,
+    countRecentEmailsOfType: async (type, userId, since) => w.log.filter(l => l.type === type && l.user_id === userId && l.at >= since).length,
     countRecentMessageEmails: async (senderId, recipientId, since) =>
       w.log.filter(l => l.type === 'new_message' && l.user_id === senderId && l.recipient_id === recipientId && l.at >= since).length,
     claimEmail: async (entry, staleBefore) => {
@@ -58,8 +62,8 @@ const resendReply = (body: unknown = { id: 'em_1' }, status = 200) =>
   vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify(body), { status }))
 
 // Tokens are just user ids in these tests.
-function setup({ w = world(), fetchImpl = resendReply() } = {}) {
-  const handler = createHandler({ apiKey: 'test-key', db: fakeDb(w), getUserId: async t => (w.profiles[t] ? t : null), fetchImpl, from: 'HomeBaked <n@example.com>', appUrl: SITE })
+function setup({ w = world(), fetchImpl = resendReply(), ownerAlertEmail = 'owner@example.com' } = {}) {
+  const handler = createHandler({ apiKey: 'test-key', db: fakeDb(w), getUserId: async t => (w.profiles[t] ? t : null), fetchImpl, from: 'HomeBaked <n@example.com>', ownerAlertEmail, appUrl: SITE })
   const call = (as: string | null, body: unknown, init: RequestInit = {}) => handler(new Request('https://fn.local/send-notification', {
     method: 'POST',
     headers: { Origin: SITE, ...(as ? { Authorization: `Bearer ${as}` } : {}) },
@@ -471,5 +475,70 @@ describe('send-notification: configuration (hotfix)', () => {
       allowedOrigins: [...DEFAULT_ALLOWED_ORIGINS, 'http://localhost:5173'] })
     const res = await handler(new Request('https://fn.local/x', { method: 'OPTIONS', headers: { Origin: 'http://localhost:5173' } }))
     expect(res.headers.get('Access-Control-Allow-Origin')).toBe('http://localhost:5173')
+  })
+})
+
+// ─── Batch 28-37, item 3(c): owner alert for a deletion request ─────────────
+describe('send-notification: account deletion alert', () => {
+  const REQUESTED = '2026-12-04T06:00:00.000Z'
+
+  it("emails the owner address (not the user) with the user's details and the 30-day date", async () => {
+    const t = setup()
+    t.w.deletionRequests[BUYER] = REQUESTED
+    const res = await t.call(BUYER, { type: 'account_deletion' })
+    expect(res.status).toBe(200)
+    expect(t.sent()).toHaveLength(1)
+    const [mail] = t.sent()
+    expect(mail.to).toBe('owner@example.com')
+    expect(mail.html).toContain('buyer@example.com')
+    expect(mail.html).toContain(BUYER)
+    expect(mail.html).toContain('3 January 2027')
+  })
+
+  it('ignores a "to" from the browser', async () => {
+    const t = setup()
+    t.w.deletionRequests[BUYER] = REQUESTED
+    await t.call(BUYER, { type: 'account_deletion', to: 'victim@example.com', user_id: SELLER })
+    expect(t.sent().map(e => e.to)).toEqual(['owner@example.com'])
+    expect(t.sent()[0].html).not.toContain('ann@example.com')
+  })
+
+  it('refuses when the caller has no pending request (404) and sends nothing', async () => {
+    const t = setup()
+    expect((await t.call(BUYER, { type: 'account_deletion' })).status).toBe(404)
+    expect(t.fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('alerts once per request, and again after cancel and a new request', async () => {
+    const t = setup()
+    t.w.deletionRequests[BUYER] = REQUESTED
+    await t.call(BUYER, { type: 'account_deletion' })
+    expect(await (await t.call(BUYER, { type: 'account_deletion' })).json()).toMatchObject({ duplicate: true })
+    t.w.deletionRequests[BUYER] = '2026-12-04T07:00:00.000Z'
+    expect((await t.call(BUYER, { type: 'account_deletion' })).status).toBe(200)
+    expect(t.fetchImpl).toHaveBeenCalledTimes(2)
+  })
+
+  it(`stops after ${DELETION_ALERTS_PER_DAY} alerts a day for one user (429)`, async () => {
+    const t = setup()
+    for (let i = 0; i < DELETION_ALERTS_PER_DAY; i++) t.w.log.push({ user_id: BUYER, recipient_id: BUYER, type: 'account_deletion', dedupe_key: `d${i}`, status: 'sent', at: new Date().toISOString() })
+    t.w.deletionRequests[BUYER] = REQUESTED
+    expect((await t.call(BUYER, { type: 'account_deletion' })).status).toBe(429)
+    expect(t.fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('sends nothing without OWNER_ALERT_EMAIL (503)', async () => {
+    const t = setup({ ownerAlertEmail: '  ' })
+    t.w.deletionRequests[BUYER] = REQUESTED
+    expect((await t.call(BUYER, { type: 'account_deletion' })).status).toBe(503)
+    expect(t.fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('escapes the name in the owner email', async () => {
+    const t = setup()
+    t.w.profiles[BUYER].name = '<img src=x onerror=alert(1)>'
+    t.w.deletionRequests[BUYER] = REQUESTED
+    await t.call(BUYER, { type: 'account_deletion' })
+    expect(t.sent()[0].html).not.toContain('<img')
   })
 })
