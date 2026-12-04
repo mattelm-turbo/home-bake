@@ -545,3 +545,98 @@ describe("account deletion (hotfix)", () => {
     expect(fake.db.account_deletion_requests).toBeUndefined();
   }, 15000);
 });
+
+describe("hotfix failure paths (QA)", () => {
+  const fresh = { id: "fresh-2", email: "fresh2@test.dev", first_name: "Fay", last_name: "F", name: "Fay F",
+    phone: "0400000002", address: "3 Test St, Perth WA 6000", suburb: "Perth", state: "WA", postcode: "6000" };
+  const denied = { data: null, error: { code: "42501", message: "permission denied" } };
+  // A write that fails: awaitable, and chainable through .eq() and .select().
+  const failing = () => { const b = { eq: () => b, select: () => b, then: (res, rej) => Promise.resolve(denied).then(res, rej) }; return b; };
+  // Makes the next writes to `table` (insert or update, as named) fail like a refused grant.
+  function failWrites(table, ops) {
+    const from = fake.client.from;
+    fake.client.from = t => {
+      const b = from(t);
+      if (t !== table) return b;
+      for (const op of ops) b[op] = () => failing();
+      return b;
+    };
+  }
+  async function toGoLive(u) {
+    await u.click(screen.getByRole("button", { name: /Sell/ }));
+    await u.click(await screen.findByRole("checkbox", { name: /notify my local council/ }));
+    const start = await screen.findByRole("button", { name: "Get Started" });
+    await waitFor(() => expect(start.disabled).toBe(false));
+    await u.click(start);
+    await u.click(screen.getByRole("button", { name: /Add First Item/ }));
+    await u.type(screen.getByPlaceholderText("e.g. Lemon Drizzle Cake"), "Anzac Biscuits");
+    await u.type(screen.getByPlaceholderText("$"), "5");
+    // The tick carries over from "Before you sell".
+    expect(screen.getByRole("checkbox", { name: /notify my local council/ }).checked).toBe(true);
+    const goLive = screen.getByRole("button", { name: "Go Live!" });
+    expect(goLive.disabled).toBe(false);
+    return goLive;
+  }
+
+  test("Go Live stops if the profile save fails: no item, no declaration, no \"You're live\" (item 23)", async () => {
+    seed({ profiles: [buyer, nearSeller, farSeller, fresh] });
+    const u = await renderSignedIn(fresh);
+    const goLive = await toGoLive(u);
+    failWrites("profiles", ["update", "insert"]);
+    await u.click(goLive);
+    await screen.findByText(/Error saving/);
+    expect(screen.queryByText(/You're live/)).toBeNull();
+    expect(fake.db.menu_items.some(m => m.seller_id === fresh.id)).toBe(false);
+    expect(fake.db.profiles.find(p => p.id === fresh.id).council_declared_at).toBeFalsy();
+  }, 20000);
+
+  // KNOWN BUG (item 23): Go Live checks saveProfile's result but not addMenuItem's. If the
+  // first item fails to save, the seller still sees "You're live! 🎉" with nothing listed.
+  // Fix: stop when addMenuItem returns false (its own error toast stays). Then flip to `test`.
+  test.fails("KNOWN BUG (item 23): Go Live says nothing about going live if the first item fails to save", async () => {
+    seed({ profiles: [buyer, nearSeller, farSeller, fresh] });
+    const u = await renderSignedIn(fresh);
+    const goLive = await toGoLive(u);
+    failWrites("menu_items", ["insert"]);
+    await u.click(goLive);
+    await waitFor(() => expect(fake.db.profiles.find(p => p.id === fresh.id).council_declared_at).toBeTruthy());
+    await new Promise(r => setTimeout(r, 300)); // let Go Live finish
+    expect(fake.db.menu_items.some(m => m.seller_id === fresh.id)).toBe(false);
+    expect(screen.queryByText(/You're live/)).toBeNull();
+  }, 20000);
+
+  test("an existing seller whose declaration fails to save stays on the declaration step (item 23)", async () => {
+    const u = await renderSignedIn(nearSeller);
+    await u.click(screen.getByRole("button", { name: /Sell/ }));
+    await u.click(await screen.findByRole("checkbox", { name: /notify my local council/ }));
+    const save = screen.getByRole("button", { name: "Save and continue" });
+    await waitFor(() => expect(save.disabled).toBe(false));
+    failWrites("profiles", ["update"]);
+    await u.click(save);
+    await screen.findByText(/Couldn't save — please try again/);
+    expect(screen.queryByText("Your Kitchen")).toBeNull();
+    expect(screen.getByRole("button", { name: "Save and continue" })).toBeTruthy();
+    expect(fake.db.profiles.find(p => p.id === nearSeller.id).council_declared_at).toBeFalsy();
+  }, 15000);
+
+  test("a declared seller goes straight to Your Kitchen (item 23)", async () => {
+    seed({ profiles: [buyer, { ...nearSeller, council_declared_at: "2026-12-01T00:00:00Z" }, farSeller] });
+    const u = await renderSignedIn(nearSeller);
+    await u.click(screen.getByRole("button", { name: /Sell/ }));
+    expect(await screen.findByText("Your Kitchen")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Save and continue" })).toBeNull();
+  }, 15000);
+
+  test("a failed deletion request shows an error, not \"Request received\" (item 24)", async () => {
+    const u = await renderSignedIn();
+    await u.click(screen.getAllByText("Account")[0]);
+    await u.click(await screen.findByRole("button", { name: /Settings/ }));
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const rpc = fake.client.rpc.getMockImplementation();
+    fake.client.rpc.mockImplementation((name, args) => name === "request_account_deletion" ? failing() : rpc(name, args));
+    await u.click(await screen.findByRole("button", { name: "Request account deletion" }));
+    await screen.findByText(/Couldn't send your request — please try again/);
+    expect(screen.queryByText(/Request received/)).toBeNull();
+    expect(fake.db.account_deletion_requests).toBeUndefined();
+  }, 15000);
+});
