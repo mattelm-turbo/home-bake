@@ -691,11 +691,9 @@ describe("hotfix failure paths (QA)", () => {
   }, 15000);
 });
 
-// Batch 2 (backlog items 32-36). Each is a known bug today: it passes while the bug is there.
-// When the Developer marks an item done, flip its test.fails to test (adjust names or wording to
-// what was built, not the assertion's intent).
-// Fixed in batch 2 (dev 4b01351 and after); kept as regression tests.
-describe("batch 2 known bugs", () => {
+// Batch 2 (backlog items 32-36). Written as known bugs before the fix; all fixed on dev
+// (32-35 at 4b01351, 36 at 94c9709).
+describe("batch 2", () => {
   const newSeller = { id: "fresh-3", email: "fresh3@test.dev", first_name: "Gina", last_name: "Longsurname", name: "Gina Longsurname",
     phone: "0400000003", address: "4 Test St, Perth WA 6000", suburb: "Perth", state: "WA", postcode: "6000" };
   async function startOnboarding(u) {
@@ -708,7 +706,7 @@ describe("batch 2 known bugs", () => {
 
   // KNOWN BUG (item 34): a new seller declares on "Before you sell", then sees the same
   // checkbox again, already ticked, on the First Item step. Ask once.
-  test("KNOWN BUG (item 34): a new seller is asked for the council declaration only once", async () => {
+  test("a new seller is asked for the council declaration only once (item 34)", async () => {
     seed({ profiles: [buyer, nearSeller, farSeller, newSeller] });
     const u = await renderSignedIn(newSeller);
     await startOnboarding(u);
@@ -719,17 +717,16 @@ describe("batch 2 known bugs", () => {
 
   // KNOWN BUG (item 35): onboarding prefills the public display name with the full name.
   // Buyers see this name, so prefill the first name only.
-  test("KNOWN BUG (item 35): onboarding prefills the display name with the first name only", async () => {
+  test("onboarding prefills the display name with the first name only (item 35)", async () => {
     seed({ profiles: [buyer, nearSeller, farSeller, newSeller] });
     const u = await renderSignedIn(newSeller);
     await startOnboarding(u);
     expect((await screen.findByPlaceholderText("e.g. Sarah")).value).toBe("Gina");
   }, 20000);
 
-  // KNOWN BUG (item 36): the gate says "notify your local council" in its heading, body,
-  // reminder and checkbox. Say it once in the text, plus the checkbox. (A proxy for "say it
-  // once": if the PM approves different wording, keep the intent, at most two mentions.)
-  test("KNOWN BUG (item 36): the Before you sell gate mentions the local council at most twice", async () => {
+  // Item 36: the gate says "local council" once in the text plus the checkbox (fixed at
+  // dev 94c9709: heading "Council notification").
+  test("the Before you sell gate mentions the local council at most twice (item 36)", async () => {
     seed({ profiles: [buyer, nearSeller, farSeller, newSeller] });
     const u = await renderSignedIn(newSeller);
     await u.click(screen.getByRole("button", { name: /Sell/ }));
@@ -741,7 +738,7 @@ describe("batch 2 known bugs", () => {
   // KNOWN BUG (items 32, 33): after requesting deletion, Settings looks unchanged once the
   // toast fades (2.5 s), and there is no way to withdraw the request. Show the pending state
   // and a Cancel request button (dev has my_account_deletion_request and cancel_account_deletion).
-  test("KNOWN BUG (items 32, 33): a deletion request stays visible as pending and can be cancelled", async () => {
+  test("a deletion request stays visible as pending and can be cancelled (items 32, 33)", async () => {
     const u = await renderSignedIn();
     await u.click(screen.getAllByText("Account")[0]);
     await u.click(await screen.findByRole("button", { name: /Settings/ }));
