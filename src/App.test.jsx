@@ -476,7 +476,7 @@ describe("known bugs (fix, then change test.fails → test)", () => {
     const u = await renderSignedIn(fresh);
     await u.click(screen.getByRole("button", { name: /Sell/ }));
     await screen.findByText(/environmental health team/);
-    expect(screen.getByText("Next: set up your kitchen and add your first item")).toBeTruthy();
+    expect(screen.getByText("Next: set up your kitchen and add your first item.")).toBeTruthy();
     expect(screen.getByRole("checkbox", { name: /notify my local council/ })).toBeTruthy();
   }, 15000);
 
@@ -519,7 +519,7 @@ describe("known bugs (fix, then change test.fails → test)", () => {
     expect(await screen.findByText("Your Kitchen")).toBeTruthy();
     expect(fake.db.profiles.find(p => p.id === nearSeller.id).council_declared_at).toBeTruthy();
     expect(fake.calls.filter(c => c.table === "rpc:declare_council")).toHaveLength(1);
-    expect(screen.queryByText("Next: set up your kitchen and add your first item")).toBeNull();
+    expect(screen.queryByText("Next: set up your kitchen and add your first item.")).toBeNull();
     expect(fake.db.menu_items.find(m => m.id === lamington.id).active).toBe(true);
   }, 15000);
 });
@@ -571,6 +571,7 @@ describe("account deletion (hotfix)", () => {
     await screen.findByText(/Deletion request cancelled/);
     expect(fake.db.account_deletion_requests).toEqual([]);
     expect(screen.queryByText(/^Deletion requested on/)).toBeNull();
+    expect(fake.client.functions.invoke).toHaveBeenCalledWith("send-notification", { body: { type: "account_deletion_cancelled" } });
     expect(await screen.findByRole("button", { name: "Request account deletion" })).toBeTruthy();
   }, 15000);
 
