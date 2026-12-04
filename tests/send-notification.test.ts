@@ -418,5 +418,6 @@ describe('send-notification: follow-ups', () => {
     expect(t.sent().find(e => e.to === 'buyer@example.com')?.subject).toBe('🧾 Order received — HomeBaked')
   })
 
-  it.todo('KNOWN BUG (doc item 4/9): item names in new-order emails come from menu_items, not the buyer')
+  // Item 9: place_order names and prices every line from menu_items, so new-order emails
+  // show the menu name. Checked in the database by supabase/tests/items_8_9_place_order.sql.
 })
