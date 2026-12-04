@@ -9,6 +9,9 @@ import {
   newOrderSellerEmail, orderReceivedBuyerEmail, statusEmail, newMessageEmail, disputeEmail, type Email,
 } from "./templates.ts";
 
+// Defaults only: production and dev set EMAIL_FROM and APP_URL. HomeBaked hasn't bought a
+// domain yet, so homebaked.com.au is a placeholder. Links use APP_URL (hosts we control).
+// TODO(domain): update DEFAULT_FROM once the domain is bought and verified in Resend.
 export const DEFAULT_FROM = "HomeBaked <notifications@homebaked.com.au>";
 export const DEFAULT_APP_URL = "https://home-bake.pages.dev";
 export const DEFAULT_ALLOWED_ORIGINS = [

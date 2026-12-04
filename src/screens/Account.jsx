@@ -3,7 +3,7 @@ import { AppCtx } from "../appContext.js";
 import { notify } from "../lib/email.js";
 import { nextStatuses, reportIssue, resolveDispute, updateOrderStatus } from "../lib/orders.js";
 import { supabase } from "../supabaseClient";
-import { COMPLETED_PAGE_SIZE, ic, t } from "../theme.js";
+import { COMPLETED_PAGE_SIZE, deleteAccountMessage, ic, t } from "../theme.js";
 import { I, OrderCardSkeleton } from "../ui.jsx";
 
 export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileHeader,money,profile,s,session,setTab,setView,showError,showToast}=useContext(AppCtx);
@@ -219,7 +219,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
           <div style={{...s.card,padding:20}}>
             <div style={{fontWeight:700,fontSize:16,marginBottom:4,color:t.no}}>Danger zone</div>
             <div style={{fontSize:13,color:t.mut,marginBottom:12}}>Permanently delete your account and all associated data.</div>
-            <button onClick={()=>{if(window.confirm("Are you sure you want to delete your account? This cannot be undone.")){showToast("Please contact support@homebaked.com.au to delete your account");}}} style={{padding:"10px 16px",borderRadius:t.rs,border:`1.5px solid ${t.no}`,background:"transparent",color:t.no,fontWeight:600,fontSize:13,cursor:"pointer"}}>Delete Account</button>
+            <button onClick={()=>{if(window.confirm("Are you sure you want to delete your account? This cannot be undone.")){showToast(deleteAccountMessage());}}} style={{padding:"10px 16px",borderRadius:t.rs,border:`1.5px solid ${t.no}`,background:"transparent",color:t.no,fontWeight:600,fontSize:13,cursor:"pointer"}}>Delete Account</button>
           </div>
         </div>
       </>;
