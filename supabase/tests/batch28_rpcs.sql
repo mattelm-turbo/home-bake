@@ -51,6 +51,10 @@ begin
   if exists (select 1 from pg_class c join pg_namespace ns on ns.oid = c.relnamespace where ns.nspname = 'public' and c.relkind in ('r','p')
              and (has_table_privilege('authenticated', c.oid, 'MAINTAIN') or has_table_privilege('anon', c.oid, 'MAINTAIN'))) then
     raise exception 'FAIL 18: a client role has MAINTAIN on a public table (S-4b)'; end if; n := n + 1;
+  if has_table_privilege('authenticated', 'public.profiles', 'DELETE') or has_table_privilege('anon', 'public.profiles', 'DELETE')
+     or has_table_privilege('authenticated', 'public.email_log', 'INSERT,UPDATE,DELETE') or has_table_privilege('anon', 'public.email_log', 'INSERT,UPDATE,DELETE')
+     or has_table_privilege('authenticated', 'public.waitlist', 'UPDATE,DELETE') or has_table_privilege('anon', 'public.waitlist', 'UPDATE,DELETE') then
+    raise exception 'FAIL 20: unused client writes still granted (20261205000600)'; end if; n := n + 1;
 
   -- 5 cancellations in 24 hours: a new request is refused (20261205000500).
   delete from public.account_deletion_requests where user_id = uid;
