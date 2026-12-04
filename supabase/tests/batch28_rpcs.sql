@@ -1,5 +1,5 @@
 -- Batch 28-37: declare_council() (20261205000100) and the deletion request status/cancel
--- functions (20261205000200), the cancellations log (0300) and S-4 (0400). Runs in a transaction that is rolled back.
+-- functions (20261205000200), the cancellations log (0300), S-4 (0400) and S-4b plus the request limit (0500). Runs in a transaction that is rolled back.
 -- Uses the dev reviewer buyer (acting user) and seller (someone else's request).
 begin;
 do $$
@@ -48,6 +48,19 @@ begin
   if exists (select 1 from pg_class c join pg_namespace ns on ns.oid = c.relnamespace where ns.nspname = 'public' and c.relkind in ('r','p')
              and (has_table_privilege('authenticated', c.oid, 'TRUNCATE') or has_table_privilege('anon', c.oid, 'TRUNCATE'))) then
     raise exception 'FAIL 17: a client role can TRUNCATE a public table (S-4)'; end if; n := n + 1;
+  if exists (select 1 from pg_class c join pg_namespace ns on ns.oid = c.relnamespace where ns.nspname = 'public' and c.relkind in ('r','p')
+             and (has_table_privilege('authenticated', c.oid, 'MAINTAIN') or has_table_privilege('anon', c.oid, 'MAINTAIN'))) then
+    raise exception 'FAIL 18: a client role has MAINTAIN on a public table (S-4b)'; end if; n := n + 1;
+
+  -- 5 cancellations in 24 hours: a new request is refused (20261205000500).
+  delete from public.account_deletion_requests where user_id = uid;
+  insert into public.account_deletion_cancellations (user_id, requested_at) select uid, now() from generate_series(1, 5);
+  perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  denied := false;
+  begin perform public.request_account_deletion(); exception when sqlstate '54000' then denied := true; end;
+  if not denied then raise exception 'FAIL 19: request allowed after 5 cancellations in a day'; end if; n := n + 1;
+  reset role;
   if not exists (select 1 from public.account_deletion_requests where user_id = other) then raise exception 'FAIL 10: cancel removed another user''s request'; end if; n := n + 1;
 
   perform set_config('request.jwt.claims', '', true);

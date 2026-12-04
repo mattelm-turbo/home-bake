@@ -589,6 +589,17 @@ describe("account deletion (hotfix)", () => {
     expect(fake.db.account_deletion_requests).toHaveLength(1);
   }, 15000);
 
+  test("a request refused for too many cancellations says to try tomorrow", async () => {
+    const u = await renderSignedIn();
+    await openSettings(u);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const rpc = fake.client.rpc.getMockImplementation();
+    fake.client.rpc.mockImplementation((name, args) => name === "request_account_deletion" ? Promise.resolve({ data: null, error: { code: "54000", message: "too many requests, try again tomorrow" } }) : rpc(name, args));
+    await u.click(await screen.findByRole("button", { name: "Request account deletion" }));
+    await screen.findByText(/Too many requests today — please try again tomorrow/);
+    expect(screen.queryByText(/^Deletion requested on/)).toBeNull();
+  }, 15000);
+
   test("cancelling the confirmation records nothing", async () => {
     const u = await renderSignedIn();
     await openSettings(u);
@@ -691,11 +702,9 @@ describe("hotfix failure paths (QA)", () => {
   }, 15000);
 });
 
-// Batch 2 (backlog items 32-36). Each is a known bug today: it passes while the bug is there.
-// When the Developer marks an item done, flip its test.fails to test (adjust names or wording to
-// what was built, not the assertion's intent).
-// Fixed in batch 2 (dev 4b01351 and after); kept as regression tests.
-describe("batch 2 known bugs", () => {
+// Batch 2 (backlog items 32-36). Written as known bugs before the fix; all fixed on dev
+// (32-35 at 4b01351, 36 at 94c9709).
+describe("batch 2", () => {
   const newSeller = { id: "fresh-3", email: "fresh3@test.dev", first_name: "Gina", last_name: "Longsurname", name: "Gina Longsurname",
     phone: "0400000003", address: "4 Test St, Perth WA 6000", suburb: "Perth", state: "WA", postcode: "6000" };
   async function startOnboarding(u) {
@@ -706,7 +715,7 @@ describe("batch 2 known bugs", () => {
     await u.click(start);
   }
 
-  // Was KNOWN BUG (item 34), fixed on dev 4b01351: a new seller declares on "Before you sell", then sees the same
+  // KNOWN BUG (item 34): a new seller declares on "Before you sell", then sees the same
   // checkbox again, already ticked, on the First Item step. Ask once.
   test("a new seller is asked for the council declaration only once (item 34)", async () => {
     seed({ profiles: [buyer, nearSeller, farSeller, newSeller] });
@@ -717,7 +726,7 @@ describe("batch 2 known bugs", () => {
     expect(screen.queryByRole("checkbox", { name: /notify my local council/ })).toBeNull();
   }, 20000);
 
-  // Was KNOWN BUG (item 35), fixed on dev 4b01351: onboarding prefills the public display name with the full name.
+  // KNOWN BUG (item 35): onboarding prefills the public display name with the full name.
   // Buyers see this name, so prefill the first name only.
   test("onboarding prefills the display name with the first name only (item 35)", async () => {
     seed({ profiles: [buyer, nearSeller, farSeller, newSeller] });
@@ -726,9 +735,8 @@ describe("batch 2 known bugs", () => {
     expect((await screen.findByPlaceholderText("e.g. Sarah")).value).toBe("Gina");
   }, 20000);
 
-  // Was KNOWN BUG (item 36), fixed on dev 94c9709 (heading "Council notification"): the gate said "notify your local council" in its heading, body,
-  // reminder and checkbox. Say it once in the text, plus the checkbox. (A proxy for "say it
-  // once": if the PM approves different wording, keep the intent, at most two mentions.)
+  // Item 36: the gate says "local council" once in the text plus the checkbox (fixed at
+  // dev 94c9709: heading "Council notification").
   test("the Before you sell gate mentions the local council at most twice (item 36)", async () => {
     seed({ profiles: [buyer, nearSeller, farSeller, newSeller] });
     const u = await renderSignedIn(newSeller);
@@ -738,10 +746,10 @@ describe("batch 2 known bugs", () => {
     expect((main.textContent.match(/local council/gi) || []).length).toBeLessThanOrEqual(2);
   }, 15000);
 
-  // Was KNOWN BUG (items 32, 33), fixed on dev 4b01351: after requesting deletion, Settings looks unchanged once the
+  // KNOWN BUG (items 32, 33): after requesting deletion, Settings looks unchanged once the
   // toast fades (2.5 s), and there is no way to withdraw the request. Show the pending state
   // and a Cancel request button (dev has my_account_deletion_request and cancel_account_deletion).
-  test("a deletion request stays visible as pending and can be cancelled", async () => {
+  test("a deletion request stays visible as pending and can be cancelled (items 32, 33)", async () => {
     const u = await renderSignedIn();
     await u.click(screen.getAllByText("Account")[0]);
     await u.click(await screen.findByRole("button", { name: /Settings/ }));
