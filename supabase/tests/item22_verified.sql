@@ -1,7 +1,7 @@
 -- Database checks for backlog item 22 (migration 20261203000200): the self-awarded
 -- ✓ verified badge is gone.
 --   * A signed-in seller can't set verified on their own profile (insert or update).
---   * A seller can record council_declared_at on their own row.
+--   * A seller can record council_declared_at on their own row (through declare_council()).
 --   * Other signed-in users can't read council_declared_at.
 --   * No existing profile is marked verified.
 -- Run against homebake-dev, e.g. in the SQL editor. Uses throwaway users, rolls back,
@@ -34,16 +34,15 @@ do $$ begin
 exception when insufficient_privilege then
   insert into t_checks values ('seller cannot upsert verified', true);
 end $$;
-do $$
-declare n int;
-begin
-  update public.profiles set council_declared_at = now() where id = '22220000-0000-4000-8000-000000000001';
-  get diagnostics n = row_count;
-  insert into t_checks values ('seller can record council_declared_at on own row', n = 1);
-exception when others then
-  insert into t_checks values ('seller can record council_declared_at on own row', false);
+-- Since item 28 (migration 20261205000100) the declaration is recorded through
+-- declare_council(), which stamps the server's time; direct writes are refused.
+do $$ begin
+  perform public.declare_council();
+exception when others then null;
 end $$;
 reset role;
+insert into t_checks select 'seller can record council_declared_at on own row', council_declared_at is not null
+  from public.profiles where id = '22220000-0000-4000-8000-000000000001';
 
 -- As another signed-in user.
 select set_config('request.jwt.claims', '{"sub":"22220000-0000-4000-8000-000000000002","role":"authenticated"}', true);

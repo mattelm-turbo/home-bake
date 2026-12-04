@@ -173,6 +173,22 @@ export function createFakeSupabase(initial = {}) {
           if (!reqs.some(r => r.user_id === session.user.id)) reqs.push({ user_id: session.user.id, requested_at: new Date().toISOString() });
           return { data: reqs.find(r => r.user_id === session.user.id).requested_at, error: null };
         }
+        // Batch 2 (items 28, 32), as on dev (migrations 20261205000100 and 0200).
+        if (name === "declare_council") {
+          if (!session) return { data: null, error: { code: "28000", message: "sign in required" } };
+          const me = db.profiles.find(p => p.id === session.user.id);
+          if (me) me.council_declared_at = new Date().toISOString();
+          return { data: me?.council_declared_at ?? null, error: null };
+        }
+        if (name === "my_account_deletion_request") {
+          const r = session && (db.account_deletion_requests || []).find(x => x.user_id === session.user.id);
+          return { data: r ? r.requested_at : null, error: null };
+        }
+        if (name === "cancel_account_deletion") {
+          if (!session) return { data: null, error: { code: "28000", message: "sign in required" } };
+          db.account_deletion_requests = (db.account_deletion_requests || []).filter(r => r.user_id !== session.user.id);
+          return { data: null, error: null };
+        }
         if (name !== "get_my_profile") return { data: null, error: { message: `unknown rpc ${name}` } };
         const rows = session ? db.profiles.filter(p => p.id === session.user.id) : [];
         return { data: maybe ? rows[0] ?? null : rows, error: null };

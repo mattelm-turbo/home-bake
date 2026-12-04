@@ -639,3 +639,67 @@ describe("hotfix failure paths (QA)", () => {
     expect(fake.db.account_deletion_requests).toBeUndefined();
   }, 15000);
 });
+
+// Batch 2 (backlog items 32-36). Each is a known bug today: it passes while the bug is there.
+// When the Developer marks an item done, flip its test.fails to test (adjust names or wording to
+// what was built, not the assertion's intent).
+describe("batch 2 known bugs", () => {
+  const newSeller = { id: "fresh-3", email: "fresh3@test.dev", first_name: "Gina", last_name: "Longsurname", name: "Gina Longsurname",
+    phone: "0400000003", address: "4 Test St, Perth WA 6000", suburb: "Perth", state: "WA", postcode: "6000" };
+  async function startOnboarding(u) {
+    await u.click(screen.getByRole("button", { name: /Sell/ }));
+    await u.click(await screen.findByRole("checkbox", { name: /notify my local council/ }));
+    const start = await screen.findByRole("button", { name: "Get Started" });
+    await waitFor(() => expect(start.disabled).toBe(false));
+    await u.click(start);
+  }
+
+  // KNOWN BUG (item 34): a new seller declares on "Before you sell", then sees the same
+  // checkbox again, already ticked, on the First Item step. Ask once.
+  test.fails("KNOWN BUG (item 34): a new seller is asked for the council declaration only once", async () => {
+    seed({ profiles: [buyer, nearSeller, farSeller, newSeller] });
+    const u = await renderSignedIn(newSeller);
+    await startOnboarding(u);
+    await u.click(screen.getByRole("button", { name: /Add First Item/ }));
+    await screen.findByPlaceholderText("e.g. Lemon Drizzle Cake");
+    expect(screen.queryByRole("checkbox", { name: /notify my local council/ })).toBeNull();
+  }, 20000);
+
+  // KNOWN BUG (item 35): onboarding prefills the public display name with the full name.
+  // Buyers see this name, so prefill the first name only.
+  test.fails("KNOWN BUG (item 35): onboarding prefills the display name with the first name only", async () => {
+    seed({ profiles: [buyer, nearSeller, farSeller, newSeller] });
+    const u = await renderSignedIn(newSeller);
+    await startOnboarding(u);
+    expect(screen.getByPlaceholderText("e.g. Sarah").value).toBe("Gina");
+  }, 20000);
+
+  // KNOWN BUG (item 36): the gate says "notify your local council" in its heading, body,
+  // reminder and checkbox. Say it once in the text, plus the checkbox. (A proxy for "say it
+  // once": if the PM approves different wording, keep the intent, at most two mentions.)
+  test.fails("KNOWN BUG (item 36): the Before you sell gate mentions the local council at most twice", async () => {
+    seed({ profiles: [buyer, nearSeller, farSeller, newSeller] });
+    const u = await renderSignedIn(newSeller);
+    await u.click(screen.getByRole("button", { name: /Sell/ }));
+    await screen.findByRole("checkbox", { name: /notify my local council/ });
+    const main = screen.getByText("Before you sell").closest("div").parentElement;
+    expect((main.textContent.match(/local council/gi) || []).length).toBeLessThanOrEqual(2);
+  }, 15000);
+
+  // KNOWN BUG (items 32, 33): after requesting deletion, Settings looks unchanged once the
+  // toast fades (2.5 s), and there is no way to withdraw the request. Show the pending state
+  // and a Cancel request button (dev has my_account_deletion_request and cancel_account_deletion).
+  test.fails("KNOWN BUG (items 32, 33): a deletion request stays visible as pending and can be cancelled", async () => {
+    const u = await renderSignedIn();
+    await u.click(screen.getAllByText("Account")[0]);
+    await u.click(await screen.findByRole("button", { name: /Settings/ }));
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    await u.click(await screen.findByRole("button", { name: "Request account deletion" }));
+    await screen.findByText(/Request received/);
+    await new Promise(r => setTimeout(r, 3000)); // the toast has gone
+    expect(screen.getByText(/Deletion requested/i)).toBeTruthy();
+    await u.click(screen.getByRole("button", { name: /Cancel request/i }));
+    await waitFor(() => expect(fake.db.account_deletion_requests).toEqual([]));
+    expect(await screen.findByRole("button", { name: "Request account deletion" })).toBeTruthy();
+  }, 20000);
+});
