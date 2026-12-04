@@ -63,11 +63,3 @@ export const mkCss=bp=>{const mob=bp.mobile,px=mob?16:bp.tablet?24:32;return{
   tag:{display:"inline-block",padding:"2px 8px",borderRadius:6,fontSize:11,background:"#fef3c7",color:"#92400e",marginRight:4,marginBottom:4},
   tip:{padding:"12px 14px",borderRadius:t.rs,fontSize:12,lineHeight:1.5},px,mob};};
 
-// Support contact shown to users. HomeBaked hasn't bought a domain yet, so there is no
-// support address: set VITE_SUPPORT_EMAIL once there is one. Never hardcode an address at
-// a domain we don't own: mail to it would reach whoever registers that domain.
-// TODO(domain): set VITE_SUPPORT_EMAIL in Cloudflare Pages once the domain is bought.
-export const SUPPORT_EMAIL = import.meta.env.VITE_SUPPORT_EMAIL || "";
-export const deleteAccountMessage = () => SUPPORT_EMAIL
-  ? `Please contact ${SUPPORT_EMAIL} to delete your account`
-  : "Account deletion isn't available in the app yet. Please contact the HomeBaked team and we'll delete it for you.";

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { createHandler, MESSAGE_RATE_LIMIT_PER_HOUR, PENDING_CLAIM_TIMEOUT_MS, type Db, type Order, type Profile, type Message, type Dispute, type PrefKey } from '../supabase/functions/send-notification/handler.ts'
+import { createHandler, DEFAULT_ALLOWED_ORIGINS, MESSAGE_RATE_LIMIT_PER_HOUR, PENDING_CLAIM_TIMEOUT_MS, type Db, type Order, type Profile, type Message, type Dispute, type PrefKey } from '../supabase/functions/send-notification/handler.ts'
 
 // ─── Fixtures ────────────────────────────────────────────────────────────────
 const BUYER = '11111111-1111-4111-8111-111111111111'
@@ -420,4 +420,56 @@ describe('send-notification: follow-ups', () => {
 
   // Item 9: place_order names and prices every line from menu_items, so new-order emails
   // show the menu name. Checked in the database by supabase/tests/items_8_9_place_order.sql.
+})
+
+// ─── Hotfix: no built-in sender, no localhost in the default origins ─────────────
+describe('send-notification: configuration (hotfix)', () => {
+  const noSender = (w = world(), fetchImpl = resendReply()) => {
+    const handler = createHandler({ apiKey: 'k', db: fakeDb(w), getUserId: async t => (w.profiles[t] ? t : null), fetchImpl, appUrl: SITE })
+    const call = (as: string, body: unknown) => handler(new Request('https://fn.local/x', { method: 'POST', headers: { Origin: SITE, Authorization: `Bearer ${as}` }, body: JSON.stringify(body) }))
+    return { w, fetchImpl, call }
+  }
+
+  it('with no EMAIL_FROM, logs an error and sends nothing', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const t = noSender()
+    const res = await t.call(BUYER, { type: 'new_order', order_id: ORDER })
+    expect(res.status).toBe(503)
+    expect(t.fetchImpl).not.toHaveBeenCalled()
+    expect(err).toHaveBeenCalledWith(expect.stringMatching(/EMAIL_FROM is not set/), expect.anything())
+  })
+
+  it('with no EMAIL_FROM, claims nothing, so the email can go out once it is set', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const t = noSender()
+    await t.call(BUYER, { type: 'new_order', order_id: ORDER })
+    expect(t.w.log).toEqual([])
+    const later = setup({ w: t.w })
+    expect((await later.call(BUYER, { type: 'new_order', order_id: ORDER })).status).toBe(200)
+    expect(later.sent()).toHaveLength(2)
+  })
+
+  it('an empty EMAIL_FROM counts as missing', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const w = world(); const fetchImpl = resendReply()
+    const handler = createHandler({ apiKey: 'k', db: fakeDb(w), getUserId: async t => t, fetchImpl, from: '' })
+    const res = await handler(new Request('https://fn.local/x', { method: 'POST', headers: { Authorization: `Bearer ${BUYER}` }, body: JSON.stringify({ type: 'new_order', order_id: ORDER }) }))
+    expect(res.status).toBe(503)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('the default CORS origins are the production and dev sites only (D-3)', async () => {
+    expect(DEFAULT_ALLOWED_ORIGINS).toEqual(['https://home-bake.pages.dev', 'https://dev.home-bake.pages.dev'])
+    const t = setup()
+    const res = await t.handler(new Request('https://fn.local/x', { method: 'OPTIONS', headers: { Origin: 'http://localhost:5173' } }))
+    expect(res.headers.get('Access-Control-Allow-Origin')).not.toBe('http://localhost:5173')
+  })
+
+  it('localhost is still allowed when ALLOWED_ORIGINS lists it', async () => {
+    const w = world()
+    const handler = createHandler({ apiKey: 'k', db: fakeDb(w), getUserId: async t => t, from: 'x <x@example.com>',
+      allowedOrigins: [...DEFAULT_ALLOWED_ORIGINS, 'http://localhost:5173'] })
+    const res = await handler(new Request('https://fn.local/x', { method: 'OPTIONS', headers: { Origin: 'http://localhost:5173' } }))
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe('http://localhost:5173')
+  })
 })
