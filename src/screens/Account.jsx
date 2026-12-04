@@ -38,8 +38,16 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
     const[reviewedOrderIds,setReviewedOrderIds]=useState([]);
     const msgEndRef=useRef(null);
 
+    // Batch 28-37, item 3: the user's own deletion request (null = none, undefined = loading).
+    const[delReq,setDelReq]=useState(undefined);
+    const[delBusy,setDelBusy]=useState(false);
+    const loadDelReq=async()=>{const{data,error}=await supabase.rpc("my_account_deletion_request");setDelReq(error?null:(data||null));};
+    const fmtDay=d=>new Date(d).toLocaleDateString("en-AU",{day:"numeric",month:"long",year:"numeric"});
+    const deleteBy=d=>new Date(new Date(d).getTime()+30*24*60*60*1000);
+    const requestDeletion=async()=>{if(!window.confirm("Request account deletion? We'll delete your account and your data within 30 days."))return;setDelBusy(true);const{data,error}=await supabase.rpc("request_account_deletion");setDelBusy(false);if(error){showError("Couldn't send your request — please try again");return;}setDelReq(data||new Date().toISOString());notify(supabase,"account_deletion",{});showToast("Request received — we'll delete your account within 30 days");};
+    const cancelDeletion=async()=>{if(!window.confirm("Cancel your account deletion request? Your account will stay open."))return;setDelBusy(true);const{error}=await supabase.rpc("cancel_account_deletion");setDelBusy(false);if(error){showError("Couldn't cancel your request — please try again");return;}setDelReq(null);showToast("Deletion request cancelled");};
     // eslint-disable-next-line react-hooks/immutability, react-hooks/exhaustive-deps -- unchanged since before item 16; the linter only sees it now that this is a module-level component. Effects run after render, when the loaders exist.
-    useEffect(()=>{loadOrders();loadUnread();loadNotifPrefs();},[]);
+    useEffect(()=>{loadOrders();loadUnread();loadNotifPrefs();loadDelReq();},[]);
     // eslint-disable-next-line react-hooks/immutability, react-hooks/exhaustive-deps -- unchanged since before item 16; the linter only sees it now that this is a module-level component. Effects run after render, when the loaders exist.
     useEffect(()=>{if(activeOrder)loadMessages(activeOrder.id);},[activeOrder]);
     useEffect(()=>{msgEndRef.current?.scrollIntoView({behavior:"smooth"});},[messages]);
@@ -218,8 +226,8 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
           </div>
           <div style={{...s.card,padding:20}}>
             <div style={{fontWeight:700,fontSize:16,marginBottom:4,color:t.no}}>Danger zone</div>
-            <div style={{fontSize:13,color:t.mut,marginBottom:12}}>Ask us to delete your account and all associated data. We'll do it within 30 days.</div>
-            <button onClick={async()=>{if(!window.confirm("Request account deletion? We'll delete your account and your data within 30 days."))return;const{error}=await supabase.rpc("request_account_deletion");if(error){showError("Couldn't send your request — please try again");return;}showToast("Request received — we'll delete your account within 30 days");}} style={{padding:"10px 16px",borderRadius:t.rs,border:`1.5px solid ${t.no}`,background:"transparent",color:t.no,fontWeight:600,fontSize:13,cursor:"pointer"}}>Request account deletion</button>
+            {delReq?<div role="status" style={{fontSize:13,lineHeight:1.6,marginBottom:12,padding:12,borderRadius:t.rs,background:"#fef2f2",color:"#7f1d1d"}}>Deletion requested on {fmtDay(delReq)}. We'll delete your account by {fmtDay(deleteBy(delReq))}.</div>:<div style={{fontSize:13,color:t.mut,marginBottom:12}}>Ask us to delete your account and all associated data. We'll do it within 30 days.</div>}
+            {delReq===undefined?null:delReq?<button disabled={delBusy} onClick={cancelDeletion} style={{...{padding:"10px 16px",borderRadius:t.rs,border:`1.5px solid ${t.no}`,background:"transparent",color:t.no,fontWeight:600,fontSize:13,cursor:"pointer"},borderColor:t.bdr,color:t.txt,opacity:delBusy?0.5:1}}>{delBusy?"Cancelling...":"Cancel request"}</button>:<button disabled={delBusy} onClick={requestDeletion} style={{...{padding:"10px 16px",borderRadius:t.rs,border:`1.5px solid ${t.no}`,background:"transparent",color:t.no,fontWeight:600,fontSize:13,cursor:"pointer"},opacity:delBusy?0.5:1}}>{delBusy?"Sending...":"Request account deletion"}</button>}
           </div>
         </div>
       </>;

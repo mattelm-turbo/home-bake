@@ -36,6 +36,16 @@ const db: Db = {
     return check(await admin.from("disputes").select("id,order_id,buyer_id,seller_id,reason,description")
       .eq("order_id", orderId).eq("buyer_id", buyerId).order("created_at", { ascending: false }).limit(1).maybeSingle());
   },
+  async getDeletionRequest(userId) {
+    const row = check(await admin.from("account_deletion_requests").select("requested_at").eq("user_id", userId).maybeSingle()) as { requested_at: string } | null;
+    return row?.requested_at ?? null;
+  },
+  async countRecentEmailsOfType(type, userId, sinceIso) {
+    const { count, error } = await admin.from("email_log").select("id", { count: "exact", head: true })
+      .eq("type", type).eq("user_id", userId).gte("created_at", sinceIso);
+    if (error) throw new Error(error.message);
+    return count ?? 0;
+  },
   async countRecentMessageEmails(senderId, recipientId, sinceIso) {
     const { count, error } = await admin.from("email_log").select("id", { count: "exact", head: true })
       .eq("type", "new_message").eq("user_id", senderId).eq("recipient_id", recipientId).gte("created_at", sinceIso);
@@ -69,6 +79,7 @@ Deno.serve(createHandler({
     return error ? null : data.user?.id ?? null;
   },
   from: (Deno.env.get("EMAIL_FROM") ?? "").trim(),
+  ownerAlertEmail: (Deno.env.get("OWNER_ALERT_EMAIL") ?? "").trim(),
   appUrl: Deno.env.get("APP_URL") || DEFAULT_APP_URL,
   allowedOrigins: origins ? origins.split(",").map(s => s.trim()).filter(Boolean) : DEFAULT_ALLOWED_ORIGINS,
 }));
