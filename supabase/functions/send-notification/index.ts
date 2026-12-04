@@ -2,7 +2,7 @@
 // The service role bypasses RLS, which is what lets this function read the other
 // party's email and notification_prefs; the handler checks the caller is on the order.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { createHandler, type Db, type PrefKey, DEFAULT_ALLOWED_ORIGINS, DEFAULT_APP_URL, DEFAULT_FROM } from "./handler.ts";
+import { createHandler, type Db, type PrefKey, DEFAULT_ALLOWED_ORIGINS, DEFAULT_APP_URL } from "./handler.ts";
 
 const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -68,7 +68,7 @@ Deno.serve(createHandler({
     const { data, error } = await admin.auth.getUser(token);
     return error ? null : data.user?.id ?? null;
   },
-  from: Deno.env.get("EMAIL_FROM") || DEFAULT_FROM,
+  from: (Deno.env.get("EMAIL_FROM") ?? "").trim(),
   appUrl: Deno.env.get("APP_URL") || DEFAULT_APP_URL,
   allowedOrigins: origins ? origins.split(",").map(s => s.trim()).filter(Boolean) : DEFAULT_ALLOWED_ORIGINS,
 }));

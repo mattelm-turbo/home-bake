@@ -9,12 +9,17 @@ import {
   newOrderSellerEmail, orderReceivedBuyerEmail, statusEmail, newMessageEmail, disputeEmail, type Email,
 } from "./templates.ts";
 
-export const DEFAULT_FROM = "HomeBaked <notifications@homebaked.com.au>";
+// The sender comes only from EMAIL_FROM: there is no default. HomeBaked hasn't bought a
+// domain yet, so a built-in address would point at a domain someone else could register.
+// Without a sender the function logs an error and sends nothing (see deliver()).
+// TODO(domain): set EMAIL_FROM to an address at the domain once it is bought and verified.
+// Links in emails use APP_URL, a host we control.
 export const DEFAULT_APP_URL = "https://home-bake.pages.dev";
+// Production and dev sites only. Local development adds http://localhost:5173 through the
+// ALLOWED_ORIGINS setting on the dev project (D-3).
 export const DEFAULT_ALLOWED_ORIGINS = [
   "https://home-bake.pages.dev",
   "https://dev.home-bake.pages.dev",
-  "http://localhost:5173",
 ];
 // Max message emails one person can trigger to the same recipient per hour (item 18).
 // Only new_message is limited: order and dispute emails are already capped by dedupe
@@ -61,6 +66,7 @@ type Deps = {
   db: Db;
   // Returns the user id for a valid access token, or null.
   getUserId: (token: string) => Promise<string | null>;
+  // Sender address from EMAIL_FROM. Missing or empty: nothing is sent.
   from?: string;
   appUrl?: string;
   allowedOrigins?: string[];
@@ -85,7 +91,7 @@ function requireId(body: Record<string, unknown>, key: string): string {
 
 export function createHandler({
   apiKey, db, getUserId,
-  from = DEFAULT_FROM, appUrl = DEFAULT_APP_URL, allowedOrigins = DEFAULT_ALLOWED_ORIGINS,
+  from = "", appUrl = DEFAULT_APP_URL, allowedOrigins = DEFAULT_ALLOWED_ORIGINS,
   fetchImpl = fetch, now = () => new Date(),
 }: Deps) {
   const corsFor = (req: Request): Record<string, string> => {
@@ -175,6 +181,12 @@ export function createHandler({
   // Claim, send, then record success. A failed send releases the claim, so calling the
   // same event again retries only the emails that did not go out.
   async function deliver(job: Job, callerId: string, type: string) {
+    // No sender configured: send nothing and claim nothing, so the email can still go out
+    // once EMAIL_FROM is set and the event is sent again.
+    if (!from.trim()) {
+      console.error("EMAIL_FROM is not set: not sending", job.key);
+      return { status: 503, skipped: "no_sender" };
+    }
     const staleBefore = new Date(now().getTime() - PENDING_CLAIM_TIMEOUT_MS).toISOString();
     if (!(await db.claimEmail({ user_id: callerId, recipient_id: job.userId, type, dedupe_key: job.key }, staleBefore))) {
       return { status: 200, skipped: "duplicate" };

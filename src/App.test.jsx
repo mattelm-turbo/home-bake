@@ -49,6 +49,8 @@ describe("smoke", () => {
 
   test("the teapot easter egg still blocks a 'teapot' listing", async () => {
     // Guard: addMenuItem must short-circuit before inserting.
+    // Item 23: Sell asks for the council declaration first; this buyer has already declared.
+    seed({ profiles: [{ ...buyer, council_declared_at: "2026-12-01T00:00:00Z" }, nearSeller, farSeller] });
     const u = await renderSignedIn();
     await u.click(screen.getByRole("button", { name: /Sell/ }));
     await u.click(await screen.findByRole("button", { name: "+ Add Item" }));
@@ -213,6 +215,8 @@ describe("sign-in landing (item 15)", () => {
   }, 10000);
 
   test("tapping Sell then signing in lands on Sell", async () => {
+    // Item 23: Sell asks for the council declaration first; this buyer has already declared.
+    seed({ profiles: [{ ...buyer, council_declared_at: "2026-12-01T00:00:00Z" }, nearSeller, farSeller] });
     const u = await signedOutBrowsing();
     await u.click(screen.getAllByRole("button", { name: /Sell/ })[0]);
     await completeSignIn();
@@ -392,6 +396,7 @@ describe("trust", () => {
     expect(screen.queryByText(/Pending/)).toBeNull();
     expect(fake.writes("profiles", "update").filter(c => c.payload && "verified" in c.payload)).toHaveLength(0);
   }, 10000);
+
 });
 
 // ─── Known bugs ────────────────────────────────────────────────────────────────
@@ -461,5 +466,176 @@ describe("known bugs (fix, then change test.fails → test)", () => {
     expect(body).not.toHaveProperty("to");
     expect(JSON.stringify(body)).not.toContain("evil.test");
   }, 10000);
+
+  // Was KNOWN BUG (item 23): the onboarding steps holding the council declaration (and the
+  // save of council_declared_at) couldn't be reached. Sell now gates on the declaration itself.
+  const fresh = { id: "fresh-1", email: "fresh@test.dev", first_name: "Fred", last_name: "F", name: "Fred F",
+    phone: "0400000001", address: "2 Test St, Perth WA 6000", suburb: "Perth", state: "WA", postcode: "6000" };
+  test("a newly signed-up seller must declare council notification before listing (item 23)", async () => {
+    seed({ profiles: [buyer, nearSeller, farSeller, fresh] });
+    const u = await renderSignedIn(fresh);
+    await u.click(screen.getByRole("button", { name: /Sell/ }));
+    await screen.findByText(/Remember to notify your local council/);
+    expect(screen.getByRole("checkbox", { name: /notify my local council/ })).toBeTruthy();
+  }, 15000);
+
+  test("Go Live needs the declaration, then saves council_declared_at and never sends verified (item 23)", async () => {
+    seed({ profiles: [buyer, nearSeller, farSeller, fresh] });
+    const u = await renderSignedIn(fresh);
+    await u.click(screen.getByRole("button", { name: /Sell/ }));
+    const start = await screen.findByRole("button", { name: "Get Started" });
+    expect(start.disabled).toBe(true);
+    await u.click(screen.getByRole("checkbox", { name: /notify my local council/ }));
+    await waitFor(() => expect(start.disabled).toBe(false));
+    await u.click(start);
+    expect(screen.getByPlaceholderText("e.g. Sarah").value).toBe("Fred F"); // prefilled from the profile
+    await u.click(screen.getByRole("button", { name: /Add First Item/ }));
+    await u.type(screen.getByPlaceholderText("e.g. Lemon Drizzle Cake"), "Anzac Biscuits");
+    await u.type(screen.getByPlaceholderText("$"), "5");
+    const goLive = screen.getByRole("button", { name: "Go Live!" });
+    await u.click(screen.getByRole("checkbox", { name: /notify my local council/ })); // untick
+    expect(goLive.disabled).toBe(true);
+    await u.click(screen.getByRole("checkbox", { name: /notify my local council/ }));
+    await u.click(goLive);
+    await screen.findByText(/You're live/);
+    const me = fake.db.profiles.find(p => p.id === fresh.id);
+    expect(me.council_declared_at).toBeTruthy();
+    expect(fake.calls.filter(c => c.table === "profiles" && c.payload && "verified" in c.payload)).toHaveLength(0);
+    expect(fake.db.menu_items.some(m => m.seller_id === fresh.id && m.name === "Anzac Biscuits")).toBe(true);
+  }, 20000);
+
+  test("an existing seller with items and no declaration declares once, and their items stay listed (item 23)", async () => {
+    const u = await renderSignedIn(nearSeller);
+    await u.click(screen.getByRole("button", { name: /Sell/ }));
+    const save = await screen.findByRole("button", { name: "Save and continue" });
+    expect(save.disabled).toBe(true);
+    await u.click(screen.getByRole("checkbox", { name: /notify my local council/ }));
+    await u.click(save);
+    expect(await screen.findByText("Your Kitchen")).toBeTruthy();
+    expect(fake.db.profiles.find(p => p.id === nearSeller.id).council_declared_at).toBeTruthy();
+    expect(fake.db.menu_items.find(m => m.id === lamington.id).active).toBe(true);
+  }, 15000);
 });
 
+
+describe("account deletion (hotfix)", () => {
+  const openSettings = async u => {
+    await u.click(screen.getAllByText("Account")[0]);
+    await u.click(await screen.findByRole("button", { name: /Settings/ }));
+  };
+
+  test("records a request in the app and shows no email address", async () => {
+    const u = await renderSignedIn();
+    await openSettings(u);
+    const btn = await screen.findByRole("button", { name: "Request account deletion" });
+    expect(document.body.textContent).not.toMatch(/cannot be undone/i);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    await u.click(btn);
+    expect(confirm.mock.calls[0][0]).not.toMatch(/cannot be undone/i);
+    expect(await screen.findByText(/Request received — we'll delete your account within 30 days/)).toBeTruthy();
+    expect(fake.db.account_deletion_requests).toEqual([expect.objectContaining({ user_id: buyer.id })]);
+    expect(document.body.textContent).not.toMatch(/support@|homebaked\.com/i);
+  }, 15000);
+
+  test("cancelling the confirmation records nothing", async () => {
+    const u = await renderSignedIn();
+    await openSettings(u);
+    vi.spyOn(window, "confirm").mockReturnValue(false);
+    await u.click(await screen.findByRole("button", { name: "Request account deletion" }));
+    expect(fake.db.account_deletion_requests).toBeUndefined();
+  }, 15000);
+});
+
+describe("hotfix failure paths (QA)", () => {
+  const fresh = { id: "fresh-2", email: "fresh2@test.dev", first_name: "Fay", last_name: "F", name: "Fay F",
+    phone: "0400000002", address: "3 Test St, Perth WA 6000", suburb: "Perth", state: "WA", postcode: "6000" };
+  const denied = { data: null, error: { code: "42501", message: "permission denied" } };
+  // A write that fails: awaitable, and chainable through .eq() and .select().
+  const failing = () => { const b = { eq: () => b, select: () => b, then: (res, rej) => Promise.resolve(denied).then(res, rej) }; return b; };
+  // Makes the next writes to `table` (insert or update, as named) fail like a refused grant.
+  function failWrites(table, ops) {
+    const from = fake.client.from;
+    fake.client.from = t => {
+      const b = from(t);
+      if (t !== table) return b;
+      for (const op of ops) b[op] = () => failing();
+      return b;
+    };
+  }
+  async function toGoLive(u) {
+    await u.click(screen.getByRole("button", { name: /Sell/ }));
+    await u.click(await screen.findByRole("checkbox", { name: /notify my local council/ }));
+    const start = await screen.findByRole("button", { name: "Get Started" });
+    await waitFor(() => expect(start.disabled).toBe(false));
+    await u.click(start);
+    await u.click(screen.getByRole("button", { name: /Add First Item/ }));
+    await u.type(screen.getByPlaceholderText("e.g. Lemon Drizzle Cake"), "Anzac Biscuits");
+    await u.type(screen.getByPlaceholderText("$"), "5");
+    // The tick carries over from "Before you sell".
+    expect(screen.getByRole("checkbox", { name: /notify my local council/ }).checked).toBe(true);
+    const goLive = screen.getByRole("button", { name: "Go Live!" });
+    expect(goLive.disabled).toBe(false);
+    return goLive;
+  }
+
+  test("Go Live stops if the profile save fails: no item, no declaration, no \"You're live\" (item 23)", async () => {
+    seed({ profiles: [buyer, nearSeller, farSeller, fresh] });
+    const u = await renderSignedIn(fresh);
+    const goLive = await toGoLive(u);
+    failWrites("profiles", ["update", "insert"]);
+    await u.click(goLive);
+    await screen.findByText(/Error saving/);
+    expect(screen.queryByText(/You're live/)).toBeNull();
+    expect(fake.db.menu_items.some(m => m.seller_id === fresh.id)).toBe(false);
+    expect(fake.db.profiles.find(p => p.id === fresh.id).council_declared_at).toBeFalsy();
+  }, 20000);
+
+  // Was KNOWN BUG (item 23): Go Live checked saveProfile's result but not addMenuItem's, so a
+  // failed first item still showed "You're live! 🎉". It now stops when addMenuItem fails.
+  test("Go Live says nothing about going live if the first item fails to save", async () => {
+    seed({ profiles: [buyer, nearSeller, farSeller, fresh] });
+    const u = await renderSignedIn(fresh);
+    const goLive = await toGoLive(u);
+    failWrites("menu_items", ["insert"]);
+    await u.click(goLive);
+    await waitFor(() => expect(fake.db.profiles.find(p => p.id === fresh.id).council_declared_at).toBeTruthy());
+    await new Promise(r => setTimeout(r, 300)); // let Go Live finish
+    expect(fake.db.menu_items.some(m => m.seller_id === fresh.id)).toBe(false);
+    expect(screen.queryByText(/You're live/)).toBeNull();
+  }, 20000);
+
+  test("an existing seller whose declaration fails to save stays on the declaration step (item 23)", async () => {
+    const u = await renderSignedIn(nearSeller);
+    await u.click(screen.getByRole("button", { name: /Sell/ }));
+    await u.click(await screen.findByRole("checkbox", { name: /notify my local council/ }));
+    const save = screen.getByRole("button", { name: "Save and continue" });
+    await waitFor(() => expect(save.disabled).toBe(false));
+    failWrites("profiles", ["update"]);
+    await u.click(save);
+    await screen.findByText(/Couldn't save — please try again/);
+    expect(screen.queryByText("Your Kitchen")).toBeNull();
+    expect(screen.getByRole("button", { name: "Save and continue" })).toBeTruthy();
+    expect(fake.db.profiles.find(p => p.id === nearSeller.id).council_declared_at).toBeFalsy();
+  }, 15000);
+
+  test("a declared seller goes straight to Your Kitchen (item 23)", async () => {
+    seed({ profiles: [buyer, { ...nearSeller, council_declared_at: "2026-12-01T00:00:00Z" }, farSeller] });
+    const u = await renderSignedIn(nearSeller);
+    await u.click(screen.getByRole("button", { name: /Sell/ }));
+    expect(await screen.findByText("Your Kitchen")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Save and continue" })).toBeNull();
+  }, 15000);
+
+  test("a failed deletion request shows an error, not \"Request received\" (item 24)", async () => {
+    const u = await renderSignedIn();
+    await u.click(screen.getAllByText("Account")[0]);
+    await u.click(await screen.findByRole("button", { name: /Settings/ }));
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const rpc = fake.client.rpc.getMockImplementation();
+    fake.client.rpc.mockImplementation((name, args) => name === "request_account_deletion" ? failing() : rpc(name, args));
+    await u.click(await screen.findByRole("button", { name: "Request account deletion" }));
+    await screen.findByText(/Couldn't send your request — please try again/);
+    expect(screen.queryByText(/Request received/)).toBeNull();
+    expect(fake.db.account_deletion_requests).toBeUndefined();
+  }, 15000);
+});
