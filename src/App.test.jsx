@@ -715,7 +715,7 @@ describe("batch 2", () => {
     await u.click(start);
   }
 
-  // KNOWN BUG (item 34): a new seller declares on "Before you sell", then sees the same
+  // Was KNOWN BUG (item 34), fixed on dev 4b01351: a new seller declares on "Before you sell", then sees the same
   // checkbox again, already ticked, on the First Item step. Ask once.
   test("a new seller is asked for the council declaration only once (item 34)", async () => {
     seed({ profiles: [buyer, nearSeller, farSeller, newSeller] });
@@ -726,7 +726,7 @@ describe("batch 2", () => {
     expect(screen.queryByRole("checkbox", { name: /notify my local council/ })).toBeNull();
   }, 20000);
 
-  // KNOWN BUG (item 35): onboarding prefills the public display name with the full name.
+  // Was KNOWN BUG (item 35), fixed on dev 4b01351: onboarding prefills the public display name with the full name.
   // Buyers see this name, so prefill the first name only.
   test("onboarding prefills the display name with the first name only (item 35)", async () => {
     seed({ profiles: [buyer, nearSeller, farSeller, newSeller] });
@@ -746,7 +746,7 @@ describe("batch 2", () => {
     expect((main.textContent.match(/local council/gi) || []).length).toBeLessThanOrEqual(2);
   }, 15000);
 
-  // KNOWN BUG (items 32, 33): after requesting deletion, Settings looks unchanged once the
+  // Was KNOWN BUG (items 32, 33), fixed on dev 4b01351: after requesting deletion, Settings looks unchanged once the
   // toast fades (2.5 s), and there is no way to withdraw the request. Show the pending state
   // and a Cancel request button (dev has my_account_deletion_request and cancel_account_deletion).
   test("a deletion request stays visible as pending and can be cancelled (items 32, 33)", async () => {
