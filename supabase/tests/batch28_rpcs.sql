@@ -1,5 +1,5 @@
 -- Batch 28-37: declare_council() (20261205000100) and the deletion request status/cancel
--- functions (20261205000200). Runs in a transaction that is rolled back.
+-- functions (20261205000200), the cancellations log (0300) and S-4 (0400). Runs in a transaction that is rolled back.
 -- Uses the dev reviewer buyer (acting user) and seller (someone else's request).
 begin;
 do $$
@@ -38,7 +38,16 @@ begin
   r2 := public.request_account_deletion();
   if r2 is null or public.my_account_deletion_request() is null then raise exception 'FAIL 9: asking again after cancel did not record a request'; end if; n := n + 1;
 
+  denied := false;
+  begin perform 1 from public.account_deletion_cancellations; exception when insufficient_privilege then denied := true; end;
+  if not denied then raise exception 'FAIL 14: clients can read the cancellations log'; end if; n := n + 1;
+
   reset role;
+  if (select count(*) from public.account_deletion_cancellations where user_id = uid and requested_at = r1) <> 1 then raise exception 'FAIL 15: the cancel was not logged with its request time'; end if; n := n + 1;
+  if exists (select 1 from public.account_deletion_cancellations where user_id = other) then raise exception 'FAIL 16: another user has a cancellation'; end if; n := n + 1;
+  if exists (select 1 from pg_class c join pg_namespace ns on ns.oid = c.relnamespace where ns.nspname = 'public' and c.relkind in ('r','p')
+             and (has_table_privilege('authenticated', c.oid, 'TRUNCATE') or has_table_privilege('anon', c.oid, 'TRUNCATE'))) then
+    raise exception 'FAIL 17: a client role can TRUNCATE a public table (S-4)'; end if; n := n + 1;
   if not exists (select 1 from public.account_deletion_requests where user_id = other) then raise exception 'FAIL 10: cancel removed another user''s request'; end if; n := n + 1;
 
   perform set_config('request.jwt.claims', '', true);

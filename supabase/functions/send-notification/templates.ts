@@ -126,3 +126,15 @@ export function deletionRequestOwnerEmail(appUrl: string, { userId, email, name,
                    <p style="color:#78716c;font-size:13px">User id: ${escapeHtml(userId)}. Pending requests are in the account_deletion_requests table (Supabase SQL editor).</p>`),
   };
 }
+
+// Follow-up (a): tells the owner a user withdrew their deletion request.
+export function deletionCancelledOwnerEmail(appUrl: string, { userId, email, name, requestedAt, cancelledAt }: { userId: string; email: string | null; name: string | null; requestedAt: string; cancelledAt: string }): Email {
+  const day = (d: string) => new Date(d).toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric", timeZone: "Australia/Perth" });
+  return {
+    subject: "Deletion request cancelled — HomeBaked",
+    html: emailHtml(appUrl, "A user cancelled their deletion request",
+      `<p><strong>${escapeHtml(name || "A user")}</strong> (${escapeHtml(email || "no email")}) cancelled the deletion request they made on ${escapeHtml(day(requestedAt))}.</p>
+                   <p><strong>Do not delete this account.</strong> Cancelled on ${escapeHtml(day(cancelledAt))}.</p>
+                   <p style="color:#78716c;font-size:13px">User id: ${escapeHtml(userId)}. The request is no longer in the account_deletion_requests table.</p>`),
+  };
+}

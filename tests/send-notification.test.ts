@@ -17,6 +17,7 @@ type World = {
   messages: Record<string, Message>
   disputes: Dispute[]
   deletionRequests: Record<string, string>
+  cancellations: { user_id: string; requested_at: string; cancelled_at: string }[]
   log: { user_id: string; recipient_id?: string; type: string; dedupe_key: string; status: 'pending' | 'sent'; at: string }[]
 }
 
@@ -32,6 +33,7 @@ function world(): World {
     messages: { [MESSAGE]: { id: MESSAGE, order_id: ORDER, sender_id: BUYER, receiver_id: SELLER, body: 'When can I pick up?' } },
     disputes: [{ id: DISPUTE, order_id: ORDER, buyer_id: BUYER, seller_id: SELLER, reason: 'damaged', description: 'Squashed' }],
     deletionRequests: {},
+    cancellations: [],
     log: [],
   }
 }
@@ -44,6 +46,7 @@ function fakeDb(w: World): Db {
     getMessage: async id => w.messages[id] ?? null,
     getLatestDispute: async (orderId, buyerId) => w.disputes.filter(d => d.order_id === orderId && d.buyer_id === buyerId).at(-1) ?? null,
     getDeletionRequest: async id => w.deletionRequests[id] ?? null,
+    getLatestDeletionCancellation: async id => w.cancellations.filter(c => c.user_id === id).at(-1) ?? null,
     countRecentEmailsOfType: async (type, userId, since) => w.log.filter(l => l.type === type && l.user_id === userId && l.at >= since).length,
     countRecentMessageEmails: async (senderId, recipientId, since) =>
       w.log.filter(l => l.type === 'new_message' && l.user_id === senderId && l.recipient_id === recipientId && l.at >= since).length,
@@ -540,5 +543,44 @@ describe('send-notification: account deletion alert', () => {
     t.w.deletionRequests[BUYER] = REQUESTED
     await t.call(BUYER, { type: 'account_deletion' })
     expect(t.sent()[0].html).not.toContain('<img')
+  })
+})
+
+describe('send-notification: deletion cancelled alert', () => {
+  const C = { user_id: BUYER, requested_at: '2026-12-04T06:00:00.000Z', cancelled_at: '2026-12-05T01:00:00.000Z' }
+
+  it('tells the owner not to delete, with the user and dates', async () => {
+    const t = setup()
+    t.w.cancellations.push(C)
+    expect((await t.call(BUYER, { type: 'account_deletion_cancelled' })).status).toBe(200)
+    const [mail] = t.sent()
+    expect(mail.to).toBe('owner@example.com')
+    expect(mail.subject).toMatch(/cancelled/i)
+    expect(mail.html).toContain('Do not delete this account')
+    expect(mail.html).toContain('buyer@example.com')
+    expect(mail.html).toContain('4 December 2026')
+  })
+
+  it('refuses while the request is still pending (409), and with no cancellation (404)', async () => {
+    const t = setup()
+    t.w.deletionRequests[BUYER] = C.requested_at
+    t.w.cancellations.push(C)
+    expect((await t.call(BUYER, { type: 'account_deletion_cancelled' })).status).toBe(409)
+    expect((await t.call(SELLER, { type: 'account_deletion_cancelled' })).status).toBe(404)
+    expect(t.fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('alerts once per cancelled request, at most a few a day, and not without OWNER_ALERT_EMAIL', async () => {
+    const t = setup()
+    t.w.cancellations.push(C)
+    await t.call(BUYER, { type: 'account_deletion_cancelled' })
+    expect(await (await t.call(BUYER, { type: 'account_deletion_cancelled' })).json()).toMatchObject({ duplicate: true })
+    for (let i = 0; i < DELETION_ALERTS_PER_DAY; i++) t.w.log.push({ user_id: BUYER, recipient_id: BUYER, type: 'account_deletion_cancelled', dedupe_key: `c${i}`, status: 'sent', at: new Date().toISOString() })
+    t.w.cancellations.push({ ...C, requested_at: '2026-12-05T02:00:00.000Z' })
+    expect((await t.call(BUYER, { type: 'account_deletion_cancelled' })).status).toBe(429)
+    expect(t.fetchImpl).toHaveBeenCalledTimes(1)
+    const off = setup({ ownerAlertEmail: '' })
+    off.w.cancellations.push(C)
+    expect((await off.call(BUYER, { type: 'account_deletion_cancelled' })).status).toBe(503)
   })
 })

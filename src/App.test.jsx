@@ -391,7 +391,7 @@ describe("trust", () => {
   test("a seller's kitchen has a plain council reminder and no way to verify themselves", async () => {
     const u = await renderSignedIn(nearSeller);
     await u.click(screen.getByRole("button", { name: /Sell/ }));
-    expect(await screen.findByText("Contact your council's environmental health team before you start selling.")).toBeTruthy();
+    expect(await screen.findByText(/Contact the council's environmental health team before you start selling\./)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /notified my council/ })).toBeNull();
     expect(screen.queryByText(/Pending/)).toBeNull();
     expect(fake.writes("profiles", "update").filter(c => c.payload && "verified" in c.payload)).toHaveLength(0);
@@ -476,7 +476,7 @@ describe("known bugs (fix, then change test.fails → test)", () => {
     const u = await renderSignedIn(fresh);
     await u.click(screen.getByRole("button", { name: /Sell/ }));
     await screen.findByText(/environmental health team/);
-    expect(screen.getByText("Next: set up your kitchen and add your first item")).toBeTruthy();
+    expect(screen.getByText("Next: set up your kitchen and add your first item.")).toBeTruthy();
     expect(screen.getByRole("checkbox", { name: /notify my local council/ })).toBeTruthy();
   }, 15000);
 
@@ -519,7 +519,7 @@ describe("known bugs (fix, then change test.fails → test)", () => {
     expect(await screen.findByText("Your Kitchen")).toBeTruthy();
     expect(fake.db.profiles.find(p => p.id === nearSeller.id).council_declared_at).toBeTruthy();
     expect(fake.calls.filter(c => c.table === "rpc:declare_council")).toHaveLength(1);
-    expect(screen.queryByText("Next: set up your kitchen and add your first item")).toBeNull();
+    expect(screen.queryByText("Next: set up your kitchen and add your first item.")).toBeNull();
     expect(fake.db.menu_items.find(m => m.id === lamington.id).active).toBe(true);
   }, 15000);
 });
@@ -571,6 +571,7 @@ describe("account deletion (hotfix)", () => {
     await screen.findByText(/Deletion request cancelled/);
     expect(fake.db.account_deletion_requests).toEqual([]);
     expect(screen.queryByText(/^Deletion requested on/)).toBeNull();
+    expect(fake.client.functions.invoke).toHaveBeenCalledWith("send-notification", { body: { type: "account_deletion_cancelled" } });
     expect(await screen.findByRole("button", { name: "Request account deletion" })).toBeTruthy();
   }, 15000);
 
@@ -690,9 +691,11 @@ describe("hotfix failure paths (QA)", () => {
   }, 15000);
 });
 
-// Batch 2 (backlog items 32-36). Written as known bugs before the fix; 32-35 flipped at dev
-// 4b01351. Item 36 is still a known bug: see its comment.
-describe("batch 2", () => {
+// Batch 2 (backlog items 32-36). Each is a known bug today: it passes while the bug is there.
+// When the Developer marks an item done, flip its test.fails to test (adjust names or wording to
+// what was built, not the assertion's intent).
+// Fixed in batch 2 (dev 4b01351 and after); kept as regression tests.
+describe("batch 2 known bugs", () => {
   const newSeller = { id: "fresh-3", email: "fresh3@test.dev", first_name: "Gina", last_name: "Longsurname", name: "Gina Longsurname",
     phone: "0400000003", address: "4 Test St, Perth WA 6000", suburb: "Perth", state: "WA", postcode: "6000" };
   async function startOnboarding(u) {
@@ -703,31 +706,30 @@ describe("batch 2", () => {
     await u.click(start);
   }
 
-  // KNOWN BUG (item 34): a new seller declares on "Before you sell", then sees the same
+  // Was KNOWN BUG (item 34), fixed on dev 4b01351: a new seller declares on "Before you sell", then sees the same
   // checkbox again, already ticked, on the First Item step. Ask once.
   test("a new seller is asked for the council declaration only once (item 34)", async () => {
     seed({ profiles: [buyer, nearSeller, farSeller, newSeller] });
     const u = await renderSignedIn(newSeller);
     await startOnboarding(u);
-    await u.click(screen.getByRole("button", { name: /Add First Item/ }));
+    await u.click(await screen.findByRole("button", { name: /Add First Item/ }));
     await screen.findByPlaceholderText("e.g. Lemon Drizzle Cake");
     expect(screen.queryByRole("checkbox", { name: /notify my local council/ })).toBeNull();
   }, 20000);
 
-  // KNOWN BUG (item 35): onboarding prefills the public display name with the full name.
+  // Was KNOWN BUG (item 35), fixed on dev 4b01351: onboarding prefills the public display name with the full name.
   // Buyers see this name, so prefill the first name only.
   test("onboarding prefills the display name with the first name only (item 35)", async () => {
     seed({ profiles: [buyer, nearSeller, farSeller, newSeller] });
     const u = await renderSignedIn(newSeller);
     await startOnboarding(u);
-    expect(screen.getByPlaceholderText("e.g. Sarah").value).toBe("Gina");
+    expect((await screen.findByPlaceholderText("e.g. Sarah")).value).toBe("Gina");
   }, 20000);
 
-  // KNOWN BUG (item 36): the gate says "notify your local council" in its heading, body
-  // and checkbox (3 times at 4b01351; 4 before, when the reminder line repeated it too). The
-  // backlog asks to say it once in the text, plus the checkbox. If the PM accepts the 4b01351
-  // wording, delete this test instead of flipping it.
-  test.fails("KNOWN BUG (item 36): the Before you sell gate mentions the local council at most twice", async () => {
+  // Was KNOWN BUG (item 36), fixed on dev 94c9709 (heading "Council notification"): the gate said "notify your local council" in its heading, body,
+  // reminder and checkbox. Say it once in the text, plus the checkbox. (A proxy for "say it
+  // once": if the PM approves different wording, keep the intent, at most two mentions.)
+  test("the Before you sell gate mentions the local council at most twice (item 36)", async () => {
     seed({ profiles: [buyer, nearSeller, farSeller, newSeller] });
     const u = await renderSignedIn(newSeller);
     await u.click(screen.getByRole("button", { name: /Sell/ }));
@@ -736,10 +738,10 @@ describe("batch 2", () => {
     expect((main.textContent.match(/local council/gi) || []).length).toBeLessThanOrEqual(2);
   }, 15000);
 
-  // KNOWN BUG (items 32, 33): after requesting deletion, Settings looks unchanged once the
+  // Was KNOWN BUG (items 32, 33), fixed on dev 4b01351: after requesting deletion, Settings looks unchanged once the
   // toast fades (2.5 s), and there is no way to withdraw the request. Show the pending state
   // and a Cancel request button (dev has my_account_deletion_request and cancel_account_deletion).
-  test("a deletion request stays visible as pending and can be cancelled (items 32, 33)", async () => {
+  test("a deletion request stays visible as pending and can be cancelled", async () => {
     const u = await renderSignedIn();
     await u.click(screen.getAllByText("Account")[0]);
     await u.click(await screen.findByRole("button", { name: /Settings/ }));

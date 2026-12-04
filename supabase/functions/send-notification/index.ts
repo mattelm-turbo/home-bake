@@ -40,6 +40,10 @@ const db: Db = {
     const row = check(await admin.from("account_deletion_requests").select("requested_at").eq("user_id", userId).maybeSingle()) as { requested_at: string } | null;
     return row?.requested_at ?? null;
   },
+  async getLatestDeletionCancellation(userId) {
+    return check(await admin.from("account_deletion_cancellations").select("requested_at,cancelled_at")
+      .eq("user_id", userId).order("cancelled_at", { ascending: false }).limit(1).maybeSingle()) as { requested_at: string; cancelled_at: string } | null;
+  },
   async countRecentEmailsOfType(type, userId, sinceIso) {
     const { count, error } = await admin.from("email_log").select("id", { count: "exact", head: true })
       .eq("type", type).eq("user_id", userId).gte("created_at", sinceIso);
