@@ -68,7 +68,7 @@ Deno.serve(createHandler({
     const { data, error } = await admin.auth.getUser(token);
     return error ? null : data.user?.id ?? null;
   },
-  from: Deno.env.get("EMAIL_FROM") ?? "",
+  from: (Deno.env.get("EMAIL_FROM") ?? "").trim(),
   appUrl: Deno.env.get("APP_URL") || DEFAULT_APP_URL,
   allowedOrigins: origins ? origins.split(",").map(s => s.trim()).filter(Boolean) : DEFAULT_ALLOWED_ORIGINS,
 }));

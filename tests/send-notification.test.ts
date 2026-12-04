@@ -449,10 +449,10 @@ describe('send-notification: configuration (hotfix)', () => {
     expect(later.sent()).toHaveLength(2)
   })
 
-  it('an empty EMAIL_FROM counts as missing', async () => {
+  it.each([[''], ['   ']])('an empty or blank EMAIL_FROM (%j) counts as missing', async (blank) => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const w = world(); const fetchImpl = resendReply()
-    const handler = createHandler({ apiKey: 'k', db: fakeDb(w), getUserId: async t => t, fetchImpl, from: '' })
+    const handler = createHandler({ apiKey: 'k', db: fakeDb(w), getUserId: async t => t, fetchImpl, from: blank })
     const res = await handler(new Request('https://fn.local/x', { method: 'POST', headers: { Authorization: `Bearer ${BUYER}` }, body: JSON.stringify({ type: 'new_order', order_id: ORDER }) }))
     expect(res.status).toBe(503)
     expect(fetchImpl).not.toHaveBeenCalled()
