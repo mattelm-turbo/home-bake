@@ -590,10 +590,9 @@ describe("hotfix failure paths (QA)", () => {
     expect(fake.db.profiles.find(p => p.id === fresh.id).council_declared_at).toBeFalsy();
   }, 20000);
 
-  // KNOWN BUG (item 23): Go Live checks saveProfile's result but not addMenuItem's. If the
-  // first item fails to save, the seller still sees "You're live! 🎉" with nothing listed.
-  // Fix: stop when addMenuItem returns false (its own error toast stays). Then flip to `test`.
-  test.fails("KNOWN BUG (item 23): Go Live says nothing about going live if the first item fails to save", async () => {
+  // Was KNOWN BUG (item 23): Go Live checked saveProfile's result but not addMenuItem's, so a
+  // failed first item still showed "You're live! 🎉". It now stops when addMenuItem fails.
+  test("Go Live says nothing about going live if the first item fails to save", async () => {
     seed({ profiles: [buyer, nearSeller, farSeller, fresh] });
     const u = await renderSignedIn(fresh);
     const goLive = await toGoLive(u);
