@@ -183,7 +183,7 @@ export function createHandler({
   async function deliver(job: Job, callerId: string, type: string) {
     // No sender configured: send nothing and claim nothing, so the email can still go out
     // once EMAIL_FROM is set and the event is sent again.
-    if (!from) {
+    if (!from.trim()) {
       console.error("EMAIL_FROM is not set: not sending", job.key);
       return { status: 503, skipped: "no_sender" };
     }
