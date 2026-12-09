@@ -391,7 +391,7 @@ describe("trust", () => {
   test("a seller's kitchen has a plain council reminder and no way to verify themselves", async () => {
     const u = await renderSignedIn(nearSeller);
     await u.click(screen.getByRole("button", { name: /Sell/ }));
-    expect(await screen.findByText(/Contact the council's environmental health team before you start selling\./)).toBeTruthy();
+    expect(await screen.findByText(/Rules differ by state and council\. Check with your council's environmental health team before you start selling\./)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /notified my council/ })).toBeNull();
     expect(screen.queryByText(/Pending/)).toBeNull();
     expect(fake.writes("profiles", "update").filter(c => c.payload && "verified" in c.payload)).toHaveLength(0);
