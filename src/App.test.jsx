@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, act } from "@testing-library/react";
+import { render, screen, waitFor, act, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createFakeSupabase } from "./test/fakeSupabase";
 
@@ -1036,5 +1036,134 @@ describe("pause orders (owner request)", () => {
     await renderSignedIn();
     const nell = screen.getByText("Nell's Kitchen"), oven = screen.getByText("Second Oven");
     expect(oven.compareDocumentPosition(nell) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  }, 20000);
+});
+
+describe("admin dashboard (owner request)", () => {
+  const OVERVIEW = { deletions_pending: 1, disputes_open: 0, orders_stuck: 2, kitchens_paused: 0, kitchens_active: 3, accounts_suspended: 0, sellers: 3, buyers: 5,
+    orders_today: { pending: 1 }, orders_7d: { pending: 1, completed: 4 }, orders_all: { completed: 9 }, gmv_7d: 40, gmv_30d: 90, gmv_all: 120 };
+  const ACCOUNT = { profile: { id: "seller-near", name: "Nell's Kitchen", handle: "@nell", email: "near@test.dev", phone: "1", address: "1 Oven St", suburb: "Perth", state: "WA",
+    postcode: "6000", created_at: "2026-11-01T00:00:00Z", council_declared_at: "2026-11-02T00:00:00Z", orders_paused: false, shop_hidden: false, suspended_at: null,
+    admin_hidden_at: null, is_seller: true, is_admin: false }, deletion_requested_at: null, items: [], orders: [], reviews: [], last_action_by_you: null };
+  function makeAdmin({ factor = true, aal = "aal1" } = {}) {
+    fake.adminIds.add(buyer.id);
+    fake.mfa.aal = aal;
+    if (factor) fake.mfa.factors.push({ id: "f1", factor_type: "totp", status: "verified" });
+    Object.assign(fake.adminRpc, {
+      admin_overview: () => OVERVIEW,
+      admin_system: () => ({ latest_migration: { version: "20261211000100", name: "admin_dashboard" }, emails_sent_7d: 4, emails_failed_7d: 0, last_email_failure: null }),
+      admin_list_accounts: () => [{ id: "seller-near", name: "Nell's Kitchen", handle: "@nell", suburb: "Perth", created_at: "2026-11-01T00:00:00Z", is_seller: true, suspended: false, shop_hidden_by_admin: false, orders_paused: false, deletion_requested_at: null, is_admin: false }],
+      admin_get_account: () => ACCOUNT,
+    });
+  }
+  const openAccountTab = async u => {
+    await u.click(screen.getAllByRole("button", { name: /Account/ })[0]);
+    await u.click(await screen.findByRole("button", { name: /Settings/ }));
+  };
+
+  test("a user without an authenticator sees no Admin entry", async () => {
+    const u = await renderSignedIn();
+    await openAccountTab(u);
+    await screen.findByText("Sign Out");
+    expect(screen.queryByRole("button", { name: "Admin" })).toBeNull();
+  }, 20000);
+
+  test("an admin enters with their authenticator code and sees what needs them first", async () => {
+    makeAdmin();
+    const u = await renderSignedIn();
+    await openAccountTab(u);
+    await u.click(await screen.findByRole("button", { name: "Admin" }));
+    const code = await screen.findByLabelText("6-digit code");
+    expect(fake.calls.some(c => c.table.startsWith("rpc:admin_"))).toBe(false); // nothing loads before MFA
+    await u.type(code, "000000");
+    await u.click(screen.getByRole("button", { name: "Verify" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/didn't work/);
+    await u.clear(code);
+    await u.type(code, "123456");
+    await u.click(screen.getByRole("button", { name: "Verify" }));
+    expect(await screen.findByText("Needs you now")).toBeTruthy();
+    expect(screen.getByText("Deletion requests")).toBeTruthy();
+    expect(screen.getByText("Stuck orders")).toBeTruthy();
+    // Tabs, with a waiting count on Deletions, all at least 44px tall.
+    const del = screen.getByRole("button", { name: /^Deletions/ });
+    expect(del.textContent).toMatch(/1$/);
+    expect(del.style.minHeight).toBe("44px");
+  }, 20000);
+
+  test("first visit through #admin sets up the authenticator", async () => {
+    makeAdmin({ factor: false });
+    window.location.hash = "#admin";
+    try {
+      fake.signIn({ id: buyer.id, email: buyer.email, user_metadata: {} });
+      const u = userEvent.setup();
+      render(<App />);
+      await u.click(await screen.findByRole("button", { name: "Set up authenticator" }));
+      expect(await screen.findByAltText("QR code for your authenticator app")).toBeTruthy();
+      expect(screen.getByText("SECRETKEY")).toBeTruthy();
+      await u.type(screen.getByLabelText("6-digit code"), "123456");
+      await u.click(screen.getByRole("button", { name: "Verify" }));
+      expect(await screen.findByText("Needs you now")).toBeTruthy();
+      await u.click(screen.getByRole("button", { name: "Exit" }));
+      expect(window.location.hash).toBe("");
+      expect(await screen.findByText("Nell's Kitchen")).toBeTruthy();
+    } finally {
+      window.location.hash = "";
+    }
+  }, 20000);
+
+  test("someone who isn't an admin is sent back to Browse, even with MFA", async () => {
+    fake.mfa.aal = "aal2";
+    fake.mfa.factors.push({ id: "f1", factor_type: "totp", status: "verified" });
+    window.location.hash = "#admin";
+    try {
+      await renderSignedIn();
+      await waitFor(() => expect(fake.calls.some(c => c.table === "rpc:is_admin")).toBe(true));
+      await waitFor(() => expect(screen.queryByText("Checking…")).toBeNull());
+      expect(screen.queryByText("Needs you now")).toBeNull();
+      expect(screen.getByText("Nell's Kitchen")).toBeTruthy();
+    } finally {
+      window.location.hash = "";
+    }
+  }, 20000);
+
+  test("suspending needs a reason, names the account, and can be undone", async () => {
+    makeAdmin({ aal: "aal2" });
+    fake.client.functions.invoke = vi.fn(async () => ({ data: { ok: true, changed: true }, error: null }));
+    const u = await renderSignedIn();
+    await openAccountTab(u);
+    await u.click(await screen.findByRole("button", { name: "Admin" }));
+    await u.click(await screen.findByRole("button", { name: "Accounts" }));
+    await u.click(await screen.findByRole("button", { name: "Nell's Kitchen, open details" }));
+    expect(await screen.findByText("near@test.dev")).toBeTruthy();
+    await u.click(screen.getByRole("button", { name: "Suspend account" }));
+    const dialog = await screen.findByRole("dialog", { name: "Suspend Nell's Kitchen?" });
+    const go = within(dialog).getByRole("button", { name: "Suspend account" });
+    expect(go.disabled).toBe(true);
+    await u.click(within(dialog).getByRole("button", { name: "Repeated complaints" }));
+    expect(go.disabled).toBe(false);
+    await u.click(go);
+    expect(fake.client.functions.invoke).toHaveBeenCalledWith("admin-account", { body: { action: "suspend", user_id: "seller-near", reason: "Repeated complaints" } });
+    await u.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(fake.client.functions.invoke).toHaveBeenLastCalledWith("admin-account", { body: { action: "unsuspend", user_id: "seller-near", reason: "Undo: Repeated complaints" } }));
+  }, 20000);
+
+  test("deleting an account needs the name typed", async () => {
+    makeAdmin({ aal: "aal2" });
+    fake.adminRpc.admin_get_account = () => ({ ...ACCOUNT, deletion_requested_at: "2026-11-05T00:00:00Z" });
+    fake.client.functions.invoke = vi.fn(async () => ({ data: { deleted: true }, error: null }));
+    const u = await renderSignedIn();
+    await openAccountTab(u);
+    await u.click(await screen.findByRole("button", { name: "Admin" }));
+    await u.click(await screen.findByRole("button", { name: "Accounts" }));
+    await u.click(await screen.findByRole("button", { name: "Nell's Kitchen, open details" }));
+    await u.click(await screen.findByRole("button", { name: "Delete account" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete Nell's Kitchen's account?" });
+    const go = within(dialog).getByRole("button", { name: "Delete account" });
+    await u.click(within(dialog).getByRole("button", { name: "User asked to delete their account" }));
+    expect(go.disabled).toBe(true);
+    await u.type(within(dialog).getByLabelText(/to confirm/), "Nell's Kitchen");
+    expect(go.disabled).toBe(false);
+    await u.click(go);
+    expect(fake.client.functions.invoke).toHaveBeenCalledWith("delete-account", { body: { user_id: "seller-near", confirm: true, reason: "User asked to delete their account" } });
   }, 20000);
 });
