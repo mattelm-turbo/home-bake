@@ -7,11 +7,14 @@
 // user has a pending deletion request. On confirm it:
 //   1. runs process_account_deletion(): cancels open orders, closes open disputes, clears
 //      the buyer's address and notes on their purchases;
-//   2. emails the other person on each cancelled order ("Order cancelled");
-//   3. removes the user's uploaded images;
-//   4. deletes the auth user. Profile, menu, gallery, favourites, addresses, prefs and the
-//      request go with it; past orders, messages, disputes and reviews stay, with the user
-//      link set to null ("Deleted user").
+//   2. deletes the auth user. Profile, menu, gallery, favourites, addresses, prefs and the
+//      request go with it; past orders, order lines, messages, disputes and reviews stay,
+//      with the user link set to null ("Deleted user");
+//   3. emails the other person on each cancelled order ("Order cancelled");
+//   4. removes the user's uploaded images.
+// The account is deleted before anyone is emailed or any file removed (Security D-4), so a
+// failed delete leaves nothing half done. If a later step fails, the response says so; the
+// account is already gone.
 import { accountDeletedOrderCancelledEmail } from "../_shared/templates.ts";
 
 export type CancelledOrder = { order_id: string; buyer_id: string | null; seller_id: string | null; method: string };
@@ -99,13 +102,21 @@ export function createHandler({ admin, isServiceRole, apiKey, from = "", appUrl 
         });
       }
 
+      const files = await admin.listFiles(userId);
       const cancelled = await admin.processDeletion(userId);
+      await admin.deleteAuthUser(userId);
       const emails = [];
       for (const o of cancelled) emails.push(await emailOtherParty(o, userId, person?.name ?? null));
-      const files = await admin.listFiles(userId);
-      if (files.length) await admin.removeFiles(files);
-      await admin.deleteAuthUser(userId);
-      return json(200, { deleted: true, user_id: userId, cancelled_orders: cancelled.length, emails, files_removed: files.length });
+      let filesRemoved = 0;
+      let filesError: string | undefined;
+      try {
+        if (files.length) await admin.removeFiles(files);
+        filesRemoved = files.length;
+      } catch (e) {
+        console.error("delete-account: removing files failed", e);
+        filesError = "the account is deleted, but some uploaded files could not be removed; see the function logs";
+      }
+      return json(200, { deleted: true, user_id: userId, cancelled_orders: cancelled.length, emails, files_removed: filesRemoved, ...(filesError ? { files_error: filesError } : {}) });
     } catch (e) {
       console.error("delete-account error:", e);
       return json(500, { error: "internal error; check the function logs. Re-run the dry run to see what is left." });

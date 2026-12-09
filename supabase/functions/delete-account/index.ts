@@ -42,11 +42,19 @@ const impl: Admin = {
   },
   async listFiles(userId) {
     const out: { bucket: string; path: string }[] = [];
-    for (const { bucket, folder } of FOLDERS) {
-      const dir = folder(userId);
-      const items = check(await admin.storage.from(bucket).list(dir, { limit: 1000 })) as { name: string; id: string | null }[];
-      for (const it of items || []) if (it.id) out.push({ bucket, path: `${dir}/${it.name}` });
+    // Everything under <bucket>/<uid>/, sub-folders included (an entry with no id is a folder),
+    // a page of 1000 at a time.
+    async function walk(bucket: string, dir: string) {
+      for (let offset = 0; ; offset += 1000) {
+        const items = check(await admin.storage.from(bucket).list(dir, { limit: 1000, offset })) as { name: string; id: string | null }[];
+        for (const it of items || []) {
+          if (it.id) out.push({ bucket, path: `${dir}/${it.name}` });
+          else await walk(bucket, `${dir}/${it.name}`);
+        }
+        if (!items || items.length < 1000) break;
+      }
     }
+    for (const { bucket, folder } of FOLDERS) await walk(bucket, folder(userId));
     const icons = check(await admin.storage.from("shop-images").list("shop-icons", { limit: 100, search: userId })) as { name: string; id: string | null }[];
     for (const it of icons || []) if (it.id && it.name.startsWith(userId + ".")) out.push({ bucket: "shop-images", path: `shop-icons/${it.name}` });
     return out;
