@@ -36,6 +36,15 @@ any rewrite silently dropped behaviour until you've checked it didn't.
    from `get_my_profile()`. Any `select("*")` or private column on `profiles` is a BLOCK.
 5. **Secrets.** Only `VITE_*` publishable values may appear in client code. A service-role key,
    Resend key or similar anywhere in `src/` is a BLOCK.
+6. **Domains we don't own.** HomeBaked has not bought a domain yet. `homebaked.com.au` and any
+   other custom domain are placeholders, so a placeholder alone is not a reason to BLOCK. These are
+   a BLOCK:
+   - a new custom domain hardcoded outside config (`EMAIL_FROM`, `APP_URL`, allowed origins and
+     `VITE_*` env vars are config);
+   - a link that sends users to a domain we don't own;
+   - a contact address at a domain we don't own shown to users, because mail to it reaches whoever
+     registers that domain.
+   Hosts we control today: `home-bake.pages.dev` and its preview subdomains.
 
 ## Tests are part of the gate
 

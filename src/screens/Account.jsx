@@ -218,8 +218,8 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
           </div>
           <div style={{...s.card,padding:20}}>
             <div style={{fontWeight:700,fontSize:16,marginBottom:4,color:t.no}}>Danger zone</div>
-            <div style={{fontSize:13,color:t.mut,marginBottom:12}}>Permanently delete your account and all associated data.</div>
-            <button onClick={()=>{if(window.confirm("Are you sure you want to delete your account? This cannot be undone.")){showToast("Please contact support@homebaked.com.au to delete your account");}}} style={{padding:"10px 16px",borderRadius:t.rs,border:`1.5px solid ${t.no}`,background:"transparent",color:t.no,fontWeight:600,fontSize:13,cursor:"pointer"}}>Delete Account</button>
+            <div style={{fontSize:13,color:t.mut,marginBottom:12}}>Ask us to delete your account and all associated data. We'll do it within 30 days.</div>
+            <button onClick={async()=>{if(!window.confirm("Request account deletion? We'll delete your account and your data within 30 days."))return;const{error}=await supabase.rpc("request_account_deletion");if(error){showError("Couldn't send your request — please try again");return;}showToast("Request received — we'll delete your account within 30 days");}} style={{padding:"10px 16px",borderRadius:t.rs,border:`1.5px solid ${t.no}`,background:"transparent",color:t.no,fontWeight:600,fontSize:13,cursor:"pointer"}}>Request account deletion</button>
           </div>
         </div>
       </>;

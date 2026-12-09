@@ -124,7 +124,11 @@ export default function App(){
 
   async function saveProfile(d){const h="@"+d.name.toLowerCase().replace(/[^a-z0-9]/g,"");
     const coords=await geocodeSuburb(d.suburb,d.state);
-    const{error}=await supabase.from("profiles").upsert({id:session.user.id,name:d.name,handle:h,suburb:d.suburb,state:d.state,bio:d.bio,avatar_emoji:d.avatar_emoji||"🍰",delivery:d.delivery,pickup:d.pickup,lat:coords?.lat||null,lng:coords?.lng||null,...(d.councilDeclaredAt?{council_declared_at:d.councilDeclaredAt}:{})});
+    const fields={name:d.name,handle:h,suburb:d.suburb,state:d.state,bio:d.bio,avatar_emoji:d.avatar_emoji||"🍰",delivery:d.delivery,pickup:d.pickup,lat:coords?.lat||null,lng:coords?.lng||null,...(d.councilDeclaredAt?{council_declared_at:d.councilDeclaredAt}:{})};
+    // Item 23: update, not upsert. Sign-up always creates the profile row, and an upsert
+    // also writes id, which the column grants refuse, so Go Live used to fail silently.
+    let{data,error}=await supabase.from("profiles").update(fields).eq("id",session.user.id).select("id");
+    if(!error&&!data?.length)({error}=await supabase.from("profiles").insert({id:session.user.id,...fields}));
     if(error){showError("Error saving");return false;}await loadProfile(session.user.id);return true;}
   async function addMenuItem(item){
     if(item.name.toLowerCase().trim()==="teapot"||item.name.toLowerCase().trim()==="a teapot"){

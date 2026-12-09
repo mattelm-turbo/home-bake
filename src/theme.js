@@ -62,3 +62,4 @@ export const mkCss=bp=>{const mob=bp.mobile,px=mob?16:bp.tablet?24:32;return{
   sel:{width:"100%",padding:"12px 14px",borderRadius:t.rs,border:`1.5px solid ${t.bdr}`,fontSize:14,background:t.card,outline:"none",boxSizing:"border-box",fontFamily:"inherit"},
   tag:{display:"inline-block",padding:"2px 8px",borderRadius:6,fontSize:11,background:"#fef3c7",color:"#92400e",marginRight:4,marginBottom:4},
   tip:{padding:"12px 14px",borderRadius:t.rs,fontSize:12,lineHeight:1.5},px,mob};};
+

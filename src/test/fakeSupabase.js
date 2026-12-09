@@ -36,6 +36,9 @@ export function createFakeSupabase(initial = {}) {
       }
       if (st.op === "upsert") {
         const p = st.payload; const i = rows.findIndex(r => r.id === p.id);
+        // Like dev: an upsert onto an existing profile also updates id, which the column
+        // grants don't allow, so PostgREST refuses it (item 23).
+        if (st.table === "profiles" && i > -1) return { data: null, error: { code: "42501", message: "permission denied for table profiles" } };
         if (i > -1) rows[i] = { ...rows[i], ...p }; else rows.push({ created_at: new Date().toISOString(), ...p });
         return { data: p, error: null };
       }
@@ -164,6 +167,12 @@ export function createFakeSupabase(initial = {}) {
         if (name === "set_order_status") return setOrderStatus(args);
         if (name === "report_issue") return reportIssue(args);
         if (name === "resolve_dispute") return resolveDispute(args);
+        if (name === "request_account_deletion") {
+          if (!session) return { data: null, error: { code: "28000", message: "sign in required" } };
+          const reqs = db.account_deletion_requests || (db.account_deletion_requests = []);
+          if (!reqs.some(r => r.user_id === session.user.id)) reqs.push({ user_id: session.user.id, requested_at: new Date().toISOString() });
+          return { data: reqs.find(r => r.user_id === session.user.id).requested_at, error: null };
+        }
         if (name !== "get_my_profile") return { data: null, error: { message: `unknown rpc ${name}` } };
         const rows = session ? db.profiles.filter(p => p.id === session.user.id) : [];
         return { data: maybe ? rows[0] ?? null : rows, error: null };
