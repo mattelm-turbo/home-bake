@@ -800,4 +800,18 @@ describe("account deletion: hidden shop and deleted users (3d)", () => {
     expect(screen.getByText(/has deleted their account, so you can't message them/)).toBeTruthy();
     expect(screen.queryByPlaceholderText("Type a message...")).toBeNull();
   }, 15000);
+
+  test("a buyer's past order from a deleted seller shows \"Deleted user\" and can't be messaged (QA, D-4)", async () => {
+    const past = { id: "buy-gone", buyer_id: buyer.id, seller_id: null, method: "pickup", status: "completed", total: 8,
+      created_at: new Date().toISOString(), order_items: [{ quantity: 2, item_name: "I31 Scone", unit_price: 4 }] };
+    seed({ orders: [past], messages: [{ id: "m-2", order_id: "buy-gone", sender_id: null, receiver_id: buyer.id, body: "enjoy!", created_at: new Date().toISOString(), read: true }] });
+    const u = await renderSignedIn(buyer);
+    await u.click(screen.getAllByText("Account")[0]);
+    await u.click(await screen.findByRole("button", { name: /Messages/ }));
+    await u.click(await screen.findByText("Deleted user"));
+    expect(await screen.findByText("Chat with Deleted user")).toBeTruthy();
+    expect(screen.getByText("enjoy!")).toBeTruthy();
+    expect(screen.getByText(/has deleted their account, so you can't message them/)).toBeTruthy();
+    expect(screen.queryByPlaceholderText("Type a message...")).toBeNull();
+  }, 15000);
 });
