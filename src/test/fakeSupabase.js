@@ -212,7 +212,7 @@ export function createFakeSupabase(initial = {}) {
       signInWithPassword: vi.fn(async () => ({ error: null })),
       signUp: vi.fn(async () => ({ error: null })),
       signInWithOAuth: vi.fn(async () => ({ error: null })),
-      signOut: vi.fn(async () => { session = null; authListeners.forEach(cb => cb("SIGNED_OUT", null)); }),
+      signOut: vi.fn(async () => { await new Promise(r => setTimeout(r, 0)); session = null; authListeners.forEach(cb => cb("SIGNED_OUT", null)); }),
       resetPasswordForEmail: vi.fn(async () => ({ error: null })),
     },
     functions: { invoke: vi.fn(async () => ({ data: {}, error: null })) },
