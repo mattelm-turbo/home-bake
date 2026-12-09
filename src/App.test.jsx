@@ -635,6 +635,27 @@ describe("account deletion (hotfix)", () => {
   }, 15000);
 });
 
+describe("sign out (QA)", () => {
+  // QA, found testing dev 70f7ac1: Account reads session.user.email while rendering, and Sign Out
+  // clears the session (SIGNED_OUT fires inside signOut) before handleLogout moves to Browse.
+  test("signing out from Account > Settings on a phone lands on the landing page", async () => {
+    const u = await renderSignedIn(buyer);
+    await u.click(screen.getAllByText("Account")[0]);
+    await u.click(await screen.findByRole("button", { name: /Settings/ }));
+    await u.click(await screen.findByRole("button", { name: /Sign Out/ }));
+    expect(await screen.findByPlaceholderText("Enter your address or suburb...")).toBeTruthy();
+  }, 15000);
+
+  test.fails("KNOWN BUG (QA): a sign-out from elsewhere (another tab, expired session) while on Account doesn't crash", async () => {
+    const u = await renderSignedIn(buyer);
+    await u.click(screen.getAllByText("Account")[0]);
+    await u.click(await screen.findByRole("button", { name: /Settings/ }));
+    await screen.findByRole("button", { name: /Sign Out/ });
+    await act(async () => { await fake.client.auth.signOut(); }); // not via the app: as if from another tab
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Sign Out/ })).toBeNull());
+  }, 15000);
+});
+
 describe("hotfix failure paths (QA)", () => {
   const fresh = { id: "fresh-2", email: "fresh2@test.dev", first_name: "Fay", last_name: "F", name: "Fay F",
     phone: "0400000002", address: "3 Test St, Perth WA 6000", suburb: "Perth", state: "WA", postcode: "6000" };
@@ -740,6 +761,26 @@ describe("batch 2", () => {
     await waitFor(() => expect(start.disabled).toBe(false));
     await u.click(start);
   }
+
+  // QA, dev 70f7ac1: step 1 answers now live in App so they survive leaving the Sell tab. They (and the
+  // step) must not survive a sign-out: the next person on the device must get their own gate and a clean form.
+  test.fails("KNOWN BUG (70f7ac1): after a sign-out mid-onboarding, the next seller gets the council gate and a clean form", async () => {
+    const other = { id: "fresh-4", email: "fresh4@test.dev", first_name: "Hana", last_name: "Other", name: "Hana Other",
+      phone: "0400000004", address: "5 Test St, Perth WA 6000", suburb: "Perth", state: "WA", postcode: "6000" };
+    seed({ profiles: [buyer, nearSeller, farSeller, newSeller, other] });
+    const u = await renderSignedIn(newSeller);
+    await startOnboarding(u);
+    const bio = await screen.findByPlaceholderText("What do you love baking?");
+    await u.type(bio, "Gina private bio");
+    await u.click(screen.getAllByText("Account")[0]);
+    await u.click(await screen.findByRole("button", { name: /Settings/ }));
+    await u.click(await screen.findByRole("button", { name: /Sign Out/ }));
+    await act(async () => { fake.signIn({ id: other.id, email: other.email, user_metadata: {} }); fake.emitAuth("SIGNED_IN"); });
+    await u.click(await screen.findByRole("button", { name: /Sell/ }));
+    expect(await screen.findByText("Before you sell")).toBeTruthy();
+    expect(screen.queryByDisplayValue("Gina private bio")).toBeNull();
+    expect(screen.queryByDisplayValue("Gina")).toBeNull();
+  }, 20000);
 
   // Was KNOWN BUG (item 34), fixed on dev 4b01351: a new seller declares on "Before you sell", then sees the same
   // checkbox again, already ticked, on the First Item step. Ask once.
