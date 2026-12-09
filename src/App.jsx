@@ -56,6 +56,9 @@ export default function App(){
   const[sellersLoading,setSellersLoading]=useState(true);
   const[order,setOrder]=useState(null);
   const[onboardStep,setOnboardStep]=useState(0);
+  // Seller onboarding answers (step 1) live here, beside onboardStep, so leaving the Sell tab
+  // during step 2 doesn't blank them before Go Live saves them.
+  const[sellForm,setSellForm]=useState({name:"",suburb:"",state:"WA",bio:"",delivery:true,pickup:true});
   const[toast,setToast]=useState(null);
   // Item 15: where to go after a sign-in the user started. A ref, because the auth
   // listener below is registered once and would otherwise see a stale value.
@@ -320,7 +323,7 @@ export default function App(){
   // ─── Menu Item Form ───────────────────────────────────────────────────────
 
   // ─── Context for the screens (item 16) ───────────────────────────────────
-  const ctx={addCart,addMenuItem,back,bp,cart,catF,geocodeSuburb,go,handleLogout,handleNavClick,loadMyMenu,loadProfile,loadSellers,mobileHeader,money,navItems,onboardStep,openLightbox,order,placeOrder,profile,radius,rmCart,s,saveProfile,sellersLoading,sellersWithDist,session,setCart,setCatF,setOnboardStep,setOrder,setRadius,setShowAuth,setSort,setTab,setView,showError,showToast,sort,tab,toast,updQty,view};
+  const ctx={addCart,addMenuItem,back,bp,cart,catF,geocodeSuburb,go,handleLogout,handleNavClick,loadMyMenu,loadProfile,loadSellers,mobileHeader,money,navItems,onboardStep,openLightbox,order,placeOrder,profile,radius,rmCart,s,saveProfile,sellForm,sellersLoading,sellersWithDist,session,setCart,setCatF,setOnboardStep,setOrder,setSellForm,setRadius,setShowAuth,setSort,setTab,setView,showError,showToast,sort,tab,toast,updQty,view};
 
   // ━━━ COMPLETE PROFILE ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   // (After the landing page check: that one needs no session, this one needs a session.)
