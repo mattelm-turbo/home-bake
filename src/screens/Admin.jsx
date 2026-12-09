@@ -95,8 +95,12 @@ function Gate({ onReady, onDenied }) {
   async function verify() {
     if (!/^\d{6}$/.test(code.trim())) { setErr("Enter the 6-digit code from your authenticator app."); return; }
     setBusy(true); setErr("");
-    const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId, code: code.trim() });
+    let { error } = await supabase.auth.mfa.challengeAndVerify({ factorId, code: code.trim() });
+    // Auth refuses when the challenge and the answer come from different IP addresses (a
+    // phone switching between Wi-Fi and mobile data). Try once more with a new challenge.
+    if (error?.code === "mfa_ip_address_mismatch") ({ error } = await supabase.auth.mfa.challengeAndVerify({ factorId, code: code.trim() }));
     setBusy(false);
+    if (error?.code === "mfa_ip_address_mismatch") { setErr("Your connection changed while checking the code. Stay on one network (Wi-Fi or mobile data) and try again."); return; }
     if (error) { setErr("That code didn't work. Check the time on your phone and try the newest code."); return; }
     setCode(""); setStage("checking"); check();
   }

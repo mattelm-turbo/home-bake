@@ -16,7 +16,7 @@ export function createFakeSupabase(initial = {}) {
   const calls = [];
   let session = null;
   // MFA and admin state for the Admin Dashboard tests.
-  const mfa = { aal: "aal1", factors: [], code: "123456" };
+  const mfa = { aal: "aal1", factors: [], code: "123456", ipMismatch: 0 };
   const adminIds = new Set();
   const adminRpc = {};
   const authListeners = new Set();
@@ -235,6 +235,7 @@ export function createFakeSupabase(initial = {}) {
         enroll: vi.fn(async () => { const f = { id: `factor-${mfa.factors.length + 1}`, factor_type: "totp", status: "unverified" }; mfa.factors.push(f); return { data: { id: f.id, totp: { qr_code: "data:image/svg+xml;utf8,<svg/>", secret: "SECRETKEY" } }, error: null }; }),
         unenroll: vi.fn(async ({ factorId }) => { mfa.factors = mfa.factors.filter(f => f.id !== factorId); return { error: null }; }),
         challengeAndVerify: vi.fn(async ({ factorId, code }) => {
+          if (mfa.ipMismatch > 0) { mfa.ipMismatch--; return { data: null, error: { code: "mfa_ip_address_mismatch", message: "Challenge and verify IP addresses mismatch." } }; }
           if (code !== mfa.code) return { data: null, error: { message: "Invalid TOTP code entered" } };
           const f = mfa.factors.find(x => x.id === factorId);
           if (f) f.status = "verified";

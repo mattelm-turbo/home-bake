@@ -1111,6 +1111,20 @@ describe("admin dashboard (owner request)", () => {
     }
   }, 20000);
 
+  test("a code checked from a changed connection is retried once, then explained", async () => {
+    makeAdmin();
+    fake.mfa.ipMismatch = 3;
+    const u = await renderSignedIn();
+    await openAccountTab(u);
+    await u.click(await screen.findByRole("button", { name: "Admin" }));
+    await u.type(await screen.findByLabelText("6-digit code"), "123456");
+    await u.click(screen.getByRole("button", { name: "Verify" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/connection changed/);
+    expect(fake.client.auth.mfa.challengeAndVerify).toHaveBeenCalledTimes(2);
+    await u.click(screen.getByRole("button", { name: "Verify" })); // one mismatch left, then the retry works
+    expect(await screen.findByText("Needs you now")).toBeTruthy();
+  }, 20000);
+
   test("someone who isn't an admin is sent back to Browse, even with MFA", async () => {
     fake.mfa.aal = "aal2";
     fake.mfa.factors.push({ id: "f1", factor_type: "totp", status: "verified" });
