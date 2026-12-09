@@ -949,17 +949,18 @@ describe("pause orders (owner request)", () => {
     seed({ profiles: [buyer, seller, farSeller] });
     const u = await renderSignedIn(seller);
     await u.click(screen.getAllByRole("button", { name: /Sell/ })[0]);
-    // Product P2: a plain button with a stable label and a pressed state, at least 44px tall.
+    // Product P2 (b): a plain button whose label is the action, no pressed state, at least 44px tall.
     const btn = await screen.findByRole("button", { name: /^Pause orders/ });
     expect(btn.getAttribute("role")).toBeNull();
-    expect(btn.getAttribute("aria-pressed")).toBe("false");
+    expect(btn.hasAttribute("aria-pressed")).toBe(false);
     expect(btn.style.minHeight).toBe("44px");
     expect(screen.getByText("Taking orders")).toBeTruthy();
     await u.click(btn);
     await screen.findByText("Orders paused", { selector: "div" });
     expect(fake.db.profiles.find(p => p.id === seller.id).orders_paused).toBe(true);
-    const pressed = screen.getByRole("button", { name: /^Pause orders/, pressed: true });
-    expect(pressed.textContent).toBe("Pause orders");
+    expect(screen.queryByRole("button", { name: /^Pause orders/ })).toBeNull();
+    const pressed = screen.getByRole("button", { name: /^Resume orders/ });
+    expect(pressed.hasAttribute("aria-pressed")).toBe(false);
     expect(screen.getByText(/Buyers see "This kitchen is not currently accepting orders"/)).toBeTruthy();
     await u.click(pressed);
     await screen.findByText("Taking orders");
@@ -980,7 +981,6 @@ describe("pause orders (owner request)", () => {
     fake.client.from = from;
     expect(screen.getByText("Taking orders")).toBeTruthy();
     const again = screen.getByRole("button", { name: /^Pause orders/ });
-    expect(again.getAttribute("aria-pressed")).toBe("false");
     expect(again.disabled).toBe(false);
     expect(fake.db.profiles.find(p => p.id === seller.id).orders_paused).toBeFalsy();
   }, 20000);
