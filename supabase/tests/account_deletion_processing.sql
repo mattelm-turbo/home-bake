@@ -127,13 +127,39 @@ exception when insufficient_privilege or check_violation then
 end $$;
 reset role;
 
+-- Seller S (with past and open orders, a menu, and order lines pointing at the menu) is
+-- deleted too (D-4: this used to fail with 23503 on order_items).
+insert into public.order_items (order_id, menu_item_id, item_name, quantity, unit_price) values
+  ('3d000000-0000-4000-8000-0000000000f1', '3d000000-0000-4000-8000-0000000000a1', 'D3 Scone', 1, 3.00);
+select set_config('request.jwt.claims', '{"sub":"3d000000-0000-4000-8000-00000000000a","role":"authenticated"}', true);
+set local role authenticated;
+select public.request_account_deletion();
+reset role;
+select set_config('request.jwt.claims', '', true);
+create temp table t_res2 on commit drop as
+  select public.process_account_deletion('3d000000-0000-4000-8000-00000000000a') as r;
+insert into t_checks select 'seller deletion cancels the other buyer''s open orders',
+  not exists (select 1 from public.orders where seller_id = '3d000000-0000-4000-8000-00000000000a' and status in ('pending','confirmed','ready','disputed'));
+insert into t_checks select 'seller deletion keeps the buyer''s own address (not the deleted user''s)', delivery_address = '9 Other Rd' from public.orders where id = '3d000000-0000-4000-8000-0000000000f1';
+do $$ begin
+  delete from auth.users where id = '3d000000-0000-4000-8000-00000000000a';
+  insert into t_checks values ('a seller with past orders can be deleted (D-4)', true);
+exception when others then
+  insert into t_checks values ('a seller with past orders can be deleted (D-4): ' || sqlerrm, false);
+end $$;
+insert into t_checks select 'order lines stay, with name and price, menu link null',
+  menu_item_id is null and item_name = 'D3 Scone' and unit_price = 3.00 from public.order_items where order_id = '3d000000-0000-4000-8000-0000000000f1';
+insert into t_checks select 'the other buyer keeps their order, seller shown as deleted',
+  seller_id is null and buyer_id = '3d000000-0000-4000-8000-00000000000c' and status = 'cancelled' from public.orders where id = '3d000000-0000-4000-8000-0000000000f1';
+insert into t_checks select 'menu items go with the seller', not exists (select 1 from public.menu_items where id = '3d000000-0000-4000-8000-0000000000a1');
+
 do $$
 declare bad text; n int;
 begin
   select count(*) into n from t_checks;
   select string_agg(name, '; ') into bad from t_checks where not ok;
   if bad is not null then raise exception 'deletion processing checks FAILED: %', bad; end if;
-  if n <> 22 then raise exception 'deletion processing checks FAILED: expected 22 checks, ran %', n; end if;
+  if n <> 28 then raise exception 'deletion processing checks FAILED: expected 28 checks, ran %', n; end if;
   create temp table _result on commit drop as select 'deletion processing checks passed' as result, n as checks;
 end $$;
 select * from _result;
