@@ -763,3 +763,41 @@ describe("batch 2", () => {
     expect(await screen.findByRole("button", { name: "Request account deletion" })).toBeTruthy();
   }, 20000);
 });
+
+// Batch 2, item 3(d): owner's decision on deleted accounts (9 Dec).
+describe("account deletion: hidden shop and deleted users (3d)", () => {
+  test("a shop with a pending deletion request is not listed", async () => {
+    seed({ profiles: [buyer, nearSeller, { ...farSeller, shop_hidden: true }] });
+    await renderSignedIn();
+    expect(screen.queryByText("Faraway Bakes")).toBeNull();
+  }, 15000);
+
+  test("requesting deletion hides the shop, and the dialog explains open and past orders", async () => {
+    const u = await renderSignedIn(nearSeller);
+    await u.click(screen.getAllByText("Account")[0]);
+    await u.click(await screen.findByRole("button", { name: /Settings/ }));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    await u.click(await screen.findByRole("button", { name: "Request account deletion" }));
+    await screen.findByText(/^Deletion requested on/);
+    const text = confirm.mock.calls[0][0];
+    expect(text).toMatch(/Your shop is hidden straight away/);
+    expect(text).toMatch(/still finish your open orders/);
+    expect(text).toMatch(/cancelled when we delete your account/);
+    expect(text).toMatch(/"Deleted user"/);
+    expect(fake.db.profiles.find(p => p.id === nearSeller.id).shop_hidden).toBe(true);
+  }, 15000);
+
+  test("an order whose buyer deleted their account shows \"Deleted user\" and can't be messaged", async () => {
+    const gone = { id: "sale-gone", buyer_id: null, seller_id: nearSeller.id, method: "pickup", status: "completed", total: 6,
+      created_at: new Date().toISOString(), order_items: [{ quantity: 1, item_name: "Lamington" }] };
+    seed({ orders: [gone], messages: [{ id: "m-1", order_id: "sale-gone", sender_id: null, receiver_id: nearSeller.id, body: "thanks!", created_at: new Date().toISOString(), read: true }] });
+    const u = await renderSignedIn(nearSeller);
+    await u.click(screen.getAllByText("Account")[0]);
+    await u.click(await screen.findByRole("button", { name: /Messages/ }));
+    await u.click(await screen.findByText("Deleted user"));
+    expect(await screen.findByText("Chat with Deleted user")).toBeTruthy();
+    expect(screen.getByText("thanks!")).toBeTruthy();
+    expect(screen.getByText(/has deleted their account, so you can't message them/)).toBeTruthy();
+    expect(screen.queryByPlaceholderText("Type a message...")).toBeNull();
+  }, 15000);
+});

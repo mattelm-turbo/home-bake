@@ -6,6 +6,11 @@ import { supabase } from "../supabaseClient";
 import { COMPLETED_PAGE_SIZE, ic, t } from "../theme.js";
 import { I, OrderCardSkeleton } from "../ui.jsx";
 
+// Batch 2, 3(d): orders, messages and disputes outlive a deleted account, with the user link null.
+const DELETED="Deleted user";
+const partyName=(o,role)=>o[`${role}_id`]?(o[role]?.name||(role==="seller"?"Seller":"Buyer")):DELETED;
+const DELETION_CONFIRM="Request account deletion? We'll delete your account and your data within 30 days.\n\nYour shop is hidden straight away. You can still finish your open orders until then; any still open are cancelled when we delete your account. Past orders stay with the other person, shown as \"Deleted user\".";
+
 export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileHeader,money,profile,s,session,setTab,setView,showError,showToast}=useContext(AppCtx);
     const[acctTab,setAcctTab]=useState("menu");
     const[completedOpen,setCompletedOpen]=useState(false);
@@ -44,7 +49,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
     const loadDelReq=async()=>{const{data,error}=await supabase.rpc("my_account_deletion_request");setDelReq(error?null:(data||null));};
     const fmtDay=d=>new Date(d).toLocaleDateString("en-AU",{day:"numeric",month:"long",year:"numeric"});
     const deleteBy=d=>new Date(new Date(d).getTime()+30*24*60*60*1000);
-    const requestDeletion=async()=>{if(!window.confirm("Request account deletion? We'll delete your account and your data within 30 days."))return;setDelBusy(true);const{data,error}=await supabase.rpc("request_account_deletion");setDelBusy(false);if(error){showError(error.code==="54000"?"Too many requests today — please try again tomorrow":"Couldn't send your request — please try again");return;}setDelReq(data||new Date().toISOString());notify(supabase,"account_deletion",{});showToast("Request received — we'll delete your account within 30 days");};
+    const requestDeletion=async()=>{if(!window.confirm(DELETION_CONFIRM))return;setDelBusy(true);const{data,error}=await supabase.rpc("request_account_deletion");setDelBusy(false);if(error){showError(error.code==="54000"?"Too many requests today — please try again tomorrow":"Couldn't send your request — please try again");return;}setDelReq(data||new Date().toISOString());notify(supabase,"account_deletion",{});showToast("Request received — we'll delete your account within 30 days");};
     const cancelDeletion=async()=>{if(!window.confirm("Cancel your account deletion request? Your account will stay open."))return;setDelBusy(true);const{error}=await supabase.rpc("cancel_account_deletion");setDelBusy(false);if(error){showError("Couldn't cancel your request — please try again");return;}setDelReq(null);notify(supabase,"account_deletion_cancelled",{});showToast("Deletion request cancelled");};
     // eslint-disable-next-line react-hooks/immutability, react-hooks/exhaustive-deps -- unchanged since before item 16; the linter only sees it now that this is a module-level component. Effects run after render, when the loaders exist.
     useEffect(()=>{loadOrders();loadUnread();loadNotifPrefs();loadDelReq();},[]);
@@ -169,7 +174,8 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
     if(activeOrder){
       const isBuyer=activeOrder.buyer_id===session.user.id;
       const otherParty=isBuyer?activeOrder.seller:activeOrder.buyer;
-      return<>{mobileHeader}<div style={s.hdr}><button style={s.bck} onClick={()=>setActiveOrder(null)}><I d={ic.back}/></button><span style={s.hdrT}>Chat with {otherParty?.name||"Seller"}</span></div>
+      const otherGone=!(isBuyer?activeOrder.seller_id:activeOrder.buyer_id);
+      return<>{mobileHeader}<div style={s.hdr}><button style={s.bck} onClick={()=>setActiveOrder(null)}><I d={ic.back}/></button><span style={s.hdrT}>Chat with {otherGone?DELETED:(otherParty?.name||(isBuyer?"Seller":"Buyer"))}</span></div>
         <div style={{...s.sec,maxWidth:600,margin:"0 auto"}}>
           <div style={{...s.card,padding:12,marginBottom:12}}><div style={{fontSize:12,color:t.mut}}>Order #{activeOrder.id.slice(0,8)} · {activeOrder.method==="pickup"?"📦 Pickup":"🚗 Delivery"} · {money(activeOrder.total)}</div></div>
           <div style={{minHeight:300,maxHeight:400,overflowY:"auto",marginBottom:12,padding:4}}>
@@ -182,10 +188,10 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
             </div>;})}
             <div ref={msgEndRef}/>
           </div>
-          <div style={{display:"flex",gap:8}}>
+          {otherGone?<div style={{fontSize:13,color:t.mut,textAlign:"center",padding:12}}>This person has deleted their account, so you can't message them.</div>:<div style={{display:"flex",gap:8}}>
             <input style={{...s.inp,flex:1}} placeholder="Type a message..." value={msgInput} onChange={e=>setMsgInput(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")sendMessage();}}/>
             <button onClick={sendMessage} style={{...s.btnS(true),padding:"12px 20px",flexShrink:0}}>Send</button>
-          </div>
+          </div>}
         </div>
       </>;
     }
@@ -321,7 +327,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
               {ordersLoading?<OrderCardSkeleton/>:completed.length===0?<div style={{fontSize:13,color:t.mut,textAlign:"center",padding:12}}>No completed orders yet.</div>:<>
               {completedShown.map(o=>{const bought=o.buyer_id===session.user.id;return<div key={o.id} style={{borderTop:`1px solid ${t.bdr}`,padding:"10px 0"}}>
                 <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",gap:8}}>
-                  <div style={{fontWeight:600,fontSize:13}}>{bought?`Bought from ${o.seller?.name||"Seller"}`:`Sold to ${o.buyer?.name||"Buyer"}`}</div>
+                  <div style={{fontWeight:600,fontSize:13}}>{bought?`Bought from ${partyName(o,"seller")}`:`Sold to ${partyName(o,"buyer")}`}</div>
                   <div style={{fontWeight:700,fontSize:13,color:bought?t.pri:t.ok,whiteSpace:"nowrap"}}>{money(o.total)}</div>
                 </div>
                 <div style={{fontSize:12,color:t.mut,margin:"2px 0 6px"}}>{o.order_items?.map(oi=>`${oi.quantity}x ${oi.item_name}`).join(", ")} · {o.method==="pickup"?"📦":"🚗"} {o.method}</div>
@@ -357,7 +363,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
               <div style={{display:"flex",gap:10,alignItems:"center"}}>
                 <div style={{width:40,height:40,borderRadius:10,background:t.priL,display:"flex",alignItems:"center",justifyContent:"center",fontSize:20,overflow:"hidden"}}>{o.seller?.shop_image_url?<img src={o.seller.shop_image_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:(o.seller?.avatar_emoji||"🍰")}</div>
-                <div><div style={{fontWeight:600,fontSize:14}}>{o.seller?.name||"Seller"}</div><div style={{fontSize:11,color:t.mut}}>{o.seller?.suburb}</div></div>
+                <div><div style={{fontWeight:600,fontSize:14}}>{partyName(o,"seller")}</div><div style={{fontSize:11,color:t.mut}}>{o.seller?.suburb}</div></div>
               </div>
               <div style={{textAlign:"right"}}><div style={{fontWeight:700,color:t.pri}}>{money(o.total)}</div><div style={{fontSize:11,color:t.mut}}>{o.method==="pickup"?"📦":"🚗"} {o.method}</div></div>
             </div>
@@ -383,7 +389,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
           {openSales.length===0&&(mySales.length?<div style={{textAlign:"center",padding:40,color:t.mut}}><div style={{fontSize:40,marginBottom:8}}>✅</div><div style={{fontWeight:600}}>No open orders</div><div style={{fontSize:13,marginTop:4}}>Your completed sales are on the Overview tab.</div></div>:<div style={{textAlign:"center",padding:40,color:t.mut}}><div style={{fontSize:40,marginBottom:8}}>🏪</div><div style={{fontWeight:600}}>No sales yet</div><div style={{fontSize:13,marginTop:4}}>Once customers order from your kitchen, they'll appear here.</div></div>)}
           {openSales.map(o=><div key={o.id} style={{...s.card,padding:16,marginBottom:10}}>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
-              <div><div style={{fontWeight:600,fontSize:14}}>Order from {o.buyer?.name||"Buyer"}</div><div style={{fontSize:11,color:t.mut}}>{o.buyer?.suburb}</div></div>
+              <div><div style={{fontWeight:600,fontSize:14}}>Order from {partyName(o,"buyer")}</div><div style={{fontSize:11,color:t.mut}}>{o.buyer?.suburb}</div></div>
               <div style={{textAlign:"right"}}><div style={{fontWeight:700,color:t.ok}}>{money(o.total)}</div><div style={{fontSize:11,color:t.mut}}>{o.method==="pickup"?"📦":"🚗"} {o.method}</div></div>
             </div>
             <div style={{fontSize:12,color:t.mut,marginBottom:8}}>{o.order_items?.map(oi=>`${oi.quantity}x ${oi.item_name}`).join(", ")}</div>
@@ -435,7 +441,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
               <div style={{display:"flex",gap:10,alignItems:"center"}}>
                 <div style={{width:44,height:44,borderRadius:12,background:t.priL,display:"flex",alignItems:"center",justifyContent:"center",fontSize:20,overflow:"hidden",flexShrink:0}}>{other?.shop_image_url?<img src={other.shop_image_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:(other?.avatar_emoji||"🍰")}</div>
                 <div style={{flex:1,minWidth:0}}>
-                  <div style={{fontWeight:600,fontSize:14}}>{other?.name||"User"}</div>
+                  <div style={{fontWeight:600,fontSize:14}}>{partyName(o,isBuyer?"seller":"buyer")}</div>
                   <div style={{fontSize:12,color:t.mut,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>Order #{o.id.slice(0,8)} · {money(o.total)} · {o.order_items?.map(oi=>oi.item_name).join(", ")}</div>
                 </div>
                 <div style={{textAlign:"right",flexShrink:0}}>

@@ -6,7 +6,7 @@ import { vi } from "vitest";
 // Mirrors the column grants on dev/live: the browser may read only these profiles columns.
 // Selecting "*" or a private column (email, phone, address...) is a permission error.
 export const PUBLIC_PROFILE_COLUMNS = ["id", "name", "handle", "suburb", "state", "bio", "avatar_emoji", "avatar_url",
-  "delivery", "pickup", "verified", "created_at", "shop_image_url", "lat", "lng", "cuisine"];
+  "delivery", "pickup", "verified", "created_at", "shop_image_url", "lat", "lng", "cuisine", "shop_hidden"];
 // Top-level columns of a select string, ignoring embedded relations like menu_items(*).
 const topLevelColumns = sel => (sel || "*").replace(/[\w!]+\([^)]*\)/g, "").split(",").map(c => c.trim()).filter(Boolean);
 
@@ -177,6 +177,8 @@ export function createFakeSupabase(initial = {}) {
           if (!session) return { data: null, error: { code: "28000", message: "sign in required" } };
           const reqs = db.account_deletion_requests || (db.account_deletion_requests = []);
           if (!reqs.some(r => r.user_id === session.user.id)) reqs.push({ user_id: session.user.id, requested_at: new Date().toISOString() });
+          // 20261209000100: a pending request hides the shop.
+          const me = db.profiles.find(p => p.id === session.user.id); if (me) me.shop_hidden = true;
           return { data: reqs.find(r => r.user_id === session.user.id).requested_at, error: null };
         }
         if (name === "my_account_deletion_request") {
@@ -187,6 +189,7 @@ export function createFakeSupabase(initial = {}) {
           if (!session) return rpcErr("28000", "sign in required");
           const before = (db.account_deletion_requests || []).length;
           db.account_deletion_requests = (db.account_deletion_requests || []).filter(r => r.user_id !== session.user.id);
+          const me = db.profiles.find(p => p.id === session.user.id); if (me) me.shop_hidden = false;
           return { data: db.account_deletion_requests.length < before, error: null };
         }
         if (name === "declare_council") {
