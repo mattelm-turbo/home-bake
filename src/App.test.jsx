@@ -726,6 +726,22 @@ describe("batch 2", () => {
     expect(screen.queryByRole("checkbox", { name: /checked my state and council rules/ })).toBeNull();
   }, 20000);
 
+  // QA, dev e45b82b: the room-temperature rule is on the gate checkbox and as a hint linked to Category.
+  test("the gate asks for state and council rules and room-temperature foods; Add Item shows the hint on Category (QA)", async () => {
+    seed({ profiles: [buyer, nearSeller, farSeller, newSeller] });
+    const u = await renderSignedIn(newSeller);
+    await u.click(screen.getByRole("button", { name: /Sell/ }));
+    expect(await screen.findByText(/Rules differ by state and council\./)).toBeTruthy();
+    expect(screen.queryByText(/Australian food law/)).toBeNull();
+    expect(screen.queryByText(/shelf-stable/)).toBeNull();
+    expect(screen.getByRole("checkbox", { name: /only sell foods that keep at room temperature/ })).toBeTruthy();
+    await startOnboarding(u);
+    await u.click(await screen.findByRole("button", { name: /Add First Item/ }));
+    const cat = await screen.findByRole("combobox", { name: /Category/ }).catch(() => screen.getAllByRole("combobox")[0]);
+    expect(cat.getAttribute("aria-describedby")).toBe("item-cat-hint");
+    expect(document.getElementById("item-cat-hint").textContent).toMatch(/Only list foods that keep at room temperature/);
+  }, 20000);
+
   // Was KNOWN BUG (item 35), fixed on dev 4b01351: onboarding prefills the public display name with the full name.
   // Buyers see this name, so prefill the first name only.
   test("onboarding prefills the display name with the first name only (item 35)", async () => {
