@@ -391,7 +391,7 @@ describe("trust", () => {
   test("a seller's kitchen has a plain council reminder and no way to verify themselves", async () => {
     const u = await renderSignedIn(nearSeller);
     await u.click(screen.getByRole("button", { name: /Sell/ }));
-    expect(await screen.findByText(/Contact the council's environmental health team before you start selling\./)).toBeTruthy();
+    expect(await screen.findByText(/Rules differ by state and council\. Check with your council's environmental health team before you start selling\./)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /notified my council/ })).toBeNull();
     expect(screen.queryByText(/Pending/)).toBeNull();
     expect(fake.writes("profiles", "update").filter(c => c.payload && "verified" in c.payload)).toHaveLength(0);
@@ -477,7 +477,7 @@ describe("known bugs (fix, then change test.fails → test)", () => {
     await u.click(screen.getByRole("button", { name: /Sell/ }));
     await screen.findByText(/environmental health team/);
     expect(screen.getByText("Next: set up your kitchen and add your first item.")).toBeTruthy();
-    expect(screen.getByRole("checkbox", { name: /notify my local council/ })).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: /checked my state and council rules/ })).toBeTruthy();
   }, 15000);
 
   // Batch 28-37: the gate is the only place to declare (item 34), the server sets the time
@@ -488,7 +488,7 @@ describe("known bugs (fix, then change test.fails → test)", () => {
     await u.click(screen.getByRole("button", { name: /Sell/ }));
     const start = await screen.findByRole("button", { name: "Get Started" });
     expect(start.disabled).toBe(true);
-    await u.click(screen.getByRole("checkbox", { name: /notify my local council/ }));
+    await u.click(screen.getByRole("checkbox", { name: /checked my state and council rules/ }));
     await waitFor(() => expect(start.disabled).toBe(false));
     await u.click(start);
     expect((await screen.findByPlaceholderText("e.g. Sarah")).value).toBe("Fred"); // first name only
@@ -509,12 +509,58 @@ describe("known bugs (fix, then change test.fails → test)", () => {
     expect(fake.db.menu_items.some(m => m.seller_id === fresh.id && m.name === "Anzac Biscuits")).toBe(true);
   }, 20000);
 
+  test("About You: offer heading and tip, and answers survive leaving the Sell tab before Go Live", async () => {
+    seed({ profiles: [buyer, nearSeller, farSeller, fresh] });
+    const u = await renderSignedIn(fresh);
+    await u.click(screen.getByRole("button", { name: /Sell/ }));
+    await u.click(await screen.findByRole("checkbox", { name: /checked my state and council rules/ }));
+    const start = await screen.findByRole("button", { name: "Get Started" });
+    await waitFor(() => expect(start.disabled).toBe(false));
+    await u.click(start);
+    const offer = await screen.findByRole("group", { name: "My kitchen will offer:" });
+    expect(offer.getAttribute("aria-describedby")).toBe("sell-offer-hint");
+    expect(screen.getByText("You can change these later in your shop (Sell → Edit).")).toBeTruthy();
+    await u.type(screen.getByPlaceholderText("What do you love baking?"), "Sourdough and scones");
+    await u.click(screen.getByRole("checkbox", { name: /Delivery/ }));
+    await u.click(screen.getByRole("button", { name: /Add First Item/ }));
+    await screen.findByRole("button", { name: "Go Live!" });
+    // Leave the Sell tab and come back: still on step 2, with step 1's answers kept.
+    await u.click(screen.getAllByRole("button", { name: /Browse/ })[0]);
+    await u.click(screen.getAllByRole("button", { name: /Sell/ })[0]);
+    await u.type(await screen.findByPlaceholderText("e.g. Lemon Drizzle Cake"), "Scones");
+    await u.type(screen.getByPlaceholderText("$"), "4");
+    await u.click(screen.getByRole("button", { name: "Go Live!" }));
+    await screen.findByText(/You're live/);
+    const saved = fake.db.profiles.find(p => p.id === fresh.id);
+    expect(saved).toMatchObject({ name: "Fred", suburb: "Perth", bio: "Sourdough and scones", delivery: false, pickup: true });
+  }, 20000);
+
+  test("About You: Save and add items later saves step 1, lands on the empty shop, and the shop stays out of Browse", async () => {
+    seed({ profiles: [buyer, nearSeller, farSeller, fresh] });
+    const u = await renderSignedIn(fresh);
+    await u.click(screen.getByRole("button", { name: /Sell/ }));
+    await u.click(await screen.findByRole("checkbox", { name: /checked my state and council rules/ }));
+    const start = await screen.findByRole("button", { name: "Get Started" });
+    await waitFor(() => expect(start.disabled).toBe(false));
+    await u.click(start);
+    await u.type(await screen.findByPlaceholderText("What do you love baking?"), "Lamingtons");
+    await u.click(screen.getByRole("button", { name: "Save and add items later" }));
+    await screen.findByText(/Saved\. Add your first item when you're ready\./);
+    expect(await screen.findByText("No items yet")).toBeTruthy();
+    expect(screen.getByText("Check your state and council rules before you start selling.")).toBeTruthy();
+    expect(fake.db.profiles.find(p => p.id === fresh.id)).toMatchObject({ name: "Fred", suburb: "Perth", bio: "Lamingtons" });
+    expect(fake.db.menu_items.some(m => m.seller_id === fresh.id)).toBe(false);
+    await u.click(screen.getAllByRole("button", { name: /Browse/ })[0]);
+    await screen.findByText(nearSeller.name);
+    expect(screen.queryByText("Fred")).toBeNull();
+  }, 20000);
+
   test("an existing seller with items and no declaration declares once, and their items stay listed (item 23)", async () => {
     const u = await renderSignedIn(nearSeller);
     await u.click(screen.getByRole("button", { name: /Sell/ }));
     const save = await screen.findByRole("button", { name: "Save and continue" });
     expect(save.disabled).toBe(true);
-    await u.click(screen.getByRole("checkbox", { name: /notify my local council/ }));
+    await u.click(screen.getByRole("checkbox", { name: /checked my state and council rules/ }));
     await u.click(save);
     expect(await screen.findByText("Your Kitchen")).toBeTruthy();
     expect(fake.db.profiles.find(p => p.id === nearSeller.id).council_declared_at).toBeTruthy();
@@ -609,6 +655,28 @@ describe("account deletion (hotfix)", () => {
   }, 15000);
 });
 
+describe("sign out (QA)", () => {
+  // QA, found testing dev 70f7ac1: Account reads session.user.email while rendering, and Sign Out
+  // clears the session (SIGNED_OUT fires inside signOut) before handleLogout moves to Browse.
+  test("signing out from Account > Settings on a phone lands on the landing page", async () => {
+    const u = await renderSignedIn(buyer);
+    await u.click(screen.getAllByText("Account")[0]);
+    await u.click(await screen.findByRole("button", { name: /Settings/ }));
+    await u.click(await screen.findByRole("button", { name: /Sign Out/ }));
+    expect(await screen.findByPlaceholderText("Enter your address or suburb...")).toBeTruthy();
+  }, 15000);
+
+  // Was KNOWN BUG (QA), fixed on dev: App leaves account screens when the session ends.
+  test("a sign-out from elsewhere (another tab, expired session) while on Account doesn't crash", async () => {
+    const u = await renderSignedIn(buyer);
+    await u.click(screen.getAllByText("Account")[0]);
+    await u.click(await screen.findByRole("button", { name: /Settings/ }));
+    await screen.findByRole("button", { name: /Sign Out/ });
+    await act(async () => { await fake.client.auth.signOut(); }); // not via the app: as if from another tab
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Sign Out/ })).toBeNull());
+  }, 15000);
+});
+
 describe("hotfix failure paths (QA)", () => {
   const fresh = { id: "fresh-2", email: "fresh2@test.dev", first_name: "Fay", last_name: "F", name: "Fay F",
     phone: "0400000002", address: "3 Test St, Perth WA 6000", suburb: "Perth", state: "WA", postcode: "6000" };
@@ -627,7 +695,7 @@ describe("hotfix failure paths (QA)", () => {
   }
   async function toGoLive(u) {
     await u.click(screen.getByRole("button", { name: /Sell/ }));
-    await u.click(await screen.findByRole("checkbox", { name: /notify my local council/ }));
+    await u.click(await screen.findByRole("checkbox", { name: /checked my state and council rules/ }));
     const start = await screen.findByRole("button", { name: "Get Started" });
     await waitFor(() => expect(start.disabled).toBe(false));
     await u.click(start);
@@ -651,6 +719,24 @@ describe("hotfix failure paths (QA)", () => {
     expect(fake.db.menu_items.some(m => m.seller_id === fresh.id)).toBe(false);
   }, 20000);
 
+  // QA, dev c6849d5: "Save and add items later" must not leave About You if the profile save fails.
+  test("Save and add items later stays on About You if the profile save fails", async () => {
+    seed({ profiles: [buyer, nearSeller, farSeller, fresh] });
+    const u = await renderSignedIn(fresh);
+    await u.click(screen.getByRole("button", { name: /Sell/ }));
+    await u.click(await screen.findByRole("checkbox", { name: /checked my state and council rules/ }));
+    const start = await screen.findByRole("button", { name: "Get Started" });
+    await waitFor(() => expect(start.disabled).toBe(false));
+    await u.click(start);
+    const later = await screen.findByRole("button", { name: "Save and add items later" });
+    failWrites("profiles", ["update", "insert"]);
+    await u.click(later);
+    await screen.findByText(/Error saving/);
+    expect(screen.queryByText(/Add your first item when you're ready/)).toBeNull();
+    expect(screen.getByText("About You")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Save and add items later" }).disabled).toBe(false);
+  }, 20000);
+
   // Was KNOWN BUG (item 23): Go Live checked saveProfile's result but not addMenuItem's, so a
   // failed first item still showed "You're live! 🎉". It now stops when addMenuItem fails.
   test("Go Live says nothing about going live if the first item fails to save", async () => {
@@ -668,7 +754,7 @@ describe("hotfix failure paths (QA)", () => {
   test("an existing seller whose declaration fails to save stays on the declaration step (item 23)", async () => {
     const u = await renderSignedIn(nearSeller);
     await u.click(screen.getByRole("button", { name: /Sell/ }));
-    await u.click(await screen.findByRole("checkbox", { name: /notify my local council/ }));
+    await u.click(await screen.findByRole("checkbox", { name: /checked my state and council rules/ }));
     const save = screen.getByRole("button", { name: "Save and continue" });
     await waitFor(() => expect(save.disabled).toBe(false));
     const rpc = fake.client.rpc.getMockImplementation();
@@ -709,11 +795,32 @@ describe("batch 2", () => {
     phone: "0400000003", address: "4 Test St, Perth WA 6000", suburb: "Perth", state: "WA", postcode: "6000" };
   async function startOnboarding(u) {
     await u.click(screen.getByRole("button", { name: /Sell/ }));
-    await u.click(await screen.findByRole("checkbox", { name: /notify my local council/ }));
+    await u.click(await screen.findByRole("checkbox", { name: /checked my state and council rules/ }));
     const start = await screen.findByRole("button", { name: "Get Started" });
     await waitFor(() => expect(start.disabled).toBe(false));
     await u.click(start);
   }
+
+  // QA, dev 70f7ac1: step 1 answers now live in App so they survive leaving the Sell tab. They (and the
+  // step) must not survive a sign-out: the next person on the device must get their own gate and a clean form.
+  // Was KNOWN BUG (70f7ac1), fixed on dev: onboarding state resets when the user changes.
+  test("after a sign-out mid-onboarding, the next seller gets the council gate and a clean form", async () => {
+    const other = { id: "fresh-4", email: "fresh4@test.dev", first_name: "Hana", last_name: "Other", name: "Hana Other",
+      phone: "0400000004", address: "5 Test St, Perth WA 6000", suburb: "Perth", state: "WA", postcode: "6000" };
+    seed({ profiles: [buyer, nearSeller, farSeller, newSeller, other] });
+    const u = await renderSignedIn(newSeller);
+    await startOnboarding(u);
+    const bio = await screen.findByPlaceholderText("What do you love baking?");
+    await u.type(bio, "Gina private bio");
+    await u.click(screen.getAllByText("Account")[0]);
+    await u.click(await screen.findByRole("button", { name: /Settings/ }));
+    await u.click(await screen.findByRole("button", { name: /Sign Out/ }));
+    await act(async () => { fake.signIn({ id: other.id, email: other.email, user_metadata: {} }); fake.emitAuth("SIGNED_IN"); });
+    await u.click(await screen.findByRole("button", { name: /Sell/ }));
+    expect(await screen.findByText("Before you sell")).toBeTruthy();
+    expect(screen.queryByDisplayValue("Gina private bio")).toBeNull();
+    expect(screen.queryByDisplayValue("Gina")).toBeNull();
+  }, 20000);
 
   // Was KNOWN BUG (item 34), fixed on dev 4b01351: a new seller declares on "Before you sell", then sees the same
   // checkbox again, already ticked, on the First Item step. Ask once.
@@ -723,7 +830,23 @@ describe("batch 2", () => {
     await startOnboarding(u);
     await u.click(await screen.findByRole("button", { name: /Add First Item/ }));
     await screen.findByPlaceholderText("e.g. Lemon Drizzle Cake");
-    expect(screen.queryByRole("checkbox", { name: /notify my local council/ })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: /checked my state and council rules/ })).toBeNull();
+  }, 20000);
+
+  // QA, dev e45b82b: the room-temperature rule is on the gate checkbox and as a hint linked to Category.
+  test("the gate asks for state and council rules and room-temperature foods; Add Item shows the hint on Category (QA)", async () => {
+    seed({ profiles: [buyer, nearSeller, farSeller, newSeller] });
+    const u = await renderSignedIn(newSeller);
+    await u.click(screen.getByRole("button", { name: /Sell/ }));
+    expect(await screen.findByText(/Rules differ by state and council\./)).toBeTruthy();
+    expect(screen.queryByText(/Australian food law/)).toBeNull();
+    expect(screen.queryByText(/shelf-stable/)).toBeNull();
+    expect(screen.getByRole("checkbox", { name: /only sell foods that keep at room temperature/ })).toBeTruthy();
+    await startOnboarding(u);
+    await u.click(await screen.findByRole("button", { name: /Add First Item/ }));
+    const cat = await screen.findByRole("combobox", { name: /Category/ }).catch(() => screen.getAllByRole("combobox")[0]);
+    expect(cat.getAttribute("aria-describedby")).toBe("item-cat-hint");
+    expect(document.getElementById("item-cat-hint").textContent).toMatch(/Only list foods that keep at room temperature/);
   }, 20000);
 
   // Was KNOWN BUG (item 35), fixed on dev 4b01351: onboarding prefills the public display name with the full name.
@@ -736,12 +859,14 @@ describe("batch 2", () => {
   }, 20000);
 
   // Item 36: the gate says "local council" once in the text plus the checkbox (fixed at
-  // dev 94c9709: heading "Council notification").
+  // dev 94c9709). Card heading is "Before you start selling" (owner decision A).
   test("the Before you sell gate mentions the local council at most twice (item 36)", async () => {
     seed({ profiles: [buyer, nearSeller, farSeller, newSeller] });
     const u = await renderSignedIn(newSeller);
     await u.click(screen.getByRole("button", { name: /Sell/ }));
-    await screen.findByRole("checkbox", { name: /notify my local council/ });
+    await screen.findByRole("checkbox", { name: /checked my state and council rules/ });
+    expect(screen.getByText("Before you start selling")).toBeTruthy();
+    expect(screen.queryByText("Council notification")).toBeNull();
     const main = screen.getByText("Before you sell").closest("div").parentElement;
     expect((main.textContent.match(/local council/gi) || []).length).toBeLessThanOrEqual(2);
   }, 15000);

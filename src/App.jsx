@@ -22,6 +22,8 @@ function readOAuthReturn(){try{const v=sessionStorage.getItem(OAUTH_RETURN_KEY);
 // Read once per page load (after the Google redirect), then cleared.
 const OAUTH_RETURN_ON_LOAD=readOAuthReturn();
 
+const EMPTY_SELL_FORM={name:"",suburb:"",state:"WA",bio:"",delivery:true,pickup:true};
+
 export default function App(){
   const bp=useBreakpoint();const s=mkCss(bp);
   const[session,setSession]=useState(null);
@@ -56,6 +58,11 @@ export default function App(){
   const[sellersLoading,setSellersLoading]=useState(true);
   const[order,setOrder]=useState(null);
   const[onboardStep,setOnboardStep]=useState(0);
+  // Seller onboarding answers (step 1) live here, beside onboardStep, so leaving the Sell tab
+  // during step 2 doesn't blank them before Go Live saves them.
+  const[sellForm,setSellForm]=useState(EMPTY_SELL_FORM);
+  // Whose session the onboarding state above belongs to; it is cleared when that changes (QA, 70f7ac1).
+  const onboardingUidRef=useRef(null);
   const[toast,setToast]=useState(null);
   // Item 15: where to go after a sign-in the user started. A ref, because the auth
   // listener below is registered once and would otherwise see a stale value.
@@ -75,7 +82,12 @@ export default function App(){
     supabase.auth.getSession().then(({data:{session:s}})=>{setSession(s);setInitialLoading(false);});
     const{data:{subscription}}=supabase.auth.onAuthStateChange((event,s)=>{
       setSession(s);
-      if(!s)return;
+      // Onboarding answers and step belong to one person: a sign-out or a different user starts clean,
+      // so the next person on the device gets their own council gate and an empty form (QA, 70f7ac1).
+      const uid=s?.user?.id??null;
+      if(uid!==onboardingUidRef.current){onboardingUidRef.current=uid;setOnboardStep(0);setSellForm(EMPTY_SELL_FORM);}
+      // Signed out from elsewhere (another tab, expired session): leave screens that need an account.
+      if(!s){setTab("browse");setView(null);return;}
       // Change tab only after a sign-in the user started: they tapped something that
       // needs an account (a return target is set), the sign-in modal is open, or Google
       // sign-in has just brought them back. Token refreshes and other events never move them.
@@ -320,7 +332,7 @@ export default function App(){
   // ─── Menu Item Form ───────────────────────────────────────────────────────
 
   // ─── Context for the screens (item 16) ───────────────────────────────────
-  const ctx={addCart,addMenuItem,back,bp,cart,catF,geocodeSuburb,go,handleLogout,handleNavClick,loadMyMenu,loadProfile,loadSellers,mobileHeader,money,navItems,onboardStep,openLightbox,order,placeOrder,profile,radius,rmCart,s,saveProfile,sellersLoading,sellersWithDist,session,setCart,setCatF,setOnboardStep,setOrder,setRadius,setShowAuth,setSort,setTab,setView,showError,showToast,sort,tab,toast,updQty,view};
+  const ctx={addCart,addMenuItem,back,bp,cart,catF,geocodeSuburb,go,handleLogout,handleNavClick,loadMyMenu,loadProfile,loadSellers,mobileHeader,money,navItems,onboardStep,openLightbox,order,placeOrder,profile,radius,rmCart,s,saveProfile,sellForm,sellersLoading,sellersWithDist,session,setCart,setCatF,setOnboardStep,setOrder,setSellForm,setRadius,setShowAuth,setSort,setTab,setView,showError,showToast,sort,tab,toast,updQty,view};
 
   // ━━━ COMPLETE PROFILE ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   // (After the landing page check: that one needs no session, this one needs a session.)
@@ -344,6 +356,7 @@ export default function App(){
       {view?.type==="seller"?<SellerPage x={view.data}/>
         :tab==="browse"?<>{browseHeader}{browseSearchBar}<Browse/></>
         :tab==="cart"?<Cart/>
+        :!session?null
         :tab==="account"?<Account/>
         :<Sell/>}
     </div>
