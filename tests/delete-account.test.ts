@@ -71,13 +71,13 @@ describe('delete-account', () => {
     expect(admin.deleteAuthUser).not.toHaveBeenCalled()
   })
 
-  it('on confirm: processes, emails the other person, removes files, then deletes the user', async () => {
+  it('on confirm: processes, deletes the user, then emails the other person and removes files', async () => {
     const { admin, calls } = fakeAdmin()
     const t = setup({ admin })
     const res = await t.call({ user_id: USER, confirm: true })
     expect(res.status).toBe(200)
     expect(await res.json()).toMatchObject({ deleted: true, cancelled_orders: 1, files_removed: 1 })
-    expect(calls).toEqual(['process', 'remove', 'delete'])
+    expect(calls).toEqual(['process', 'delete', 'remove'])
     const sent = JSON.parse((t.fetchImpl.mock.calls[0][1] as RequestInit).body as string)
     expect(sent.to).toBe('ann@example.com') // the seller, not the deleted buyer
     expect(sent.subject).toBe('Order cancelled — HomeBaked')
@@ -110,6 +110,21 @@ describe('delete-account', () => {
     const res = await t.call({ user_id: USER, confirm: true })
     expect(res.status).toBe(200)
     expect(admin.deleteAuthUser).toHaveBeenCalledWith(USER)
+  })
+
+  it('if deleting the user fails, nobody is emailed and no file is removed (D-4)', async () => {
+    const { admin } = fakeAdmin({ deleteAuthUser: vi.fn(async () => { throw new Error('23503') }) })
+    const t = setup({ admin })
+    expect((await t.call({ user_id: USER, confirm: true })).status).toBe(500)
+    expect(t.fetchImpl).not.toHaveBeenCalled()
+    expect(admin.removeFiles).not.toHaveBeenCalled()
+  })
+
+  it('a file removal failure after the delete is reported, not hidden', async () => {
+    const { admin } = fakeAdmin({ removeFiles: vi.fn(async () => { throw new Error('storage') }) })
+    const res = await setup({ admin }).call({ user_id: USER, confirm: true })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ deleted: true, files_removed: 0, files_error: expect.stringMatching(/could not be removed/) })
   })
 
   it('stops before deleting the user if processing fails (500)', async () => {
