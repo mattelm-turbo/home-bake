@@ -1,4 +1,4 @@
-// Email templates for the send-notification edge function.
+// Email templates for the send-notification and delete-account edge functions.
 // Pure functions with no Deno globals, so they are unit tested under Node (see tests/).
 // Every value that came from a user (names, item names, messages, dispute text) is
 // escaped with escapeHtml before it goes into the HTML.
@@ -110,5 +110,48 @@ export function disputeEmail(appUrl: string, { sellerFirstName, buyerFirstName, 
                    <p style="background:#fef2f2;padding:12px;border-radius:8px">"${escapeHtml(String(description).slice(0, 300))}"</p>
                    <p>Please log in and message the buyer to resolve this.</p>
                    ${ctaButton(appUrl, "Respond Now")}`),
+  };
+}
+
+// Batch 28-37, item 3(c): tells the owner (OWNER_ALERT_EMAIL) about a new deletion request.
+export function deletionRequestOwnerEmail(appUrl: string, { userId, email, name, requestedAt }: { userId: string; email: string | null; name: string | null; requestedAt: string }): Email {
+  const at = new Date(requestedAt);
+  const by = new Date(at.getTime() + 30 * 24 * 60 * 60 * 1000);
+  const day = (d: Date) => d.toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric", timeZone: "Australia/Perth" });
+  return {
+    subject: "Account deletion request — HomeBaked",
+    html: emailHtml(appUrl, "A user asked us to delete their account",
+      `<p><strong>${escapeHtml(name || "A user")}</strong> (${escapeHtml(email || "no email")}) requested account deletion on ${escapeHtml(day(at))}.</p>
+                   <p>Delete the account by <strong>${escapeHtml(day(by))}</strong>.</p>
+                   <p style="color:#78716c;font-size:13px">User id: ${escapeHtml(userId)}. Pending requests are in the account_deletion_requests table (Supabase SQL editor).</p>`),
+  };
+}
+
+// Follow-up (a): tells the owner a user withdrew their deletion request.
+export function deletionCancelledOwnerEmail(appUrl: string, { userId, email, name, requestedAt, cancelledAt }: { userId: string; email: string | null; name: string | null; requestedAt: string; cancelledAt: string }): Email {
+  const day = (d: string) => new Date(d).toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric", timeZone: "Australia/Perth" });
+  return {
+    subject: "Deletion request cancelled — HomeBaked",
+    html: emailHtml(appUrl, "A user cancelled their deletion request",
+      `<p><strong>${escapeHtml(name || "A user")}</strong> (${escapeHtml(email || "no email")}) cancelled the deletion request they made on ${escapeHtml(day(requestedAt))}.</p>
+                   <p><strong>Do not delete this account.</strong> Cancelled on ${escapeHtml(day(cancelledAt))}.</p>
+                   <p style="color:#78716c;font-size:13px">User id: ${escapeHtml(userId)}. The request is no longer in the account_deletion_requests table.</p>`),
+  };
+}
+
+// Batch 2, item 3(d): an open order was cancelled because the other person deleted their
+// account. Sent by the delete-account function to the person who is left.
+export function accountDeletedOrderCancelledEmail(appUrl: string, { recipientRole, orderId, otherName }: { recipientRole: "buyer" | "seller"; orderId: string; otherName?: string | null }): Email {
+  const who = recipientRole === "buyer"
+    ? `${escapeHtml(otherName || "The baker")} has closed their HomeBaked account`
+    : "The buyer has closed their HomeBaked account";
+  return {
+    subject: "Order cancelled — HomeBaked",
+    html: emailHtml(appUrl, recipientRole === "buyer" ? "Your order has been cancelled" : "An order has been cancelled",
+      `<p>${who}, so order #${shortId(orderId)} has been cancelled.</p>
+                   <p>${recipientRole === "buyer"
+                     ? "If you'd already arranged payment, please sort it out directly with the baker."
+                     : "If you'd already arranged payment, please sort it out directly with the buyer."}</p>
+                   ${ctaButton(appUrl, "View Orders")}`),
   };
 }

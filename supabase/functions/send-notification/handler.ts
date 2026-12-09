@@ -6,8 +6,8 @@
 // email, checks that person's notification_prefs, builds the email from templates and
 // sends it with Resend. The browser never supplies an address, subject or HTML.
 import {
-  newOrderSellerEmail, orderReceivedBuyerEmail, statusEmail, newMessageEmail, disputeEmail, type Email,
-} from "./templates.ts";
+  newOrderSellerEmail, orderReceivedBuyerEmail, statusEmail, newMessageEmail, disputeEmail, deletionRequestOwnerEmail, deletionCancelledOwnerEmail, type Email,
+} from "../_shared/templates.ts";
 
 // The sender comes only from EMAIL_FROM: there is no default. HomeBaked hasn't bought a
 // domain yet, so a built-in address would point at a domain someone else could register.
@@ -28,6 +28,9 @@ export const MESSAGE_RATE_LIMIT_PER_HOUR = 20;
 // A claim still 'pending' after this long belongs to a request that crashed mid-send,
 // so the email can be claimed and sent again.
 export const PENDING_CLAIM_TIMEOUT_MS = 10 * 60 * 1000;
+// Owner alerts for deletion requests, per user per day (cancel and ask again repeatedly
+// must not flood the owner's inbox).
+export const DELETION_ALERTS_PER_DAY = 3;
 
 export type PrefKey = "email_new_order" | "email_order_update" | "email_new_message" | "email_dispute";
 export type Order = {
@@ -47,6 +50,12 @@ export interface Db {
   getPref(userId: string, key: PrefKey): Promise<boolean | null>;
   getMessage(id: string): Promise<Message | null>;
   getLatestDispute(orderId: string, buyerId: string): Promise<Dispute | null>;
+  // The user's pending account deletion request time, or null.
+  getDeletionRequest(userId: string): Promise<string | null>;
+  // The user's most recent cancelled deletion request, or null.
+  getLatestDeletionCancellation(userId: string): Promise<{ requested_at: string; cancelled_at: string } | null>;
+  // Emails of this type logged for this user (as the caller) since sinceIso.
+  countRecentEmailsOfType(type: string, userId: string, sinceIso: string): Promise<number>;
   // Message emails sender -> recipient logged since sinceIso (for the rate limit).
   countRecentMessageEmails(senderId: string, recipientId: string, sinceIso: string): Promise<number>;
   // Claims one email (one recipient of one event) before it is sent, as a 'pending' row.
@@ -68,6 +77,8 @@ type Deps = {
   getUserId: (token: string) => Promise<string | null>;
   // Sender address from EMAIL_FROM. Missing or empty: nothing is sent.
   from?: string;
+  // Where owner alerts go (OWNER_ALERT_EMAIL). Missing or empty: no owner alerts.
+  ownerAlertEmail?: string;
   appUrl?: string;
   allowedOrigins?: string[];
   fetchImpl?: typeof fetch;
@@ -76,7 +87,8 @@ type Deps = {
 
 // key identifies this one email, e.g. "new_order:<order id>:seller", so a retry
 // resends only the emails that failed.
-type Job = { key: string; userId: string; pref: PrefKey; email: Email };
+// to: a fixed address (owner alerts). Those skip the user's prefs and profile email.
+type Job = { key: string; userId: string; pref?: PrefKey; to?: string; email: Email };
 
 class HttpError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -91,7 +103,7 @@ function requireId(body: Record<string, unknown>, key: string): string {
 
 export function createHandler({
   apiKey, db, getUserId,
-  from = "", appUrl = DEFAULT_APP_URL, allowedOrigins = DEFAULT_ALLOWED_ORIGINS,
+  from = "", ownerAlertEmail = "", appUrl = DEFAULT_APP_URL, allowedOrigins = DEFAULT_ALLOWED_ORIGINS,
   fetchImpl = fetch, now = () => new Date(),
 }: Deps) {
   const corsFor = (req: Request): Record<string, string> => {
@@ -161,17 +173,52 @@ export function createHandler({
       const [buyer, seller] = await Promise.all([db.getProfile(order.buyer_id), db.getProfile(order.seller_id)]);
       return [{ key: `dispute:${dispute.id}`, userId: order.seller_id, pref: "email_dispute", email: disputeEmail(appUrl, { sellerFirstName: seller?.first_name, buyerFirstName: buyer?.first_name, orderId: order.id, reason: dispute.reason, description: dispute.description }) }];
     },
+
+    // Batch 28-37, item 3(c): the caller just requested account deletion; alert the owner.
+    // Only the caller's own pending request counts, and each request alerts once.
+    async account_deletion(_body, callerId) {
+      const owner = ownerAlertEmail.trim();
+      if (!owner) throw new HttpError(503, "owner alerts are not set up");
+      const requestedAt = await db.getDeletionRequest(callerId);
+      if (!requestedAt) throw new HttpError(404, "no deletion request");
+      const since = new Date(now().getTime() - 24 * 60 * 60 * 1000).toISOString();
+      if (await db.countRecentEmailsOfType("account_deletion", callerId, since) >= DELETION_ALERTS_PER_DAY) {
+        throw new HttpError(429, "too many deletion alerts, try again later");
+      }
+      const profile = await db.getProfile(callerId);
+      return [{ key: `account_deletion:${callerId}:${new Date(requestedAt).getTime()}`, userId: callerId, to: owner, email: deletionRequestOwnerEmail(appUrl, { userId: callerId, email: profile?.email ?? null, name: profile?.name ?? null, requestedAt }) }];
+    },
+
+    // Follow-up (a): the caller just cancelled their request; tell the owner not to delete.
+    // Only fires when the caller has a recorded cancellation and no pending request.
+    async account_deletion_cancelled(_body, callerId) {
+      const owner = ownerAlertEmail.trim();
+      if (!owner) throw new HttpError(503, "owner alerts are not set up");
+      if (await db.getDeletionRequest(callerId)) throw new HttpError(409, "deletion request is still pending");
+      const c = await db.getLatestDeletionCancellation(callerId);
+      if (!c) throw new HttpError(404, "no cancelled deletion request");
+      const since = new Date(now().getTime() - 24 * 60 * 60 * 1000).toISOString();
+      if (await db.countRecentEmailsOfType("account_deletion_cancelled", callerId, since) >= DELETION_ALERTS_PER_DAY) {
+        throw new HttpError(429, "too many deletion alerts, try again later");
+      }
+      const profile = await db.getProfile(callerId);
+      return [{ key: `account_deletion_cancelled:${callerId}:${new Date(c.requested_at).getTime()}`, userId: callerId, to: owner, email: deletionCancelledOwnerEmail(appUrl, { userId: callerId, email: profile?.email ?? null, name: profile?.name ?? null, requestedAt: c.requested_at, cancelledAt: c.cancelled_at }) }];
+    },
   };
 
   async function send(job: Job) {
-    const pref = await db.getPref(job.userId, job.pref);
-    if (pref === false) return { status: 200, skipped: "opted_out" };
-    const profile = await db.getProfile(job.userId);
-    if (!profile?.email) return { status: 200, skipped: "no_email" };
+    let to = job.to;
+    if (!to) {
+      const pref = job.pref ? await db.getPref(job.userId, job.pref) : null;
+      if (pref === false) return { status: 200, skipped: "opted_out" };
+      const profile = await db.getProfile(job.userId);
+      if (!profile?.email) return { status: 200, skipped: "no_email" };
+      to = profile.email;
+    }
     const res = await fetchImpl("https://api.resend.com/emails", {
       method: "POST",
       headers: { "Authorization": `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from, to: profile.email, subject: job.email.subject, html: job.email.html }),
+      body: JSON.stringify({ from, to, subject: job.email.subject, html: job.email.html }),
     });
     const data = await res.json().catch(() => null);
     if (!res.ok) console.error("Resend error:", job.key, res.status, JSON.stringify(data));

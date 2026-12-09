@@ -6,7 +6,7 @@ import { vi } from "vitest";
 // Mirrors the column grants on dev/live: the browser may read only these profiles columns.
 // Selecting "*" or a private column (email, phone, address...) is a permission error.
 export const PUBLIC_PROFILE_COLUMNS = ["id", "name", "handle", "suburb", "state", "bio", "avatar_emoji", "avatar_url",
-  "delivery", "pickup", "verified", "created_at", "shop_image_url", "lat", "lng", "cuisine"];
+  "delivery", "pickup", "verified", "created_at", "shop_image_url", "lat", "lng", "cuisine", "shop_hidden"];
 // Top-level columns of a select string, ignoring embedded relations like menu_items(*).
 const topLevelColumns = sel => (sel || "*").replace(/[\w!]+\([^)]*\)/g, "").split(",").map(c => c.trim()).filter(Boolean);
 
@@ -41,6 +41,12 @@ export function createFakeSupabase(initial = {}) {
         if (st.table === "profiles" && i > -1) return { data: null, error: { code: "42501", message: "permission denied for table profiles" } };
         if (i > -1) rows[i] = { ...rows[i], ...p }; else rows.push({ created_at: new Date().toISOString(), ...p });
         return { data: p, error: null };
+      }
+      // Like dev after 20261205000100: clients can't write council_declared_at; it is set
+      // only by declare_council().
+      if (st.table === "profiles" && ["insert", "update", "upsert"].includes(st.op) &&
+          [].concat(st.payload).some(p => p && "council_declared_at" in p)) {
+        return { data: null, error: { code: "42501", message: "permission denied for table profiles (council_declared_at)" } };
       }
       if (st.op === "update") { const hit = rows.filter(match); hit.forEach(r => Object.assign(r, st.payload)); return { data: hit.map(r => ({ ...r })), error: null }; }
       if (st.op === "delete") { db[st.table] = rows.filter(r => !match(r)); return { data: null, error: null }; }
@@ -171,7 +177,27 @@ export function createFakeSupabase(initial = {}) {
           if (!session) return { data: null, error: { code: "28000", message: "sign in required" } };
           const reqs = db.account_deletion_requests || (db.account_deletion_requests = []);
           if (!reqs.some(r => r.user_id === session.user.id)) reqs.push({ user_id: session.user.id, requested_at: new Date().toISOString() });
+          // 20261209000100: a pending request hides the shop.
+          const me = db.profiles.find(p => p.id === session.user.id); if (me) me.shop_hidden = true;
           return { data: reqs.find(r => r.user_id === session.user.id).requested_at, error: null };
+        }
+        if (name === "my_account_deletion_request") {
+          if (!session) return rpcErr("28000", "sign in required");
+          return { data: (db.account_deletion_requests || []).find(r => r.user_id === session.user.id)?.requested_at ?? null, error: null };
+        }
+        if (name === "cancel_account_deletion") {
+          if (!session) return rpcErr("28000", "sign in required");
+          const before = (db.account_deletion_requests || []).length;
+          db.account_deletion_requests = (db.account_deletion_requests || []).filter(r => r.user_id !== session.user.id);
+          const me = db.profiles.find(p => p.id === session.user.id); if (me) me.shop_hidden = false;
+          return { data: db.account_deletion_requests.length < before, error: null };
+        }
+        if (name === "declare_council") {
+          if (!session) return rpcErr("28000", "sign in required");
+          const p = db.profiles.find(r => r.id === session.user.id);
+          if (!p) return rpcErr("P0002", "profile not found");
+          p.council_declared_at ??= new Date().toISOString();
+          return { data: p.council_declared_at, error: null };
         }
         if (name !== "get_my_profile") return { data: null, error: { message: `unknown rpc ${name}` } };
         const rows = session ? db.profiles.filter(p => p.id === session.user.id) : [];

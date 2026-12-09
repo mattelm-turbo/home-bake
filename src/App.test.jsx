@@ -391,7 +391,7 @@ describe("trust", () => {
   test("a seller's kitchen has a plain council reminder and no way to verify themselves", async () => {
     const u = await renderSignedIn(nearSeller);
     await u.click(screen.getByRole("button", { name: /Sell/ }));
-    expect(await screen.findByText("Remember to notify your local council before you start selling.")).toBeTruthy();
+    expect(await screen.findByText(/Contact the council's environmental health team before you start selling\./)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /notified my council/ })).toBeNull();
     expect(screen.queryByText(/Pending/)).toBeNull();
     expect(fake.writes("profiles", "update").filter(c => c.payload && "verified" in c.payload)).toHaveLength(0);
@@ -475,11 +475,14 @@ describe("known bugs (fix, then change test.fails → test)", () => {
     seed({ profiles: [buyer, nearSeller, farSeller, fresh] });
     const u = await renderSignedIn(fresh);
     await u.click(screen.getByRole("button", { name: /Sell/ }));
-    await screen.findByText(/Remember to notify your local council/);
+    await screen.findByText(/environmental health team/);
+    expect(screen.getByText("Next: set up your kitchen and add your first item.")).toBeTruthy();
     expect(screen.getByRole("checkbox", { name: /notify my local council/ })).toBeTruthy();
   }, 15000);
 
-  test("Go Live needs the declaration, then saves council_declared_at and never sends verified (item 23)", async () => {
+  // Batch 28-37: the gate is the only place to declare (item 34), the server sets the time
+  // (item 2), and step 1 starts with the first name only (item 4).
+  test("the gate records the declaration on the server; Go Live has no second declaration and never sends verified (item 23)", async () => {
     seed({ profiles: [buyer, nearSeller, farSeller, fresh] });
     const u = await renderSignedIn(fresh);
     await u.click(screen.getByRole("button", { name: /Sell/ }));
@@ -488,19 +491,21 @@ describe("known bugs (fix, then change test.fails → test)", () => {
     await u.click(screen.getByRole("checkbox", { name: /notify my local council/ }));
     await waitFor(() => expect(start.disabled).toBe(false));
     await u.click(start);
-    expect(screen.getByPlaceholderText("e.g. Sarah").value).toBe("Fred F"); // prefilled from the profile
+    expect((await screen.findByPlaceholderText("e.g. Sarah")).value).toBe("Fred"); // first name only
+    expect(screen.getByText("Shown to buyers")).toBeTruthy();
+    expect(fake.calls.filter(c => c.table === "rpc:declare_council")).toHaveLength(1);
+    expect(fake.db.profiles.find(p => p.id === fresh.id).council_declared_at).toBeTruthy();
     await u.click(screen.getByRole("button", { name: /Add First Item/ }));
     await u.type(screen.getByPlaceholderText("e.g. Lemon Drizzle Cake"), "Anzac Biscuits");
     await u.type(screen.getByPlaceholderText("$"), "5");
+    expect(screen.queryByRole("checkbox")).toBeNull(); // item 34: no second declaration
+    expect(screen.queryByText("Before you go live")).toBeNull();
     const goLive = screen.getByRole("button", { name: "Go Live!" });
-    await u.click(screen.getByRole("checkbox", { name: /notify my local council/ })); // untick
-    expect(goLive.disabled).toBe(true);
-    await u.click(screen.getByRole("checkbox", { name: /notify my local council/ }));
+    expect(goLive.disabled).toBe(false);
     await u.click(goLive);
     await screen.findByText(/You're live/);
-    const me = fake.db.profiles.find(p => p.id === fresh.id);
-    expect(me.council_declared_at).toBeTruthy();
-    expect(fake.calls.filter(c => c.table === "profiles" && c.payload && "verified" in c.payload)).toHaveLength(0);
+    // The browser never sends a declaration time or verified.
+    expect(fake.calls.filter(c => c.table === "profiles" && c.payload && [].concat(c.payload).some(p => "verified" in p || "council_declared_at" in p))).toHaveLength(0);
     expect(fake.db.menu_items.some(m => m.seller_id === fresh.id && m.name === "Anzac Biscuits")).toBe(true);
   }, 20000);
 
@@ -513,6 +518,8 @@ describe("known bugs (fix, then change test.fails → test)", () => {
     await u.click(save);
     expect(await screen.findByText("Your Kitchen")).toBeTruthy();
     expect(fake.db.profiles.find(p => p.id === nearSeller.id).council_declared_at).toBeTruthy();
+    expect(fake.calls.filter(c => c.table === "rpc:declare_council")).toHaveLength(1);
+    expect(screen.queryByText("Next: set up your kitchen and add your first item.")).toBeNull();
     expect(fake.db.menu_items.find(m => m.id === lamington.id).active).toBe(true);
   }, 15000);
 });
@@ -535,6 +542,62 @@ describe("account deletion (hotfix)", () => {
     expect(await screen.findByText(/Request received — we'll delete your account within 30 days/)).toBeTruthy();
     expect(fake.db.account_deletion_requests).toEqual([expect.objectContaining({ user_id: buyer.id })]);
     expect(document.body.textContent).not.toMatch(/support@|homebaked\.com/i);
+  }, 15000);
+
+  // Batch 28-37, item 3: the request shows next to the button, with its dates, and can be cancelled.
+  test("after a request, shows the request and deletion dates next to the button and alerts the owner", async () => {
+    const u = await renderSignedIn();
+    await openSettings(u);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    await u.click(await screen.findByRole("button", { name: "Request account deletion" }));
+    const status = await screen.findByText(/^Deletion requested on/);
+    const at = new Date(fake.db.account_deletion_requests[0].requested_at);
+    const day = d => d.toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric" });
+    expect(status.textContent).toBe(`Deletion requested on ${day(at)}. We'll delete your account by ${day(new Date(at.getTime() + 30 * 864e5))}.`);
+    expect(screen.queryByRole("button", { name: "Request account deletion" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Cancel request" })).toBeTruthy();
+    // Owner alert: only the event goes to the function, no address.
+    expect(fake.client.functions.invoke).toHaveBeenCalledWith("send-notification", { body: { type: "account_deletion" } });
+  }, 15000);
+
+  test("an existing request shows on load and can be cancelled", async () => {
+    seed({ account_deletion_requests: [{ user_id: buyer.id, requested_at: "2026-12-01T02:00:00.000Z" }] });
+    const u = await renderSignedIn();
+    await openSettings(u);
+    expect((await screen.findByText(/^Deletion requested on/)).textContent).toBe("Deletion requested on 1 December 2026. We'll delete your account by 31 December 2026.");
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    await u.click(screen.getByRole("button", { name: "Cancel request" }));
+    expect(confirm.mock.calls.at(-1)[0]).toMatch(/Cancel your account deletion request/);
+    await screen.findByText(/Deletion request cancelled/);
+    expect(fake.db.account_deletion_requests).toEqual([]);
+    expect(screen.queryByText(/^Deletion requested on/)).toBeNull();
+    expect(fake.client.functions.invoke).toHaveBeenCalledWith("send-notification", { body: { type: "account_deletion_cancelled" } });
+    expect(await screen.findByRole("button", { name: "Request account deletion" })).toBeTruthy();
+  }, 15000);
+
+  test("a failed cancel keeps the request on screen", async () => {
+    seed({ account_deletion_requests: [{ user_id: buyer.id, requested_at: "2026-12-01T02:00:00.000Z" }] });
+    const u = await renderSignedIn();
+    await openSettings(u);
+    await screen.findByText(/^Deletion requested on/);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const rpc = fake.client.rpc.getMockImplementation();
+    fake.client.rpc.mockImplementation((name, args) => name === "cancel_account_deletion" ? Promise.resolve({ data: null, error: { message: "nope" } }) : rpc(name, args));
+    await u.click(screen.getByRole("button", { name: "Cancel request" }));
+    await screen.findByText(/Couldn't cancel your request/);
+    expect(screen.getByText(/^Deletion requested on/)).toBeTruthy();
+    expect(fake.db.account_deletion_requests).toHaveLength(1);
+  }, 15000);
+
+  test("a request refused for too many cancellations says to try tomorrow", async () => {
+    const u = await renderSignedIn();
+    await openSettings(u);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const rpc = fake.client.rpc.getMockImplementation();
+    fake.client.rpc.mockImplementation((name, args) => name === "request_account_deletion" ? Promise.resolve({ data: null, error: { code: "54000", message: "too many requests, try again tomorrow" } }) : rpc(name, args));
+    await u.click(await screen.findByRole("button", { name: "Request account deletion" }));
+    await screen.findByText(/Too many requests today — please try again tomorrow/);
+    expect(screen.queryByText(/^Deletion requested on/)).toBeNull();
   }, 15000);
 
   test("cancelling the confirmation records nothing", async () => {
@@ -568,17 +631,16 @@ describe("hotfix failure paths (QA)", () => {
     const start = await screen.findByRole("button", { name: "Get Started" });
     await waitFor(() => expect(start.disabled).toBe(false));
     await u.click(start);
-    await u.click(screen.getByRole("button", { name: /Add First Item/ }));
+    await u.click(await screen.findByRole("button", { name: /Add First Item/ }));
     await u.type(screen.getByPlaceholderText("e.g. Lemon Drizzle Cake"), "Anzac Biscuits");
     await u.type(screen.getByPlaceholderText("$"), "5");
-    // The tick carries over from "Before you sell".
-    expect(screen.getByRole("checkbox", { name: /notify my local council/ }).checked).toBe(true);
+    expect(screen.queryByRole("checkbox")).toBeNull(); // declared at the gate (item 34)
     const goLive = screen.getByRole("button", { name: "Go Live!" });
     expect(goLive.disabled).toBe(false);
     return goLive;
   }
 
-  test("Go Live stops if the profile save fails: no item, no declaration, no \"You're live\" (item 23)", async () => {
+  test("Go Live stops if the profile save fails: no item, no \"You're live\" (item 23)", async () => {
     seed({ profiles: [buyer, nearSeller, farSeller, fresh] });
     const u = await renderSignedIn(fresh);
     const goLive = await toGoLive(u);
@@ -587,7 +649,6 @@ describe("hotfix failure paths (QA)", () => {
     await screen.findByText(/Error saving/);
     expect(screen.queryByText(/You're live/)).toBeNull();
     expect(fake.db.menu_items.some(m => m.seller_id === fresh.id)).toBe(false);
-    expect(fake.db.profiles.find(p => p.id === fresh.id).council_declared_at).toBeFalsy();
   }, 20000);
 
   // Was KNOWN BUG (item 23): Go Live checked saveProfile's result but not addMenuItem's, so a
@@ -598,7 +659,7 @@ describe("hotfix failure paths (QA)", () => {
     const goLive = await toGoLive(u);
     failWrites("menu_items", ["insert"]);
     await u.click(goLive);
-    await waitFor(() => expect(fake.db.profiles.find(p => p.id === fresh.id).council_declared_at).toBeTruthy());
+    await waitFor(() => expect(fake.writes("profiles", "update").some(c => c.payload?.name === "Fay")).toBe(true));
     await new Promise(r => setTimeout(r, 300)); // let Go Live finish
     expect(fake.db.menu_items.some(m => m.seller_id === fresh.id)).toBe(false);
     expect(screen.queryByText(/You're live/)).toBeNull();
@@ -610,7 +671,8 @@ describe("hotfix failure paths (QA)", () => {
     await u.click(await screen.findByRole("checkbox", { name: /notify my local council/ }));
     const save = screen.getByRole("button", { name: "Save and continue" });
     await waitFor(() => expect(save.disabled).toBe(false));
-    failWrites("profiles", ["update"]);
+    const rpc = fake.client.rpc.getMockImplementation();
+    fake.client.rpc.mockImplementation((name, args) => name === "declare_council" ? failing() : rpc(name, args));
     await u.click(save);
     await screen.findByText(/Couldn't save — please try again/);
     expect(screen.queryByText("Your Kitchen")).toBeNull();
@@ -637,5 +699,119 @@ describe("hotfix failure paths (QA)", () => {
     await screen.findByText(/Couldn't send your request — please try again/);
     expect(screen.queryByText(/Request received/)).toBeNull();
     expect(fake.db.account_deletion_requests).toBeUndefined();
+  }, 15000);
+});
+
+// Batch 2 (backlog items 32-36). Written as known bugs before the fix; all fixed on dev
+// (32-35 at 4b01351, 36 at 94c9709).
+describe("batch 2", () => {
+  const newSeller = { id: "fresh-3", email: "fresh3@test.dev", first_name: "Gina", last_name: "Longsurname", name: "Gina Longsurname",
+    phone: "0400000003", address: "4 Test St, Perth WA 6000", suburb: "Perth", state: "WA", postcode: "6000" };
+  async function startOnboarding(u) {
+    await u.click(screen.getByRole("button", { name: /Sell/ }));
+    await u.click(await screen.findByRole("checkbox", { name: /notify my local council/ }));
+    const start = await screen.findByRole("button", { name: "Get Started" });
+    await waitFor(() => expect(start.disabled).toBe(false));
+    await u.click(start);
+  }
+
+  // Was KNOWN BUG (item 34), fixed on dev 4b01351: a new seller declares on "Before you sell", then sees the same
+  // checkbox again, already ticked, on the First Item step. Ask once.
+  test("a new seller is asked for the council declaration only once (item 34)", async () => {
+    seed({ profiles: [buyer, nearSeller, farSeller, newSeller] });
+    const u = await renderSignedIn(newSeller);
+    await startOnboarding(u);
+    await u.click(await screen.findByRole("button", { name: /Add First Item/ }));
+    await screen.findByPlaceholderText("e.g. Lemon Drizzle Cake");
+    expect(screen.queryByRole("checkbox", { name: /notify my local council/ })).toBeNull();
+  }, 20000);
+
+  // Was KNOWN BUG (item 35), fixed on dev 4b01351: onboarding prefills the public display name with the full name.
+  // Buyers see this name, so prefill the first name only.
+  test("onboarding prefills the display name with the first name only (item 35)", async () => {
+    seed({ profiles: [buyer, nearSeller, farSeller, newSeller] });
+    const u = await renderSignedIn(newSeller);
+    await startOnboarding(u);
+    expect((await screen.findByPlaceholderText("e.g. Sarah")).value).toBe("Gina");
+  }, 20000);
+
+  // Item 36: the gate says "local council" once in the text plus the checkbox (fixed at
+  // dev 94c9709: heading "Council notification").
+  test("the Before you sell gate mentions the local council at most twice (item 36)", async () => {
+    seed({ profiles: [buyer, nearSeller, farSeller, newSeller] });
+    const u = await renderSignedIn(newSeller);
+    await u.click(screen.getByRole("button", { name: /Sell/ }));
+    await screen.findByRole("checkbox", { name: /notify my local council/ });
+    const main = screen.getByText("Before you sell").closest("div").parentElement;
+    expect((main.textContent.match(/local council/gi) || []).length).toBeLessThanOrEqual(2);
+  }, 15000);
+
+  // Was KNOWN BUG (items 32, 33), fixed on dev 4b01351: after requesting deletion, Settings looks unchanged once the
+  // toast fades (2.5 s), and there is no way to withdraw the request. Show the pending state
+  // and a Cancel request button (dev has my_account_deletion_request and cancel_account_deletion).
+  test("a deletion request stays visible as pending and can be cancelled (items 32, 33)", async () => {
+    const u = await renderSignedIn();
+    await u.click(screen.getAllByText("Account")[0]);
+    await u.click(await screen.findByRole("button", { name: /Settings/ }));
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    await u.click(await screen.findByRole("button", { name: "Request account deletion" }));
+    await screen.findByText(/Request received/);
+    await new Promise(r => setTimeout(r, 3000)); // the toast has gone
+    expect(screen.getByText(/Deletion requested/i)).toBeTruthy();
+    await u.click(screen.getByRole("button", { name: /Cancel request/i }));
+    await waitFor(() => expect(fake.db.account_deletion_requests).toEqual([]));
+    expect(await screen.findByRole("button", { name: "Request account deletion" })).toBeTruthy();
+  }, 20000);
+});
+
+// Batch 2, item 3(d): owner's decision on deleted accounts (9 Dec).
+describe("account deletion: hidden shop and deleted users (3d)", () => {
+  test("a shop with a pending deletion request is not listed", async () => {
+    seed({ profiles: [buyer, nearSeller, { ...farSeller, shop_hidden: true }] });
+    await renderSignedIn();
+    expect(screen.queryByText("Faraway Bakes")).toBeNull();
+  }, 15000);
+
+  test("requesting deletion hides the shop, and the dialog explains open and past orders", async () => {
+    const u = await renderSignedIn(nearSeller);
+    await u.click(screen.getAllByText("Account")[0]);
+    await u.click(await screen.findByRole("button", { name: /Settings/ }));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    await u.click(await screen.findByRole("button", { name: "Request account deletion" }));
+    await screen.findByText(/^Deletion requested on/);
+    const text = confirm.mock.calls[0][0];
+    expect(text).toMatch(/Your shop is hidden straight away/);
+    expect(text).toMatch(/still finish your open orders/);
+    expect(text).toMatch(/cancelled when we delete your account/);
+    expect(text).toMatch(/"Deleted user"/);
+    expect(fake.db.profiles.find(p => p.id === nearSeller.id).shop_hidden).toBe(true);
+  }, 15000);
+
+  test("an order whose buyer deleted their account shows \"Deleted user\" and can't be messaged", async () => {
+    const gone = { id: "sale-gone", buyer_id: null, seller_id: nearSeller.id, method: "pickup", status: "completed", total: 6,
+      created_at: new Date().toISOString(), order_items: [{ quantity: 1, item_name: "Lamington" }] };
+    seed({ orders: [gone], messages: [{ id: "m-1", order_id: "sale-gone", sender_id: null, receiver_id: nearSeller.id, body: "thanks!", created_at: new Date().toISOString(), read: true }] });
+    const u = await renderSignedIn(nearSeller);
+    await u.click(screen.getAllByText("Account")[0]);
+    await u.click(await screen.findByRole("button", { name: /Messages/ }));
+    await u.click(await screen.findByText("Deleted user"));
+    expect(await screen.findByText("Chat with Deleted user")).toBeTruthy();
+    expect(screen.getByText("thanks!")).toBeTruthy();
+    expect(screen.getByText(/has deleted their account, so you can't message them/)).toBeTruthy();
+    expect(screen.queryByPlaceholderText("Type a message...")).toBeNull();
+  }, 15000);
+
+  test("a buyer's past order from a deleted seller shows \"Deleted user\" and can't be messaged (QA, D-4)", async () => {
+    const past = { id: "buy-gone", buyer_id: buyer.id, seller_id: null, method: "pickup", status: "completed", total: 8,
+      created_at: new Date().toISOString(), order_items: [{ quantity: 2, item_name: "I31 Scone", unit_price: 4 }] };
+    seed({ orders: [past], messages: [{ id: "m-2", order_id: "buy-gone", sender_id: null, receiver_id: buyer.id, body: "enjoy!", created_at: new Date().toISOString(), read: true }] });
+    const u = await renderSignedIn(buyer);
+    await u.click(screen.getAllByText("Account")[0]);
+    await u.click(await screen.findByRole("button", { name: /Messages/ }));
+    await u.click(await screen.findByText("Deleted user"));
+    expect(await screen.findByText("Chat with Deleted user")).toBeTruthy();
+    expect(screen.getByText("enjoy!")).toBeTruthy();
+    expect(screen.getByText(/has deleted their account, so you can't message them/)).toBeTruthy();
+    expect(screen.queryByPlaceholderText("Type a message...")).toBeNull();
   }, 15000);
 });

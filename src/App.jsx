@@ -101,7 +101,8 @@ export default function App(){
     setSellersLoading(true);
     const{data}=await supabase.from("profiles").select(`${PUBLIC_PROFILE_COLUMNS}, menu_items(*), gallery_images(*)`).order("created_at",{ascending:false});
     if(!data){setSellersLoading(false);return;}
-    const sellers=data.filter(p=>p.menu_items?.some(m=>m.active));
+    // Batch 2, 3(d): a shop with a pending deletion request is hidden (and place_order refuses it).
+    const sellers=data.filter(p=>!p.shop_hidden&&p.menu_items?.some(m=>m.active));
     // Fetch reviews separately to avoid RLS join issues
     const sellerIds=sellers.map(p=>p.id);
     const{data:revData}=sellerIds.length?await supabase.from("reviews").select("*").in("seller_id",sellerIds):{data:[]};
@@ -124,7 +125,7 @@ export default function App(){
 
   async function saveProfile(d){const h="@"+d.name.toLowerCase().replace(/[^a-z0-9]/g,"");
     const coords=await geocodeSuburb(d.suburb,d.state);
-    const fields={name:d.name,handle:h,suburb:d.suburb,state:d.state,bio:d.bio,avatar_emoji:d.avatar_emoji||"🍰",delivery:d.delivery,pickup:d.pickup,lat:coords?.lat||null,lng:coords?.lng||null,...(d.councilDeclaredAt?{council_declared_at:d.councilDeclaredAt}:{})};
+    const fields={name:d.name,handle:h,suburb:d.suburb,state:d.state,bio:d.bio,avatar_emoji:d.avatar_emoji||"🍰",delivery:d.delivery,pickup:d.pickup,lat:coords?.lat||null,lng:coords?.lng||null};
     // Item 23: update, not upsert. Sign-up always creates the profile row, and an upsert
     // also writes id, which the column grants refuse, so Go Live used to fail silently.
     let{data,error}=await supabase.from("profiles").update(fields).eq("id",session.user.id).select("id");
