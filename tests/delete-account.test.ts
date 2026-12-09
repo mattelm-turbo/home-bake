@@ -115,7 +115,9 @@ describe('delete-account', () => {
   it('if deleting the user fails, nobody is emailed and no file is removed (D-4)', async () => {
     const { admin } = fakeAdmin({ deleteAuthUser: vi.fn(async () => { throw new Error('23503') }) })
     const t = setup({ admin })
-    expect((await t.call({ user_id: USER, confirm: true })).status).toBe(500)
+    const res = await t.call({ user_id: USER, confirm: true })
+    expect(res.status).toBe(500)
+    expect(await res.json()).toMatchObject({ cancelled_order_ids: [ORDER] })
     expect(t.fetchImpl).not.toHaveBeenCalled()
     expect(admin.removeFiles).not.toHaveBeenCalled()
   })

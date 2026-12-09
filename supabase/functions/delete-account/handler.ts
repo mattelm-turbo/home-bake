@@ -12,9 +12,12 @@
 //      with the user link set to null ("Deleted user");
 //   3. emails the other person on each cancelled order ("Order cancelled");
 //   4. removes the user's uploaded images.
-// The account is deleted before anyone is emailed or any file removed (Security D-4), so a
-// failed delete leaves nothing half done. If a later step fails, the response says so; the
-// account is already gone.
+// The account is deleted before anyone is emailed or any file removed (Security D-4). If a
+// later step fails, the response says so; the account is already gone.
+// If step 2 fails, step 1 has already cancelled the orders and a re-run will not list them
+// again, so nobody gets an "Order cancelled" email. The 500 response (and the logs) list
+// those order ids as cancelled_order_ids: tell the other person on each order yourself,
+// then run it again to finish the delete.
 import { accountDeletedOrderCancelledEmail } from "../_shared/templates.ts";
 
 export type CancelledOrder = { order_id: string; buyer_id: string | null; seller_id: string | null; method: string };
@@ -104,7 +107,16 @@ export function createHandler({ admin, isServiceRole, apiKey, from = "", appUrl 
 
       const files = await admin.listFiles(userId);
       const cancelled = await admin.processDeletion(userId);
-      await admin.deleteAuthUser(userId);
+      try {
+        await admin.deleteAuthUser(userId);
+      } catch (e) {
+        const ids = cancelled.map(o => o.order_id);
+        console.error("delete-account: deleting the user failed after cancelling orders", ids, e);
+        return json(500, {
+          error: "the orders below were cancelled but the account was not deleted, and nobody was emailed. Tell the other person on each order, then run this again.",
+          cancelled_order_ids: ids,
+        });
+      }
       const emails = [];
       for (const o of cancelled) emails.push(await emailOtherParty(o, userId, person?.name ?? null));
       let filesRemoved = 0;
