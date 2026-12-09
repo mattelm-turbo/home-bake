@@ -509,6 +509,32 @@ describe("known bugs (fix, then change test.fails → test)", () => {
     expect(fake.db.menu_items.some(m => m.seller_id === fresh.id && m.name === "Anzac Biscuits")).toBe(true);
   }, 20000);
 
+  test("About You: offer heading and tip, and answers survive leaving the Sell tab before Go Live", async () => {
+    seed({ profiles: [buyer, nearSeller, farSeller, fresh] });
+    const u = await renderSignedIn(fresh);
+    await u.click(screen.getByRole("button", { name: /Sell/ }));
+    await u.click(await screen.findByRole("checkbox", { name: /checked my state and council rules/ }));
+    const start = await screen.findByRole("button", { name: "Get Started" });
+    await waitFor(() => expect(start.disabled).toBe(false));
+    await u.click(start);
+    const offer = await screen.findByRole("group", { name: "My kitchen will offer:" });
+    expect(offer.getAttribute("aria-describedby")).toBe("sell-offer-hint");
+    expect(screen.getByText("You can change these later in your shop (Sell → Edit).")).toBeTruthy();
+    await u.type(screen.getByPlaceholderText("What do you love baking?"), "Sourdough and scones");
+    await u.click(screen.getByRole("checkbox", { name: /Delivery/ }));
+    await u.click(screen.getByRole("button", { name: /Add First Item/ }));
+    await screen.findByRole("button", { name: "Go Live!" });
+    // Leave the Sell tab and come back: still on step 2, with step 1's answers kept.
+    await u.click(screen.getAllByRole("button", { name: /Browse/ })[0]);
+    await u.click(screen.getAllByRole("button", { name: /Sell/ })[0]);
+    await u.type(await screen.findByPlaceholderText("e.g. Lemon Drizzle Cake"), "Scones");
+    await u.type(screen.getByPlaceholderText("$"), "4");
+    await u.click(screen.getByRole("button", { name: "Go Live!" }));
+    await screen.findByText(/You're live/);
+    const saved = fake.db.profiles.find(p => p.id === fresh.id);
+    expect(saved).toMatchObject({ name: "Fred", suburb: "Perth", bio: "Sourdough and scones", delivery: false, pickup: true });
+  }, 20000);
+
   test("an existing seller with items and no declaration declares once, and their items stay listed (item 23)", async () => {
     const u = await renderSignedIn(nearSeller);
     await u.click(screen.getByRole("button", { name: /Sell/ }));
