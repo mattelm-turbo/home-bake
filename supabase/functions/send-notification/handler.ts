@@ -7,7 +7,7 @@
 // sends it with Resend. The browser never supplies an address, subject or HTML.
 import {
   newOrderSellerEmail, orderReceivedBuyerEmail, statusEmail, newMessageEmail, disputeEmail, deletionRequestOwnerEmail, deletionCancelledOwnerEmail, type Email,
-} from "./templates.ts";
+} from "../_shared/templates.ts";
 
 // The sender comes only from EMAIL_FROM: there is no default. HomeBaked hasn't bought a
 // domain yet, so a built-in address would point at a domain someone else could register.

@@ -1,4 +1,4 @@
-// Email templates for the send-notification edge function.
+// Email templates for the send-notification and delete-account edge functions.
 // Pure functions with no Deno globals, so they are unit tested under Node (see tests/).
 // Every value that came from a user (names, item names, messages, dispute text) is
 // escaped with escapeHtml before it goes into the HTML.
@@ -136,5 +136,22 @@ export function deletionCancelledOwnerEmail(appUrl: string, { userId, email, nam
       `<p><strong>${escapeHtml(name || "A user")}</strong> (${escapeHtml(email || "no email")}) cancelled the deletion request they made on ${escapeHtml(day(requestedAt))}.</p>
                    <p><strong>Do not delete this account.</strong> Cancelled on ${escapeHtml(day(cancelledAt))}.</p>
                    <p style="color:#78716c;font-size:13px">User id: ${escapeHtml(userId)}. The request is no longer in the account_deletion_requests table.</p>`),
+  };
+}
+
+// Batch 2, item 3(d): an open order was cancelled because the other person deleted their
+// account. Sent by the delete-account function to the person who is left.
+export function accountDeletedOrderCancelledEmail(appUrl: string, { recipientRole, orderId, otherName }: { recipientRole: "buyer" | "seller"; orderId: string; otherName?: string | null }): Email {
+  const who = recipientRole === "buyer"
+    ? `${escapeHtml(otherName || "The baker")} has closed their HomeBaked account`
+    : "The buyer has closed their HomeBaked account";
+  return {
+    subject: "Order cancelled — HomeBaked",
+    html: emailHtml(appUrl, recipientRole === "buyer" ? "Your order has been cancelled" : "An order has been cancelled",
+      `<p>${who}, so order #${shortId(orderId)} has been cancelled.</p>
+                   <p>${recipientRole === "buyer"
+                     ? "If you'd already arranged payment, please sort it out directly with the baker."
+                     : "If you'd already arranged payment, please sort it out directly with the buyer."}</p>
+                   ${ctaButton(appUrl, "View Orders")}`),
   };
 }

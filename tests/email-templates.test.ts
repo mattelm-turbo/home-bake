@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   escapeHtml, money, emailHtml, ctaButton, newOrderSellerEmail, orderReceivedBuyerEmail, statusEmail, newMessageEmail, disputeEmail,
-} from '../supabase/functions/send-notification/templates.ts'
+} from '../supabase/functions/_shared/templates.ts'
 
 const APP = 'https://home-bake.pages.dev'
 const lines = [{ name: 'Lamington', qty: 2 }, { name: 'Scone', qty: 1 }]
