@@ -13,10 +13,10 @@ const DELETION_CONFIRM="Request account deletion? We'll delete your account and 
 
 export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileHeader,money,profile,s,session,setTab,setView,showError,showToast}=useContext(AppCtx);
     const[acctTab,setAcctTab]=useState("menu");
-    // Admin entry: shown only to someone with an authenticator app set up (only admins are
-    // asked to set one up). Admin itself checks MFA and is_admin() before showing anything.
-    const[hasAuthenticator,setHasAuthenticator]=useState(false);
-    useEffect(()=>{let live=true;supabase.auth.mfa?.listFactors?.().then(({data})=>{if(live)setHasAuthenticator((data?.totp||[]).some(f=>f.status==="verified"));}).catch(()=>{});return()=>{live=false;};},[session?.user?.id]);
+    // Admin entry: shown only to listed admins (am_i_admin, about the caller only). Admin
+    // itself still needs the authenticator code and is_admin() before showing anything.
+    const[amAdmin,setAmAdmin]=useState(false);
+    useEffect(()=>{let live=true;Promise.resolve(supabase.rpc("am_i_admin")).then(({data})=>{if(live)setAmAdmin(data===true);}).catch(()=>{});return()=>{live=false;};},[session?.user?.id]);
     const[completedOpen,setCompletedOpen]=useState(false);
     const[completedPage,setCompletedPage]=useState(0);
     const[orders,setOrders]=useState([]);
@@ -232,7 +232,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
           <div style={{...s.card,padding:20,marginBottom:16}}>
             <div style={{fontWeight:700,fontSize:16,marginBottom:12}}>Account</div>
             <button onClick={()=>{setEpFirst(profile?.first_name||"");setEpLast(profile?.last_name||"");setEpPhone(profile?.phone||"");setEpAddress(profile?.address||"");setEpSuburb(profile?.suburb||"");setEpState(profile?.state||"WA");setEpPostcode(profile?.postcode||"");setEditingProfile(true);}} style={{...s.btn(false),marginBottom:8,display:"flex",alignItems:"center",justifyContent:"center",gap:8}}><I d={ic.edit} s={16}/> Edit Profile</button>
-            {hasAuthenticator&&<button type="button" style={{...s.btn(false),minHeight:44,marginBottom:8,display:"flex",alignItems:"center",justifyContent:"center",gap:8}} onClick={()=>setView({type:"admin"})}><I d={ic.shield} s={16}/> Admin</button>}
+            {amAdmin&&<button type="button" style={{...s.btn(false),minHeight:44,marginBottom:8,display:"flex",alignItems:"center",justifyContent:"center",gap:8}} onClick={()=>setView({type:"admin"})}><I d={ic.shield} s={16}/> Admin</button>}
             {bp.mobile&&<button style={{...s.btn(false),display:"flex",alignItems:"center",justifyContent:"center",gap:8,color:t.no}} onClick={handleLogout}><I d={ic.logout} s={16} c={t.no}/> Sign Out</button>}
           </div>
           <div style={{...s.card,padding:20}}>

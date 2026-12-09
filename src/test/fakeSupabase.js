@@ -177,6 +177,7 @@ export function createFakeSupabase(initial = {}) {
         calls.push({ table: `rpc:${name}`, op: "rpc", payload: args });
         // Admin functions: a test supplies handlers with fake.adminRpc[name] = args => data.
         // Like the server, they refuse unless the user is an admin at aal2.
+        if (name === "am_i_admin") return { data: !!(session && adminIds.has(session.user.id)), error: null };
         if (name === "is_admin") return { data: !!(mfa.aal === "aal2" && session && adminIds.has(session.user.id)), error: null };
         if (name.startsWith("admin_")) {
           if (!(mfa.aal === "aal2" && session && adminIds.has(session.user.id))) return rpcErr("42501", "admin only");
