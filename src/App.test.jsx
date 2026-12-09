@@ -666,7 +666,8 @@ describe("sign out (QA)", () => {
     expect(await screen.findByPlaceholderText("Enter your address or suburb...")).toBeTruthy();
   }, 15000);
 
-  test.fails("KNOWN BUG (QA): a sign-out from elsewhere (another tab, expired session) while on Account doesn't crash", async () => {
+  // Was KNOWN BUG (QA), fixed on dev: App leaves account screens when the session ends.
+  test("a sign-out from elsewhere (another tab, expired session) while on Account doesn't crash", async () => {
     const u = await renderSignedIn(buyer);
     await u.click(screen.getAllByText("Account")[0]);
     await u.click(await screen.findByRole("button", { name: /Settings/ }));
@@ -802,7 +803,8 @@ describe("batch 2", () => {
 
   // QA, dev 70f7ac1: step 1 answers now live in App so they survive leaving the Sell tab. They (and the
   // step) must not survive a sign-out: the next person on the device must get their own gate and a clean form.
-  test.fails("KNOWN BUG (70f7ac1): after a sign-out mid-onboarding, the next seller gets the council gate and a clean form", async () => {
+  // Was KNOWN BUG (70f7ac1), fixed on dev: onboarding state resets when the user changes.
+  test("after a sign-out mid-onboarding, the next seller gets the council gate and a clean form", async () => {
     const other = { id: "fresh-4", email: "fresh4@test.dev", first_name: "Hana", last_name: "Other", name: "Hana Other",
       phone: "0400000004", address: "5 Test St, Perth WA 6000", suburb: "Perth", state: "WA", postcode: "6000" };
     seed({ profiles: [buyer, nearSeller, farSeller, newSeller, other] });
