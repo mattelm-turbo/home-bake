@@ -719,6 +719,24 @@ describe("hotfix failure paths (QA)", () => {
     expect(fake.db.menu_items.some(m => m.seller_id === fresh.id)).toBe(false);
   }, 20000);
 
+  // QA, dev c6849d5: "Save and add items later" must not leave About You if the profile save fails.
+  test("Save and add items later stays on About You if the profile save fails", async () => {
+    seed({ profiles: [buyer, nearSeller, farSeller, fresh] });
+    const u = await renderSignedIn(fresh);
+    await u.click(screen.getByRole("button", { name: /Sell/ }));
+    await u.click(await screen.findByRole("checkbox", { name: /checked my state and council rules/ }));
+    const start = await screen.findByRole("button", { name: "Get Started" });
+    await waitFor(() => expect(start.disabled).toBe(false));
+    await u.click(start);
+    const later = await screen.findByRole("button", { name: "Save and add items later" });
+    failWrites("profiles", ["update", "insert"]);
+    await u.click(later);
+    await screen.findByText(/Error saving/);
+    expect(screen.queryByText(/Add your first item when you're ready/)).toBeNull();
+    expect(screen.getByText("About You")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Save and add items later" }).disabled).toBe(false);
+  }, 20000);
+
   // Was KNOWN BUG (item 23): Go Live checked saveProfile's result but not addMenuItem's, so a
   // failed first item still showed "You're live! 🎉". It now stops when addMenuItem fails.
   test("Go Live says nothing about going live if the first item fails to save", async () => {
