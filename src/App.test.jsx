@@ -547,6 +547,7 @@ describe("known bugs (fix, then change test.fails → test)", () => {
     await u.click(screen.getByRole("button", { name: "Save and add items later" }));
     await screen.findByText(/Saved\. Add your first item when you're ready\./);
     expect(await screen.findByText("No items yet")).toBeTruthy();
+    expect(screen.getByText("Check your state and council rules before you start selling.")).toBeTruthy();
     expect(fake.db.profiles.find(p => p.id === fresh.id)).toMatchObject({ name: "Fred", suburb: "Perth", bio: "Lamingtons" });
     expect(fake.db.menu_items.some(m => m.seller_id === fresh.id)).toBe(false);
     await u.click(screen.getAllByRole("button", { name: /Browse/ })[0]);
