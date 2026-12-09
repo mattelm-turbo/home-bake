@@ -963,6 +963,25 @@ describe("pause orders (owner request)", () => {
     expect(fake.db.profiles.find(p => p.id === seller.id).orders_paused).toBe(false);
   }, 20000);
 
+  // QA, dev f840f7c: a failed save must not show the kitchen as paused.
+  test("if pausing fails to save, the kitchen stays open and the seller sees an error (QA)", async () => {
+    const seller = { ...nearSeller, council_declared_at: "2026-12-01T00:00:00Z" };
+    seed({ profiles: [buyer, seller, farSeller] });
+    const u = await renderSignedIn(seller);
+    await u.click(screen.getAllByRole("button", { name: /Sell/ })[0]);
+    const sw = await screen.findByRole("switch", { name: "Pause orders" });
+    const from = fake.client.from;
+    fake.client.from = t => { const b = from(t); if (t === "profiles") b.update = () => ({ eq: async () => ({ error: { message: "network" } }) }); return b; };
+    await u.click(sw);
+    await screen.findByText(/Couldn't save — please try again/);
+    fake.client.from = from;
+    expect(screen.getByText("Taking orders")).toBeTruthy();
+    const again = screen.getByRole("switch", { name: "Pause orders" });
+    expect(again.getAttribute("aria-checked")).toBe("false");
+    expect(again.disabled).toBe(false);
+    expect(fake.db.profiles.find(p => p.id === seller.id).orders_paused).toBeFalsy();
+  }, 20000);
+
   test("buyers see a paused kitchen's message, a Browse label and no way to add its items", async () => {
     seed({ profiles: [buyer, { ...nearSeller, orders_paused: true }, farSeller] });
     const u = await renderSignedIn();
