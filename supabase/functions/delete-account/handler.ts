@@ -1,7 +1,12 @@
 // Request handler for the delete-account edge function (batch 2, item 3(d)).
 // Kept free of Deno globals so it can be unit tested under Node (see tests/).
 //
-// Only the owner runs it, with the service role key (Supabase dashboard → Edge Functions →
+// Two ways in:
+// * Admin Dashboard (Security R4): an admin's own access token, signed in with MFA. The
+//   function checks is_admin() with that token, and the database part runs as the admin
+//   through admin_process_account_deletion(), which needs a reason and writes the audit
+//   row. Body: { "user_id", "reason", "confirm" }. The dry run returns no email address.
+// * The owner by hand, with the service role key (Supabase dashboard → Edge Functions →
 // delete-account → Test, role "service_role"). Body: { "user_id": "<uuid>" } shows what
 // would happen and changes nothing. Add "confirm": true to delete. It refuses unless the
 // user has a pending deletion request. On confirm it:
@@ -37,10 +42,21 @@ export interface Admin {
   deleteAuthUser(userId: string): Promise<void>;
 }
 
+// The admin path: runs as the caller (their access token), never as the service role.
+export interface AdminCaller {
+  isAdmin(): Promise<boolean>;
+  processDeletion(userId: string, reason: string): Promise<CancelledOrder[]>;
+}
+
+export const DEFAULT_ALLOWED_ORIGINS = ["https://home-bake.pages.dev", "https://dev.home-bake.pages.dev"];
+
 type Deps = {
   admin: Admin;
   // true when the bearer token is the service role.
   isServiceRole: (token: string) => boolean;
+  // Builds an AdminCaller for a user access token (null when not configured).
+  asCaller?: (token: string) => AdminCaller | null;
+  allowedOrigins?: string[];
   apiKey: string;
   from?: string;
   appUrl?: string;
@@ -49,9 +65,16 @@ type Deps = {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function createHandler({ admin, isServiceRole, apiKey, from = "", appUrl = "https://home-bake.pages.dev", fetchImpl = fetch }: Deps) {
-  const json = (status: number, body: unknown) =>
-    new Response(JSON.stringify(body, null, 2), { status, headers: { "Content-Type": "application/json" } });
+export function createHandler({ admin, isServiceRole, asCaller, allowedOrigins = DEFAULT_ALLOWED_ORIGINS, apiKey, from = "", appUrl = "https://home-bake.pages.dev", fetchImpl = fetch }: Deps) {
+  const corsFor = (req: Request): Record<string, string> => {
+    const origin = req.headers.get("Origin");
+    return {
+      "Access-Control-Allow-Origin": origin && allowedOrigins.includes(origin) ? origin : allowedOrigins[0],
+      "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+      "Access-Control-Allow-Methods": "POST, OPTIONS",
+      "Vary": "Origin",
+    };
+  };
 
   async function emailOtherParty(o: CancelledOrder, deletedId: string, deletedName: string | null) {
     const recipientRole = o.buyer_id === deletedId ? "seller" : "buyer";
@@ -76,9 +99,24 @@ export function createHandler({ admin, isServiceRole, apiKey, from = "", appUrl 
   }
 
   return async (req: Request): Promise<Response> => {
+    const cors = corsFor(req);
+    const json = (status: number, body: unknown) =>
+      new Response(JSON.stringify(body, null, 2), { status, headers: { ...cors, "Content-Type": "application/json" } });
+    if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
     if (req.method !== "POST") return json(405, { error: "method not allowed" });
     const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
-    if (!token || !isServiceRole(token)) return json(403, { error: "service role only" });
+    if (!token) return json(403, { error: "service role or admin only" });
+    let caller: AdminCaller | null = null;
+    if (!isServiceRole(token)) {
+      caller = asCaller ? asCaller(token) : null;
+      let ok = false;
+      try {
+        ok = !!caller && await caller.isAdmin();
+      } catch {
+        ok = false;
+      }
+      if (!ok) return json(403, { error: "service role or admin only" });
+    }
 
     let body: Record<string, unknown>;
     try {
@@ -88,6 +126,10 @@ export function createHandler({ admin, isServiceRole, apiKey, from = "", appUrl 
     }
     const userId = body?.user_id;
     if (typeof userId !== "string" || !UUID.test(userId)) return json(400, { error: "user_id must be a uuid" });
+    const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+    if (caller && body.confirm === true && (reason.length < 10 || reason.length > 500)) {
+      return json(400, { error: "reason must be 10 to 500 characters" });
+    }
 
     try {
       const requestedAt = await admin.getPendingRequest(userId);
@@ -99,14 +141,14 @@ export function createHandler({ admin, isServiceRole, apiKey, from = "", appUrl 
         return json(200, {
           dry_run: true,
           note: 'Nothing was changed. Send the same body with "confirm": true to delete this account.',
-          user: { id: userId, email: person?.email ?? null, name: person?.name ?? null, requested_at: requestedAt },
+          user: { id: userId, ...(caller ? {} : { email: person?.email ?? null }), name: person?.name ?? null, requested_at: requestedAt },
           open_orders_to_cancel: openOrders,
           files_to_remove: files.length,
         });
       }
 
       const files = await admin.listFiles(userId);
-      const cancelled = await admin.processDeletion(userId);
+      const cancelled = caller ? await caller.processDeletion(userId, reason) : await admin.processDeletion(userId);
       try {
         await admin.deleteAuthUser(userId);
       } catch (e) {

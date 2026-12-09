@@ -4,3 +4,11 @@
 [functions.send-notification]
 # Reject requests without a valid user access token before the function runs.
 verify_jwt = true
+
+[functions.delete-account]
+# The gateway rejects requests without a valid access token; the function then accepts
+# only the service role or an admin (is_admin(), checked with the caller's token).
+verify_jwt = true
+
+[functions.admin-account]
+verify_jwt = true

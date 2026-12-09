@@ -35,7 +35,7 @@ describe('delete-account', () => {
     const { admin } = fakeAdmin()
     const t = setup({ admin })
     expect((await t.call({ user_id: USER, confirm: true }, null)).status).toBe(403)
-    expect((await t.call({ user_id: USER, confirm: true }, 'a-user-jwt')).status).toBe(403)
+    expect((await t.call({ user_id: USER, confirm: true }, 'a-user-jwt')).status).toBe(403) // no admin path configured
     expect(admin.processDeletion).not.toHaveBeenCalled()
     expect(admin.deleteAuthUser).not.toHaveBeenCalled()
   })
@@ -134,5 +134,49 @@ describe('delete-account', () => {
     const res = await setup({ admin }).call({ user_id: USER, confirm: true })
     expect(res.status).toBe(500)
     expect(admin.deleteAuthUser).not.toHaveBeenCalled()
+  })
+})
+
+describe('delete-account, admin path (Admin Dashboard)', () => {
+  const REASON = 'user asked by email to delete'
+  function adminSetup({ isAdmin = true } = {}) {
+    const { admin, calls } = fakeAdmin()
+    const caller = {
+      isAdmin: vi.fn(async () => isAdmin),
+      processDeletion: vi.fn(async () => { calls.push('admin-process'); return [{ order_id: ORDER, buyer_id: USER, seller_id: OTHER, method: 'pickup' }] }),
+    }
+    const handler = createHandler({ admin, isServiceRole: t => t === SERVICE, asCaller: () => caller, apiKey: 'k', from: 'HomeBaked <n@example.com>', fetchImpl: vi.fn(async () => new Response('{}', { status: 200 })) })
+    const call = (body: unknown) => handler(new Request('https://fn.local/delete-account', { method: 'POST', headers: { Authorization: 'Bearer admin-jwt' }, body: JSON.stringify(body) }))
+    return { admin, caller, calls, call }
+  }
+
+  it('refuses a signed-in user who is not an admin', async () => {
+    const t = adminSetup({ isAdmin: false })
+    expect((await t.call({ user_id: USER, confirm: true, reason: REASON })).status).toBe(403)
+    expect(t.caller.processDeletion).not.toHaveBeenCalled()
+    expect(t.admin.deleteAuthUser).not.toHaveBeenCalled()
+  })
+
+  it("an admin's dry run shows no email address", async () => {
+    const t = adminSetup()
+    const body = await (await t.call({ user_id: USER })).json()
+    expect(body.dry_run).toBe(true)
+    expect(body.user.email).toBeUndefined()
+    expect(JSON.stringify(body)).not.toMatch(/@example.com/)
+  })
+
+  it('needs a 10-500 character reason to confirm', async () => {
+    const t = adminSetup()
+    expect((await t.call({ user_id: USER, confirm: true, reason: 'short' })).status).toBe(400)
+    expect(t.caller.processDeletion).not.toHaveBeenCalled()
+  })
+
+  it('runs the database part as the admin (audited), never as the service role, then deletes', async () => {
+    const t = adminSetup()
+    const res = await t.call({ user_id: USER, confirm: true, reason: REASON })
+    expect(res.status).toBe(200)
+    expect(t.caller.processDeletion).toHaveBeenCalledWith(USER, REASON)
+    expect(t.admin.processDeletion).not.toHaveBeenCalled()
+    expect(t.calls.slice(0, 2)).toEqual(['admin-process', 'delete'])
   })
 })
