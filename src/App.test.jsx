@@ -477,7 +477,7 @@ describe("known bugs (fix, then change test.fails → test)", () => {
     await u.click(screen.getByRole("button", { name: /Sell/ }));
     await screen.findByText(/environmental health team/);
     expect(screen.getByText("Next: set up your kitchen and add your first item.")).toBeTruthy();
-    expect(screen.getByRole("checkbox", { name: /notified my local council/ })).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: /notify my local council/ })).toBeTruthy();
   }, 15000);
 
   // Batch 28-37: the gate is the only place to declare (item 34), the server sets the time
@@ -488,7 +488,7 @@ describe("known bugs (fix, then change test.fails → test)", () => {
     await u.click(screen.getByRole("button", { name: /Sell/ }));
     const start = await screen.findByRole("button", { name: "Get Started" });
     expect(start.disabled).toBe(true);
-    await u.click(screen.getByRole("checkbox", { name: /notified my local council/ }));
+    await u.click(screen.getByRole("checkbox", { name: /notify my local council/ }));
     await waitFor(() => expect(start.disabled).toBe(false));
     await u.click(start);
     expect((await screen.findByPlaceholderText("e.g. Sarah")).value).toBe("Fred"); // first name only
@@ -514,7 +514,7 @@ describe("known bugs (fix, then change test.fails → test)", () => {
     await u.click(screen.getByRole("button", { name: /Sell/ }));
     const save = await screen.findByRole("button", { name: "Save and continue" });
     expect(save.disabled).toBe(true);
-    await u.click(screen.getByRole("checkbox", { name: /notified my local council/ }));
+    await u.click(screen.getByRole("checkbox", { name: /notify my local council/ }));
     await u.click(save);
     expect(await screen.findByText("Your Kitchen")).toBeTruthy();
     expect(fake.db.profiles.find(p => p.id === nearSeller.id).council_declared_at).toBeTruthy();
@@ -627,7 +627,7 @@ describe("hotfix failure paths (QA)", () => {
   }
   async function toGoLive(u) {
     await u.click(screen.getByRole("button", { name: /Sell/ }));
-    await u.click(await screen.findByRole("checkbox", { name: /notified my local council/ }));
+    await u.click(await screen.findByRole("checkbox", { name: /notify my local council/ }));
     const start = await screen.findByRole("button", { name: "Get Started" });
     await waitFor(() => expect(start.disabled).toBe(false));
     await u.click(start);
@@ -668,7 +668,7 @@ describe("hotfix failure paths (QA)", () => {
   test("an existing seller whose declaration fails to save stays on the declaration step (item 23)", async () => {
     const u = await renderSignedIn(nearSeller);
     await u.click(screen.getByRole("button", { name: /Sell/ }));
-    await u.click(await screen.findByRole("checkbox", { name: /notified my local council/ }));
+    await u.click(await screen.findByRole("checkbox", { name: /notify my local council/ }));
     const save = screen.getByRole("button", { name: "Save and continue" });
     await waitFor(() => expect(save.disabled).toBe(false));
     const rpc = fake.client.rpc.getMockImplementation();
@@ -709,7 +709,7 @@ describe("batch 2", () => {
     phone: "0400000003", address: "4 Test St, Perth WA 6000", suburb: "Perth", state: "WA", postcode: "6000" };
   async function startOnboarding(u) {
     await u.click(screen.getByRole("button", { name: /Sell/ }));
-    await u.click(await screen.findByRole("checkbox", { name: /notified my local council/ }));
+    await u.click(await screen.findByRole("checkbox", { name: /notify my local council/ }));
     const start = await screen.findByRole("button", { name: "Get Started" });
     await waitFor(() => expect(start.disabled).toBe(false));
     await u.click(start);
@@ -723,7 +723,7 @@ describe("batch 2", () => {
     await startOnboarding(u);
     await u.click(await screen.findByRole("button", { name: /Add First Item/ }));
     await screen.findByPlaceholderText("e.g. Lemon Drizzle Cake");
-    expect(screen.queryByRole("checkbox", { name: /notified my local council/ })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: /notify my local council/ })).toBeNull();
   }, 20000);
 
   // Was KNOWN BUG (item 35), fixed on dev 4b01351: onboarding prefills the public display name with the full name.
@@ -741,7 +741,7 @@ describe("batch 2", () => {
     seed({ profiles: [buyer, nearSeller, farSeller, newSeller] });
     const u = await renderSignedIn(newSeller);
     await u.click(screen.getByRole("button", { name: /Sell/ }));
-    await screen.findByRole("checkbox", { name: /notified my local council/ });
+    await screen.findByRole("checkbox", { name: /notify my local council/ });
     const main = screen.getByText("Before you sell").closest("div").parentElement;
     expect((main.textContent.match(/local council/gi) || []).length).toBeLessThanOrEqual(2);
   }, 15000);
