@@ -181,7 +181,7 @@ export default function App(){
   const showToast=(msg,kind="ok")=>{clearTimeout(toastTimer.current);setToast({msg,kind});toastTimer.current=setTimeout(()=>setToast(null),kind==="error"?5000:2500);};
   const showError=msg=>showToast(msg,"error");
   const money=v=>"$"+Number(v||0).toFixed(2);
-  const addCart=(seller,item)=>{if(!requireAuth("cart"))return;setCart(p=>{const i=p.findIndex(c=>c.item.id===item.id);if(i>-1){const n=[...p];n[i]={...n[i],qty:n[i].qty+1};return n;}return[...p,{seller,item,qty:1}];});showToast(`Added ${item.name}`);};
+  const addCart=(seller,item)=>{if(seller?.orders_paused){showError("This kitchen is not currently accepting orders");return;}if(!requireAuth("cart"))return;setCart(p=>{const i=p.findIndex(c=>c.item.id===item.id);if(i>-1){const n=[...p];n[i]={...n[i],qty:n[i].qty+1};return n;}return[...p,{seller,item,qty:1}];});showToast(`Added ${item.name}`);};
   const rmCart=id=>setCart(p=>p.filter(c=>c.item.id!==id));
   const updQty=(id,d)=>setCart(p=>p.map(c=>c.item.id===id?{...c,qty:Math.max(1,c.qty+d)}:c));
   const cartN=cart.reduce((a,c)=>a+c.qty,0);

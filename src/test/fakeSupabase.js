@@ -6,7 +6,7 @@ import { vi } from "vitest";
 // Mirrors the column grants on dev/live: the browser may read only these profiles columns.
 // Selecting "*" or a private column (email, phone, address...) is a permission error.
 export const PUBLIC_PROFILE_COLUMNS = ["id", "name", "handle", "suburb", "state", "bio", "avatar_emoji", "avatar_url",
-  "delivery", "pickup", "verified", "created_at", "shop_image_url", "lat", "lng", "cuisine", "shop_hidden"];
+  "delivery", "pickup", "verified", "created_at", "shop_image_url", "lat", "lng", "cuisine", "shop_hidden", "orders_paused"];
 // Top-level columns of a select string, ignoring embedded relations like menu_items(*).
 const topLevelColumns = sel => (sel || "*").replace(/[\w!]+\([^)]*\)/g, "").split(",").map(c => c.trim()).filter(Boolean);
 
@@ -105,6 +105,8 @@ export function createFakeSupabase(initial = {}) {
     if (recent.length >= 10) return { data: null, error: { code: "54000", message: "You've placed a lot of orders in the last hour. Please try again later." } };
     if (menu.some(m => m.seller_id === session.user.id)) return fail("You can't order from your own shop.");
     const sellers = [...new Set(menu.map(m => m.seller_id))];
+    // Mirrors the orders_refuse_paused_kitchen trigger (20261210000100).
+    if (sellers.some(id => db.profiles.find(p => p.id === id)?.orders_paused)) return fail("this kitchen is not currently accepting orders");
     const placed = sellers.map(sellerId => {
       const order = { id: `id-${nextId++}`, created_at: new Date().toISOString(), buyer_id: session.user.id, seller_id: sellerId,
         method, delivery_address: addr, status: "pending", notes: "", idempotency_key: idempotency_key ?? null, total: 0 };

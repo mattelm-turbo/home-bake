@@ -940,3 +940,47 @@ describe("account deletion: hidden shop and deleted users (3d)", () => {
     expect(screen.queryByPlaceholderText("Type a message...")).toBeNull();
   }, 15000);
 });
+
+describe("pause orders (owner request)", () => {
+  const PAUSED_MSG = "This kitchen is not currently accepting orders";
+
+  test("a seller pauses and resumes orders from their kitchen page", async () => {
+    const seller = { ...nearSeller, council_declared_at: "2026-12-01T00:00:00Z" };
+    seed({ profiles: [buyer, seller, farSeller] });
+    const u = await renderSignedIn(seller);
+    await u.click(screen.getAllByRole("button", { name: /Sell/ })[0]);
+    const sw = await screen.findByRole("switch", { name: "Pause orders" });
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByText("Taking orders")).toBeTruthy();
+    await u.click(sw);
+    await screen.findByText("Orders paused", { selector: "div" });
+    expect(fake.db.profiles.find(p => p.id === seller.id).orders_paused).toBe(true);
+    const resume = screen.getByRole("switch", { name: "Resume orders" });
+    expect(resume.getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByText(/Buyers see "This kitchen is not currently accepting orders"/)).toBeTruthy();
+    await u.click(resume);
+    await screen.findByText("Taking orders");
+    expect(fake.db.profiles.find(p => p.id === seller.id).orders_paused).toBe(false);
+  }, 20000);
+
+  test("buyers see a paused kitchen's message, a Browse label and no way to add its items", async () => {
+    seed({ profiles: [buyer, { ...nearSeller, orders_paused: true }, farSeller] });
+    const u = await renderSignedIn();
+    expect(screen.getByText("Not taking orders")).toBeTruthy();
+    await u.click(screen.getByText("Nell's Kitchen"));
+    expect(await screen.findByText(PAUSED_MSG)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "+ Add" })).toBeNull();
+    await u.click(screen.getByText("Lamington"));
+    expect(screen.queryByRole("button", { name: /Add to Order/ })).toBeNull();
+    expect(screen.getAllByText(PAUSED_MSG).length).toBeGreaterThanOrEqual(2);
+  }, 20000);
+
+  test("an item already in the cart can't be ordered once the kitchen pauses", async () => {
+    const u = await renderSignedIn();
+    await addLamingtonAndOpenCart(u);
+    fake.db.profiles.find(p => p.id === nearSeller.id).orders_paused = true; // the seller pauses meanwhile
+    await u.click(screen.getByRole("button", { name: /Place Order/ }));
+    expect(await screen.findByText(/This kitchen is not currently accepting orders\./)).toBeTruthy();
+    expect(fake.db.orders).toHaveLength(0);
+  }, 20000);
+});
