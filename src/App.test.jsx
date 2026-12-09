@@ -1041,7 +1041,7 @@ describe("pause orders (owner request)", () => {
 
 describe("admin dashboard (owner request)", () => {
   const OVERVIEW = { deletions_pending: 1, disputes_open: 0, orders_stuck: 2, kitchens_paused: 0, kitchens_active: 3, accounts_suspended: 0, sellers: 3, buyers: 5,
-    orders_today: { pending: 1 }, orders_7d: { pending: 1, completed: 4 }, orders_all: { completed: 9 }, gmv_7d: 40, gmv_30d: 90, gmv_all: 120 };
+    orders_today: { pending: 1 }, orders_7d: { pending: 1, completed: 4 }, orders_all: { completed: 9 }, gmv_7d: 40, gmv_30d: 90, gmv_all: 18234.75 };
   const ACCOUNT = { profile: { id: "seller-near", name: "Nell's Kitchen", handle: "@nell", email: "near@test.dev", phone: "1", address: "1 Oven St", suburb: "Perth", state: "WA",
     postcode: "6000", created_at: "2026-11-01T00:00:00Z", council_declared_at: "2026-11-02T00:00:00Z", orders_paused: false, shop_hidden: false, suspended_at: null,
     admin_hidden_at: null, is_seller: true, is_admin: false }, deletion_requested_at: null, items: [], orders: [], reviews: [], last_action_by_you: null };
@@ -1061,7 +1061,7 @@ describe("admin dashboard (owner request)", () => {
     await u.click(await screen.findByRole("button", { name: /Settings/ }));
   };
 
-  test("a user without an authenticator sees no Admin entry", async () => {
+  test("a user who isn't an admin sees no Admin entry", async () => {
     const u = await renderSignedIn();
     await openAccountTab(u);
     await screen.findByText("Sign Out");
@@ -1084,6 +1084,7 @@ describe("admin dashboard (owner request)", () => {
     expect(await screen.findByText("Needs you now")).toBeTruthy();
     expect(screen.getByText("Deletion requests")).toBeTruthy();
     expect(screen.getByText("Stuck orders")).toBeTruthy();
+    expect(screen.getByText("$18,234.75")).toBeTruthy(); // en-AU money
     // Tabs, with a waiting count on Deletions, all at least 44px tall.
     const del = screen.getByRole("button", { name: /^Deletions/ });
     expect(del.textContent).toMatch(/1$/);
@@ -1125,13 +1126,26 @@ describe("admin dashboard (owner request)", () => {
     expect(await screen.findByText("Needs you now")).toBeTruthy();
   }, 20000);
 
+  test("someone who isn't an admin is never offered authenticator set-up (Security L1)", async () => {
+    window.location.hash = "#admin";
+    try {
+      await renderSignedIn();
+      await waitFor(() => expect(fake.calls.some(c => c.table === "rpc:am_i_admin")).toBe(true));
+      await waitFor(() => expect(screen.queryByText("Checking…")).toBeNull());
+      expect(screen.queryByRole("button", { name: "Set up authenticator" })).toBeNull();
+      expect(fake.client.auth.mfa.enroll).not.toHaveBeenCalled();
+    } finally {
+      window.location.hash = "";
+    }
+  }, 20000);
+
   test("someone who isn't an admin is sent back to Browse, even with MFA", async () => {
     fake.mfa.aal = "aal2";
     fake.mfa.factors.push({ id: "f1", factor_type: "totp", status: "verified" });
     window.location.hash = "#admin";
     try {
       await renderSignedIn();
-      await waitFor(() => expect(fake.calls.some(c => c.table === "rpc:is_admin")).toBe(true));
+      await waitFor(() => expect(fake.calls.some(c => c.table === "rpc:am_i_admin")).toBe(true));
       await waitFor(() => expect(screen.queryByText("Checking…")).toBeNull());
       expect(screen.queryByText("Needs you now")).toBeNull();
       expect(screen.getByText("Nell's Kitchen")).toBeTruthy();
@@ -1147,7 +1161,7 @@ describe("admin dashboard (owner request)", () => {
     await openAccountTab(u);
     await u.click(await screen.findByRole("button", { name: "Admin" }));
     await u.click(await screen.findByRole("button", { name: "Accounts" }));
-    await u.click(await screen.findByRole("button", { name: "Nell's Kitchen, open details" }));
+    await u.click(await screen.findByRole("button", { name: "Nell's Kitchen, Seller, open details" }));
     expect(await screen.findByText("near@test.dev")).toBeTruthy();
     await u.click(screen.getByRole("button", { name: "Suspend account" }));
     const dialog = await screen.findByRole("dialog", { name: "Suspend Nell's Kitchen?" });
@@ -1169,13 +1183,19 @@ describe("admin dashboard (owner request)", () => {
     await openAccountTab(u);
     await u.click(await screen.findByRole("button", { name: "Admin" }));
     await u.click(await screen.findByRole("button", { name: "Accounts" }));
-    await u.click(await screen.findByRole("button", { name: "Nell's Kitchen, open details" }));
+    await u.click(await screen.findByRole("button", { name: "Nell's Kitchen, Seller, open details" }));
     await u.click(await screen.findByRole("button", { name: "Delete account" }));
     const dialog = await screen.findByRole("dialog", { name: "Delete Nell's Kitchen's account?" });
     const go = within(dialog).getByRole("button", { name: "Delete account" });
     await u.click(within(dialog).getByRole("button", { name: "User asked to delete their account" }));
     expect(go.disabled).toBe(true);
-    await u.type(within(dialog).getByLabelText(/to confirm/), "Nell's Kitchen");
+    const typed = within(dialog).getByLabelText(/to confirm/);
+    await u.type(typed, "Nell");
+    expect(within(dialog).getByText("Name doesn't match")).toBeTruthy();
+    expect(go.disabled).toBe(true);
+    await u.clear(typed);
+    await u.type(typed, "nell's kitchen"); // case doesn't matter
+    expect(within(dialog).queryByText("Name doesn't match")).toBeNull();
     expect(go.disabled).toBe(false);
     await u.click(go);
     expect(fake.client.functions.invoke).toHaveBeenCalledWith("delete-account", { body: { user_id: "seller-near", confirm: true, reason: "User asked to delete their account" } });

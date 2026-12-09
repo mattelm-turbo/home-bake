@@ -145,6 +145,31 @@ insert into t_checks select 'a seller cannot re-show an item an admin hid', not 
   from public.menu_items where id = '9c000000-0000-4000-8000-0000000000a1';
 insert into t_checks select 'unsuspend shows the shop again', not shop_hidden from public.profiles where id = '9c000000-0000-4000-8000-00000000000c';
 
+-- am_i_admin (L1): true for a listed admin at aal1, false for anyone else.
+select set_config('request.jwt.claims', '{"sub":"9c000000-0000-4000-8000-00000000000a","role":"authenticated","aal":"aal1"}', true);
+set local role authenticated;
+insert into t_checks select 'am_i_admin is true for a listed admin, even at aal1', public.am_i_admin();
+reset role;
+select set_config('request.jwt.claims', '{"sub":"9c000000-0000-4000-8000-00000000000b","role":"authenticated","aal":"aal2"}', true);
+set local role authenticated;
+insert into t_checks select 'am_i_admin is false for a normal user', not public.am_i_admin();
+reset role;
+
+-- L2: a review written by or about an admin can't be removed.
+insert into public.orders (id, buyer_id, seller_id, method, delivery_address, notes, status, total) values
+  ('9c000000-0000-4000-8000-0000000000e2', '9c000000-0000-4000-8000-00000000000d', '9c000000-0000-4000-8000-00000000000c', 'pickup', '', '', 'completed', 4);
+insert into public.reviews (id, order_id, buyer_id, seller_id, rating, comment) values
+  ('9c000000-0000-4000-8000-0000000000f2', '9c000000-0000-4000-8000-0000000000e2', '9c000000-0000-4000-8000-00000000000d', '9c000000-0000-4000-8000-00000000000c', 5, 'by an admin');
+select set_config('request.jwt.claims', '{"sub":"9c000000-0000-4000-8000-00000000000a","role":"authenticated","aal":"aal2"}', true);
+set local role authenticated;
+do $$ begin
+  perform public.admin_remove_review('9c000000-0000-4000-8000-0000000000f2', 'testing admin on admin');
+  insert into t_checks values ('a review by an admin cannot be removed', false);
+exception when insufficient_privilege then
+  insert into t_checks values ('a review by an admin cannot be removed', true);
+end $$;
+reset role;
+
 -- Cancel an order and remove a review.
 select set_config('request.jwt.claims', '{"sub":"9c000000-0000-4000-8000-00000000000a","role":"authenticated","aal":"aal2"}', true);
 set local role authenticated;
@@ -186,7 +211,7 @@ begin
   select count(*) into n from t_checks;
   select string_agg(name, '; ') into bad from t_checks where not ok;
   if bad is not null then raise exception 'admin dashboard checks FAILED: %', bad; end if;
-  if n <> 33 then raise exception 'admin dashboard checks FAILED: expected 33 checks, ran %', n; end if;
+  if n <> 36 then raise exception 'admin dashboard checks FAILED: expected 36 checks, ran %', n; end if;
   create temp table _result on commit drop as select 'admin dashboard checks passed' as result, n as checks;
 end $$;
 select * from _result;

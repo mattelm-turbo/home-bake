@@ -18,6 +18,9 @@ const fmtDate = v => (v ? new Date(v).toLocaleDateString("en-AU", { day: "numeri
 const fmtTime = v => (v ? new Date(v).toLocaleString("en-AU", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "—");
 const shortId = id => String(id || "").slice(0, 8);
 const label = v => (v == null || v === "" ? "—" : String(v));
+// en-AU currency with thousands separators ($18,234.75).
+const AUD = new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD" });
+const money = v => AUD.format(Number(v || 0));
 const orderTotal = obj => Object.values(obj || {}).reduce((a, b) => a + Number(b || 0), 0);
 
 // Reason pick-lists per action (Product point 4). The free text is optional; the chosen
@@ -64,6 +67,8 @@ function Gate({ onReady, onDenied }) {
   const check = useCallback(async () => {
     setErr("");
     try {
+      // Only listed admins get as far as the authenticator (Security L1).
+      if ((await rpc("am_i_admin")) !== true) { onDenied(); return; }
       const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
       if (aal?.currentLevel === "aal2") {
         const ok = await rpc("is_admin");
@@ -162,7 +167,7 @@ function Confirm({ c, onClose, onDone }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const reason = (pick + (note.trim() ? `: ${note.trim()}` : "")).slice(0, 500);
-  const nameOk = !c.typeName || typed.trim() === c.typeName.trim();
+  const nameOk = !c.typeName || typed.trim().toLocaleLowerCase() === c.typeName.trim().toLocaleLowerCase();
   const ready = pick && nameOk && !busy;
   async function go() {
     if (!ready) return;
@@ -187,7 +192,8 @@ function Confirm({ c, onClose, onDone }) {
     <textarea id="admin-note" style={s.ta} maxLength={400} value={note} onChange={e => setNote(e.target.value)} />
     {c.typeName && <>
       <label htmlFor="admin-typed" style={{ fontSize: 12, fontWeight: 600, display: "block", margin: "12px 0 4px" }}>Type <b>{c.typeName}</b> to confirm</label>
-      <input id="admin-typed" style={s.inp} value={typed} onChange={e => setTyped(e.target.value)} autoComplete="off" />
+      <input id="admin-typed" style={s.inp} value={typed} onChange={e => setTyped(e.target.value)} autoComplete="off" aria-describedby="admin-typed-hint" />
+      <div id="admin-typed-hint" aria-live="polite" style={{ fontSize: 12, color: RED, minHeight: 16, marginTop: 4 }}>{typed.trim() && !nameOk ? "Name doesn't match" : ""}</div>
     </>}
     {err && <div role="alert" style={{ color: RED, fontSize: 13, marginTop: 10 }}>{err}</div>}
     <button type="button" disabled={!ready} onClick={go}
@@ -201,6 +207,8 @@ const Badge = ({ kind, children }) => {
   return <span style={{ display: "inline-block", padding: "3px 10px", borderRadius: 20, fontSize: 11, fontWeight: 600, background: c[0], color: c[1], whiteSpace: "nowrap" }}>{children}</span>;
 };
 const STATUS_KIND = { pending: "warn", confirmed: "info", ready: "info", completed: "ok", cancelled: "plain", disputed: "bad" };
+const accountStatus = a => a.is_admin ? "Admin" : a.suspended ? "Suspended" : a.deletion_requested_at ? "Deletion requested"
+  : a.shop_hidden_by_admin ? "Shop hidden" : a.orders_paused ? "Paused" : a.is_seller ? "Seller" : "Buyer";
 const accountBadge = a => a.is_admin ? <Badge kind="info">Admin</Badge>
   : a.suspended ? <Badge kind="bad">Suspended</Badge>
   : a.deletion_requested_at ? <Badge kind="warn">Deletion requested</Badge>
@@ -258,7 +266,7 @@ function Chips({ value, onChange, options, label: aria }) {
 
 // ─── Tabs ────────────────────────────────────────────────────────────────────
 function Overview({ data, sys, onTile }) {
-  const { money, s } = useContext(AppCtx);
+  const { s } = useContext(AppCtx);
   if (!data) return <Empty>Loading…</Empty>;
   const tiles = [
     ["deletions", "Deletion requests", data.deletions_pending],
@@ -305,7 +313,7 @@ function Accounts({ initialKind, openAccount, version }) {
       <button type="submit" style={{ ...s.btnS(true), ...tap }}>Search</button>
     </form>
     <Chips value={kind} onChange={setKind} options={ACCOUNT_CHIPS} label="Filter accounts" />
-    {list.rows.map(a => <Row key={a.id} onClick={() => openAccount(a.id)} label={`${a.name || "No name"}, open details`}>
+    {list.rows.map(a => <Row key={a.id} onClick={() => openAccount(a.id)} label={`${a.name || "No name"}, ${accountStatus(a)}, open details`}>
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontWeight: 600, fontSize: 14, overflowWrap: "anywhere" }}>{a.name || "No name"}</div>
           <div style={{ fontSize: 12, color: t.mut }}>{[a.handle, a.suburb].filter(Boolean).join(" · ")} · joined {fmtDate(a.created_at)}</div></div>
@@ -317,7 +325,7 @@ function Accounts({ initialKind, openAccount, version }) {
 }
 
 function Orders({ initialStatus, openOrder, version }) {
-  const { money, s } = useContext(AppCtx);
+  const { s } = useContext(AppCtx);
   const [status, setStatus] = useState(initialStatus || "open");
   const [since, setSince] = useState("");
   const [until, setUntil] = useState("");
@@ -328,7 +336,7 @@ function Orders({ initialStatus, openOrder, version }) {
       <label style={{ flex: 1, fontSize: 12, fontWeight: 600 }}>From<input type="date" style={{ ...s.inp, ...tap, marginTop: 4 }} value={since} onChange={e => setSince(e.target.value)} /></label>
       <label style={{ flex: 1, fontSize: 12, fontWeight: 600 }}>To<input type="date" style={{ ...s.inp, ...tap, marginTop: 4 }} value={until} onChange={e => setUntil(e.target.value)} /></label>
     </div>
-    {list.rows.map(o => <Row key={o.id} onClick={() => openOrder(o.id)} label={`Order ${shortId(o.id)}, ${o.status}, open details`}>
+    {list.rows.map(o => <Row key={o.id} onClick={() => openOrder(o.id)} label={`Order ${shortId(o.id)}, ${o.status}${o.stuck ? ", stuck" : ""}, open details`}>
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontWeight: 600, fontSize: 14, overflowWrap: "anywhere" }}>{o.seller_name || "Deleted user"} ← {o.buyer_name || "Deleted user"}</div>
@@ -378,7 +386,7 @@ function Deletions({ openAccount, version }) {
   const list = useList(async () => rpc("admin_list_deletions"), [version]);
   return <>
     <div style={{ fontSize: 13, color: t.mut, lineHeight: 1.5, margin: "8px 0" }}>Accounts are deleted 30 days after the request, unless the person cancels. Open one to delete it.</div>
-    {list.rows.map(d => <Row key={d.user_id} onClick={() => openAccount(d.user_id)} label={`${d.name || "No name"}, deletion requested, open details`}>
+    {list.rows.map(d => <Row key={d.user_id} onClick={() => openAccount(d.user_id)} label={`${d.name || "No name"}, deletion requested, ${d.due ? "due" : "waiting"}, open details`}>
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontWeight: 600, fontSize: 14, overflowWrap: "anywhere" }}>{d.name || "No name"}</div>
           <div style={{ fontSize: 12, color: t.mut }}>Requested {fmtDate(d.requested_at)} · {d.open_orders} open order{d.open_orders === 1 ? "" : "s"} · {d.is_seller ? "Seller" : "Buyer"}</div></div>
@@ -422,7 +430,7 @@ function Log({ target, clearTarget, version }) {
 
 // ─── Detail sheets ───────────────────────────────────────────────────────────
 function AccountSheet({ id, onClose, ask, openOrder, showLog, version }) {
-  const { money, s } = useContext(AppCtx);
+  const { s } = useContext(AppCtx);
   const [d, setD] = useState(null);
   const [err, setErr] = useState("");
   useEffect(() => {
@@ -463,8 +471,8 @@ function AccountSheet({ id, onClose, ask, openOrder, showLog, version }) {
       </div>
       <div style={{ ...s.card, padding: 12 }}>
         <Line k="Handle" v={label(p.handle)} />
-        <Line k="Email" v={label(p.email)} />
-        <Line k="Phone" v={label(p.phone)} />
+        <Line k="Email" v={p.email ? <a href={`mailto:${p.email}`} style={{ color: t.acc }}>{p.email}</a> : "—"} />
+        <Line k="Phone" v={p.phone ? <a href={`tel:${p.phone.replace(/[^\d+]/g, "")}`} style={{ color: t.acc }}>{p.phone}</a> : "—"} />
         <Line k="Address" v={[p.address, p.suburb, p.state, p.postcode].filter(Boolean).join(", ") || "—"} />
         <Line k="Joined" v={fmtDate(p.created_at)} />
         <Line k="Council rules" v={p.council_declared_at ? `Declared ${fmtDate(p.council_declared_at)}` : "Not declared"} />
@@ -500,7 +508,7 @@ function AccountSheet({ id, onClose, ask, openOrder, showLog, version }) {
 }
 
 function OrderSheet({ id, onClose, ask, openAccount, showLog, version }) {
-  const { money, s } = useContext(AppCtx);
+  const { s } = useContext(AppCtx);
   const [d, setD] = useState(null);
   const [err, setErr] = useState("");
   useEffect(() => {
@@ -513,7 +521,8 @@ function OrderSheet({ id, onClose, ask, openAccount, showLog, version }) {
   const person = (role, x) => <div style={{ ...s.card, padding: 12, marginBottom: 8 }}>
     <div style={{ display: "flex", alignItems: "center", gap: 8 }}><div style={{ fontWeight: 600, fontSize: 14, flex: 1, overflowWrap: "anywhere" }}>{role}: {x?.name || "Deleted user"}</div>
       {x && <button type="button" onClick={() => openAccount(x.id)} style={{ ...s.btnS(false), ...tap }}>Open</button>}</div>
-    {x && <div style={{ fontSize: 13, color: t.mut, overflowWrap: "anywhere" }}>{label(x.email)} · {label(x.phone)}</div>}
+    {x && <div style={{ fontSize: 13, color: t.mut, overflowWrap: "anywhere" }}>
+      {x.email ? <a href={`mailto:${x.email}`} style={{ color: t.acc }}>{x.email}</a> : "—"} · {x.phone ? <a href={`tel:${x.phone.replace(/[^\d+]/g, "")}`} style={{ color: t.acc }}>{x.phone}</a> : "—"}</div>}
   </div>;
   return <Sheet title={`Order #${shortId(id)}`} onClose={onClose}>
     {err && <div role="alert" style={{ color: RED, fontSize: 13 }}>{err}</div>}
@@ -621,7 +630,7 @@ export default function Admin() {
     {order && <OrderSheet id={order} onClose={() => setOrder(null)} ask={setConfirm} openAccount={id => { setOrder(null); setAccount(id); }}
       showLog={tg => { setOrder(null); setLogTarget(tg); go("log"); }} version={version} />}
     {confirm && <Confirm c={confirm} onClose={() => setConfirm(null)} onDone={done} />}
-    {undo && <div role="status" style={{ position: "fixed", left: 16, right: 16, bottom: "calc(96px + env(safe-area-inset-bottom, 0px))", zIndex: 260, background: "#1c1917", color: "#fff", borderRadius: 12, padding: "8px 8px 8px 14px", display: "flex", alignItems: "center", gap: 8, maxWidth: 560, margin: "0 auto" }}>
+    {undo && <div role="status" style={{ position: "fixed", left: 16, right: 16, top: "calc(12px + env(safe-area-inset-top, 0px))", zIndex: 260, background: "#1c1917", color: "#fff", borderRadius: 12, padding: "8px 8px 8px 14px", display: "flex", alignItems: "center", gap: 8, maxWidth: 560, margin: "0 auto" }}>
       <div style={{ flex: 1, fontSize: 14 }}>{undo.text}</div>
       <button type="button" onClick={runUndo} style={{ ...tap, background: "none", border: "1.5px solid #fff", color: "#fff", borderRadius: 8, padding: "0 14px", fontWeight: 600, cursor: "pointer" }}>Undo</button>
     </div>}
