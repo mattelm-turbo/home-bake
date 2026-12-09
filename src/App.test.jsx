@@ -535,6 +535,25 @@ describe("known bugs (fix, then change test.fails → test)", () => {
     expect(saved).toMatchObject({ name: "Fred", suburb: "Perth", bio: "Sourdough and scones", delivery: false, pickup: true });
   }, 20000);
 
+  test("About You: Save and add items later saves step 1, lands on the empty shop, and the shop stays out of Browse", async () => {
+    seed({ profiles: [buyer, nearSeller, farSeller, fresh] });
+    const u = await renderSignedIn(fresh);
+    await u.click(screen.getByRole("button", { name: /Sell/ }));
+    await u.click(await screen.findByRole("checkbox", { name: /checked my state and council rules/ }));
+    const start = await screen.findByRole("button", { name: "Get Started" });
+    await waitFor(() => expect(start.disabled).toBe(false));
+    await u.click(start);
+    await u.type(await screen.findByPlaceholderText("What do you love baking?"), "Lamingtons");
+    await u.click(screen.getByRole("button", { name: "Save and add items later" }));
+    await screen.findByText(/Saved\. Add your first item when you're ready\./);
+    expect(await screen.findByText("No items yet")).toBeTruthy();
+    expect(fake.db.profiles.find(p => p.id === fresh.id)).toMatchObject({ name: "Fred", suburb: "Perth", bio: "Lamingtons" });
+    expect(fake.db.menu_items.some(m => m.seller_id === fresh.id)).toBe(false);
+    await u.click(screen.getAllByRole("button", { name: /Browse/ })[0]);
+    await screen.findByText(nearSeller.name);
+    expect(screen.queryByText("Fred")).toBeNull();
+  }, 20000);
+
   test("an existing seller with items and no declaration declares once, and their items stay listed (item 23)", async () => {
     const u = await renderSignedIn(nearSeller);
     await u.click(screen.getByRole("button", { name: /Sell/ }));
