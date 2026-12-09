@@ -797,12 +797,14 @@ describe("batch 2", () => {
   }, 20000);
 
   // Item 36: the gate says "local council" once in the text plus the checkbox (fixed at
-  // dev 94c9709: heading "Council notification").
+  // dev 94c9709). Card heading is "Before you start selling" (owner decision A).
   test("the Before you sell gate mentions the local council at most twice (item 36)", async () => {
     seed({ profiles: [buyer, nearSeller, farSeller, newSeller] });
     const u = await renderSignedIn(newSeller);
     await u.click(screen.getByRole("button", { name: /Sell/ }));
     await screen.findByRole("checkbox", { name: /checked my state and council rules/ });
+    expect(screen.getByText("Before you start selling")).toBeTruthy();
+    expect(screen.queryByText("Council notification")).toBeNull();
     const main = screen.getByText("Before you sell").closest("div").parentElement;
     expect((main.textContent.match(/local council/gi) || []).length).toBeLessThanOrEqual(2);
   }, 15000);
