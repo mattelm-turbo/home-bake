@@ -7,6 +7,7 @@
 // sends it with Resend. The browser never supplies an address, subject or HTML.
 import {
   newOrderSellerEmail, orderReceivedBuyerEmail, statusEmail, newMessageEmail, disputeEmail, deletionRequestOwnerEmail, deletionCancelledOwnerEmail, type Email,
+  adminCancelledOrderEmail,
 } from "../_shared/templates.ts";
 
 // The sender comes only from EMAIL_FROM: there is no default. HomeBaked hasn't bought a
@@ -54,6 +55,8 @@ export interface Db {
   getDeletionRequest(userId: string): Promise<string | null>;
   // The user's most recent cancelled deletion request, or null.
   getLatestDeletionCancellation(userId: string): Promise<{ requested_at: string; cancelled_at: string } | null>;
+  // true when admin_audit has a cancel_order row for this order (admin_cancelled_order).
+  adminCancelledOrder(orderId: string): Promise<boolean>;
   // Emails of this type logged for this user (as the caller) since sinceIso.
   countRecentEmailsOfType(type: string, userId: string, sinceIso: string): Promise<number>;
   // Message emails sender -> recipient logged since sinceIso (for the rate limit).
@@ -75,6 +78,8 @@ type Deps = {
   db: Db;
   // Returns the user id for a valid access token, or null.
   getUserId: (token: string) => Promise<string | null>;
+  // is_admin() run with the caller's own token (Security R4). Missing: never an admin.
+  isAdmin?: (token: string) => Promise<boolean>;
   // Sender address from EMAIL_FROM. Missing or empty: nothing is sent.
   from?: string;
   // Where owner alerts go (OWNER_ALERT_EMAIL). Missing or empty: no owner alerts.
@@ -102,7 +107,7 @@ function requireId(body: Record<string, unknown>, key: string): string {
 }
 
 export function createHandler({
-  apiKey, db, getUserId,
+  apiKey, db, getUserId, isAdmin = async () => false,
   from = "", ownerAlertEmail = "", appUrl = DEFAULT_APP_URL, allowedOrigins = DEFAULT_ALLOWED_ORIGINS,
   fetchImpl = fetch, now = () => new Date(),
 }: Deps) {
@@ -127,7 +132,7 @@ export function createHandler({
 
   // Each event returns the emails to send. Every email has its own key, so a replay of the
   // same event (e.g. calling new_order twice) does not email anyone twice.
-  const events: Record<string, (body: Record<string, unknown>, callerId: string) => Promise<Job[]>> = {
+  const events: Record<string, (body: Record<string, unknown>, callerId: string, token: string) => Promise<Job[]>> = {
     async new_order(body, callerId) {
       const order = await loadOrder(requireId(body, "order_id"));
       if (order.buyer_id !== callerId) throw new HttpError(403, "only the buyer can notify a new order");
@@ -145,6 +150,22 @@ export function createHandler({
       const seller = await db.getProfile(order.seller_id);
       const email = statusEmail(appUrl, order.status, order.method, seller?.name || "your baker");
       return email ? [{ key: `order_status:${order.id}:${order.status}`, userId: order.buyer_id, pref: "email_order_update", email }] : [];
+    },
+
+    // Admin Dashboard (owner's decision A): an admin cancelled the order; email both parties.
+    // Only an admin (is_admin() with their own token) can send it, only for an order that
+    // admin_audit shows an admin cancelled, and each person gets it once.
+    async admin_order_cancelled(body, _callerId, token) {
+      let admin = false;
+      try { admin = await isAdmin(token); } catch { admin = false; }
+      if (!admin) throw new HttpError(403, "admin only");
+      const order = await loadOrder(requireId(body, "order_id"));
+      if (order.status !== "cancelled" || !(await db.adminCancelledOrder(order.id))) throw new HttpError(409, "this order wasn't cancelled by an admin");
+      const [buyer, seller] = await Promise.all([order.buyer_id ? db.getProfile(order.buyer_id) : null, order.seller_id ? db.getProfile(order.seller_id) : null]);
+      const jobs: Job[] = [];
+      if (order.buyer_id) jobs.push({ key: `admin_order_cancelled:${order.id}:buyer`, userId: order.buyer_id, pref: "email_order_update", email: adminCancelledOrderEmail(appUrl, { recipientRole: "buyer", orderId: order.id, otherName: seller?.name }) });
+      if (order.seller_id) jobs.push({ key: `admin_order_cancelled:${order.id}:seller`, userId: order.seller_id, pref: "email_order_update", email: adminCancelledOrderEmail(appUrl, { recipientRole: "seller", orderId: order.id, otherName: buyer?.name || [buyer?.first_name].filter(Boolean).join(" ") || null }) });
+      return jobs;
     },
 
     async new_message(body, callerId) {
@@ -274,7 +295,7 @@ export function createHandler({
       const event = typeof body.type === "string" && Object.hasOwn(events, body.type) ? events[body.type] : null;
       if (!event) throw new HttpError(400, "unknown type");
 
-      const jobs = await event(body, callerId);
+      const jobs = await event(body, callerId, token);
       const results: { status: number; skipped?: string; id?: string }[] = [];
       for (const job of jobs) results.push(await deliver(job, callerId, body.type as string));
       if (results.length && results.every(r => r.skipped === "duplicate")) {

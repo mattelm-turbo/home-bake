@@ -65,6 +65,9 @@ const db: Db = {
     if (error) throw new Error(error.message);
     return true;
   },
+  async adminCancelledOrder(orderId) {
+    return check(await admin.rpc("admin_cancelled_order", { order_id: orderId })) === true;
+  },
   async markEmailSent(dedupeKey) {
     check(await admin.from("email_log").update({ status: "sent" }).eq("dedupe_key", dedupeKey));
   },
@@ -78,6 +81,14 @@ const origins = Deno.env.get("ALLOWED_ORIGINS");
 Deno.serve(createHandler({
   apiKey: Deno.env.get("RESEND_API_KEY") ?? "",
   db,
+  // Security R4: is_admin() runs as the caller, with their own token.
+  isAdmin: async token => {
+    const user = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { headers: { Authorization: `Bearer ${token}` } },
+    });
+    return check(await user.rpc("is_admin")) === true;
+  },
   getUserId: async token => {
     const { data, error } = await admin.auth.getUser(token);
     return error ? null : data.user?.id ?? null;
