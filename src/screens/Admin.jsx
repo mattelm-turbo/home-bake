@@ -55,8 +55,8 @@ async function invoke(fn, body) {
 
 // ─── Entry gate: MFA step-up, then is_admin() ────────────────────────────────
 function Gate({ onReady, onDenied }) {
-  const { s } = useContext(AppCtx);
-  const [stage, setStage] = useState("checking"); // checking | challenge | enrol | error
+  const { s, session } = useContext(AppCtx);
+  const [stage, setStage] = useState("checking"); // checking | denied | challenge | enrol | error
   const [factorId, setFactorId] = useState(null);
   const [qr, setQr] = useState(null);
   const [secret, setSecret] = useState("");
@@ -68,11 +68,13 @@ function Gate({ onReady, onDenied }) {
     setErr("");
     try {
       // Only listed admins get as far as the authenticator (Security L1).
-      if ((await rpc("am_i_admin")) !== true) { onDenied(); return; }
+      // Not listed: say so (and which account this is) instead of a silent redirect (PM).
+      // No authenticator set-up is offered here (Security L1).
+      if ((await rpc("am_i_admin")) !== true) { setStage("denied"); return; }
       const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
       if (aal?.currentLevel === "aal2") {
         const ok = await rpc("is_admin");
-        if (ok === true) onReady(); else onDenied();
+        if (ok === true) onReady(); else setStage("denied");
         return;
       }
       const { data: factors } = await supabase.auth.mfa.listFactors();
@@ -82,7 +84,7 @@ function Gate({ onReady, onDenied }) {
     } catch {
       setStage("error");
     }
-  }, [onReady, onDenied]);
+  }, [onReady]);
 
   useEffect(() => { let live = true; Promise.resolve().then(() => { if (live) check(); }); return () => { live = false; }; }, [check]);
 
@@ -121,6 +123,11 @@ function Gate({ onReady, onDenied }) {
   return <div style={{ ...s.sec, paddingTop: 16 }}><div style={{ ...s.card, padding: 16 }}>
     <h2 style={{ fontSize: 18, margin: "0 0 8px" }}>Admin</h2>
     {stage === "checking" && <div style={{ color: t.mut, fontSize: 14 }}>Checking…</div>}
+    {stage === "denied" && <>
+      <div role="alert" style={{ fontSize: 15, fontWeight: 700, marginBottom: 6 }}>Not an admin on this account</div>
+      <div style={{ fontSize: 14, color: "#57534e", lineHeight: 1.5, overflowWrap: "anywhere" }}>You're signed in as <b>{session?.user?.email || "this account"}</b>. If you have another account, sign out and sign in with that one.</div>
+      <button type="button" style={{ ...s.btn(false), ...tap, marginTop: 12 }} onClick={onDenied}>Back to Browse</button>
+    </>}
     {stage === "error" && <><div role="alert" style={{ color: RED, fontSize: 14 }}>Couldn't check your access.</div>
       <button type="button" style={{ ...s.btn(false), ...tap, marginTop: 12 }} onClick={() => { setStage("checking"); check(); }}>Try again</button></>}
     {stage === "challenge" && <><div style={{ fontSize: 14, color: t.mut, lineHeight: 1.5 }}>Enter the code from your authenticator app to open Admin.</div>{codeInput}</>}
