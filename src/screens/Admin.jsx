@@ -195,7 +195,7 @@ function Confirm({ c, onClose, onDone }) {
         {REASONS[c.kind].map(r => <button key={r} type="button" aria-pressed={pick === r} onClick={() => setPick(r)} style={{ ...s.btnS(pick === r), ...tap }}>{r}</button>)}
       </div>
     </fieldset>
-    <label htmlFor="admin-note" style={{ fontSize: 12, fontWeight: 600, display: "block", margin: "12px 0 4px" }}>Details (optional)</label>
+    <label htmlFor="admin-note" style={{ fontSize: 12, fontWeight: 600, display: "block", margin: "12px 0 4px" }}>{c.message ? "Internal notes (optional, never sent)" : "Details (optional)"}</label>
     <textarea id="admin-note" style={s.ta} maxLength={400} value={note} onChange={e => setNote(e.target.value)} />
     {c.typeName && <>
       <label htmlFor="admin-typed" style={{ fontSize: 12, fontWeight: 600, display: "block", margin: "12px 0 4px" }}>Type <b>{c.typeName}</b> to confirm</label>
@@ -615,7 +615,8 @@ export default function Admin() {
     setVersion(v => v + 1);
     if (c.closes) { setAccount(null); }
     if (res && res.changed === false) { showToast("Nothing to change: it was already done"); return; }
-    if (res?.emailFailed) { showToast(`${c.button}: done. The email didn't send; they still have your chat message.`); return; }
+    if (res?.emailFailed) { showToast("Order cancelled. Your message is in their chat, but the email didn't send."); return; }
+    if (c.kind === "cancel_order") { showToast("Order cancelled. Buyer and seller notified."); return; }
     if (c.undo) setUndo({ text: `${c.button}: done`, run: () => c.undo(reason) });
     else showToast(`${c.button}: done`);
   }

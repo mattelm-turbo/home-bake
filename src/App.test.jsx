@@ -1233,11 +1233,13 @@ describe("admin dashboard (owner request)", () => {
     const go = within(dialog).getByRole("button", { name: "Cancel order" });
     await u.click(within(dialog).getByRole("button", { name: "Seller can't fulfil it" }));
     expect(within(dialog).getByText("Internal reason (required, never sent)")).toBeTruthy();
+    expect(within(dialog).getByLabelText("Internal notes (optional, never sent)")).toBeTruthy();
     expect(go.disabled).toBe(true); // no message yet
     await u.type(within(dialog).getByLabelText("Message to buyer & seller (required)"), "Sorry, the kitchen can't make this one.");
     expect(go.disabled).toBe(false);
     await u.click(go);
     await waitFor(() => expect(calls).toEqual([{ order_id: ORDER.order.id, reason: "Seller can't fulfil it", message: "Sorry, the kitchen can't make this one." }]));
     await waitFor(() => expect(fake.client.functions.invoke).toHaveBeenCalledWith("send-notification", { body: { type: "admin_order_cancelled", order_id: ORDER.order.id } }));
+    await waitFor(() => expect(document.body.textContent).toContain("Order cancelled. Buyer and seller notified."));
   }, 20000);
 });
