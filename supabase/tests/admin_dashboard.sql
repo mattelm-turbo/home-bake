@@ -173,10 +173,34 @@ reset role;
 -- Cancel an order and remove a review.
 select set_config('request.jwt.claims', '{"sub":"9c000000-0000-4000-8000-00000000000a","role":"authenticated","aal":"aal2"}', true);
 set local role authenticated;
-insert into t_checks select 'an admin can cancel an open order', (public.admin_cancel_order('9c000000-0000-4000-8000-0000000000e1', 'buyer asked us to cancel') ->> 'changed')::boolean;
+do $$ begin
+  perform public.admin_cancel_order('9c000000-0000-4000-8000-0000000000e1', 'buyer asked us to cancel', '   ');
+  insert into t_checks values ('cancel needs a message to the buyer and seller', false);
+exception when sqlstate '22023' then
+  insert into t_checks values ('cancel needs a message to the buyer and seller', true);
+end $$;
+insert into t_checks select 'an admin can cancel an open order', (public.admin_cancel_order('9c000000-0000-4000-8000-0000000000e1', 'buyer asked us to cancel', 'Sorry, we have cancelled this order.') ->> 'changed')::boolean;
 insert into t_checks select 'an admin can remove a review', (public.admin_remove_review('9c000000-0000-4000-8000-0000000000f1', 'abusive language in review') ->> 'changed')::boolean;
 reset role;
 insert into t_checks select 'the order is cancelled', status = 'cancelled' from public.orders where id = '9c000000-0000-4000-8000-0000000000e1';
+insert into t_checks select 'the buyer and seller each get the message, marked from HomeBaked',
+  (select count(*) from public.messages where order_id = '9c000000-0000-4000-8000-0000000000e1' and from_admin
+     and body = 'Sorry, we have cancelled this order.'
+     and receiver_id in ('9c000000-0000-4000-8000-00000000000b', '9c000000-0000-4000-8000-00000000000c')) = 2;
+insert into t_checks select 'the internal reason is not in the message', not exists (
+  select 1 from public.messages where order_id = '9c000000-0000-4000-8000-0000000000e1' and body like '%buyer asked us%');
+-- A user can't post a message that claims to be from HomeBaked.
+select set_config('request.jwt.claims', '{"sub":"9c000000-0000-4000-8000-00000000000b","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  insert into public.messages (order_id, sender_id, receiver_id, body, from_admin)
+    values ('9c000000-0000-4000-8000-0000000000e1', '9c000000-0000-4000-8000-00000000000b', '9c000000-0000-4000-8000-00000000000c', 'fake admin', true);
+  update public.messages set from_admin = true where receiver_id = '9c000000-0000-4000-8000-00000000000b';
+  insert into t_checks values ('a user cannot mark a message as from HomeBaked', false);
+exception when insufficient_privilege then
+  insert into t_checks values ('a user cannot mark a message as from HomeBaked', true);
+end $$;
+reset role;
 insert into t_checks select 'the review is gone', not exists (select 1 from public.reviews where id = '9c000000-0000-4000-8000-0000000000f1');
 
 -- T3: the audit log can't be changed, even as postgres.
@@ -211,7 +235,7 @@ begin
   select count(*) into n from t_checks;
   select string_agg(name, '; ') into bad from t_checks where not ok;
   if bad is not null then raise exception 'admin dashboard checks FAILED: %', bad; end if;
-  if n <> 36 then raise exception 'admin dashboard checks FAILED: expected 36 checks, ran %', n; end if;
+  if n <> 40 then raise exception 'admin dashboard checks FAILED: expected 40 checks, ran %', n; end if;
   create temp table _result on commit drop as select 'admin dashboard checks passed' as result, n as checks;
 end $$;
 select * from _result;

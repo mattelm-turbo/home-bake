@@ -164,16 +164,18 @@ function Confirm({ c, onClose, onDone }) {
   const [pick, setPick] = useState("");
   const [note, setNote] = useState("");
   const [typed, setTyped] = useState("");
+  const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const reason = (pick + (note.trim() ? `: ${note.trim()}` : "")).slice(0, 500);
   const nameOk = !c.typeName || typed.trim().toLocaleLowerCase() === c.typeName.trim().toLocaleLowerCase();
-  const ready = pick && nameOk && !busy;
+  const msgOk = !c.message || (msg.trim().length > 0 && msg.trim().length <= 1000);
+  const ready = pick && nameOk && msgOk && !busy;
   async function go() {
     if (!ready) return;
     setBusy(true); setErr("");
     try {
-      const res = await c.run(reason);
+      const res = await c.run(reason, msg.trim());
       onDone(c, reason, res);
     } catch (e) {
       setErr(e.message || "Something went wrong");
@@ -182,8 +184,13 @@ function Confirm({ c, onClose, onDone }) {
   }
   return <Sheet title={c.title} onClose={onClose} z={240}>
     <div style={{ fontSize: 14, lineHeight: 1.5, marginBottom: 12 }}>{c.consequence}</div>
+    {c.message && <>
+      <label htmlFor="admin-msg" style={{ fontSize: 12, fontWeight: 600, display: "block", marginBottom: 4 }}>Message to buyer & seller (required)</label>
+      <div id="admin-msg-hint" style={{ fontSize: 12, color: "#57534e", marginBottom: 4 }}>Both of them see this in their order chat, from "HomeBaked".</div>
+      <textarea id="admin-msg" style={{ ...s.ta, marginBottom: 12 }} maxLength={1000} value={msg} onChange={e => setMsg(e.target.value)} aria-describedby="admin-msg-hint" />
+    </>}
     <fieldset style={{ border: "none", padding: 0, margin: 0 }}>
-      <legend style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Reason (required)</legend>
+      <legend style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>{c.message ? "Internal reason (required, never sent)" : "Reason (required)"}</legend>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
         {REASONS[c.kind].map(r => <button key={r} type="button" aria-pressed={pick === r} onClick={() => setPick(r)} style={{ ...s.btnS(pick === r), ...tap }}>{r}</button>)}
       </div>
@@ -385,7 +392,7 @@ function Moderation({ openOrder, ask, version }) {
 function Deletions({ openAccount, version }) {
   const list = useList(async () => rpc("admin_list_deletions"), [version]);
   return <>
-    <div style={{ fontSize: 13, color: t.mut, lineHeight: 1.5, margin: "8px 0" }}>Accounts are deleted 30 days after the request, unless the person cancels. Open one to delete it.</div>
+    <div style={{ fontSize: 13, color: "#57534e", lineHeight: 1.5, margin: "8px 0" }}>Accounts are deleted 30 days after the request, unless the person cancels. Open one to delete it.</div>
     {list.rows.map(d => <Row key={d.user_id} onClick={() => openAccount(d.user_id)} label={`${d.name || "No name"}, deletion requested, ${d.due ? "due" : "waiting"}, open details`}>
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontWeight: 600, fontSize: 14, overflowWrap: "anywhere" }}>{d.name || "No name"}</div>
@@ -547,8 +554,14 @@ function OrderSheet({ id, onClose, ask, openAccount, showLog, version }) {
         {d.emails.map((e, n) => <Line key={n} k={fmtTime(e.created_at)} v={`Email to ${e.to}: ${e.type.replace(/_/g, " ")} (${e.status})`} />)}
       </div>
       {open && <button type="button" onClick={() => ask({ kind: "cancel_order", title: `Cancel order #${shortId(id)}?`,
-        consequence: "The order is cancelled and any open issue on it is closed. The buyer and seller aren't emailed by this: tell them yourself.", button: "Cancel order",
-        run: reason => rpc("admin_cancel_order", { order_id: id, reason }) })}
+        consequence: "The order is cancelled and any open issue on it is closed. The buyer and seller each get an \"Order cancelled\" email and your message in their order chat.", button: "Cancel order", message: true,
+        run: async (reason, message) => {
+          const res = await rpc("admin_cancel_order", { order_id: id, reason, message });
+          if (res?.changed === false) return res;
+          try { await invoke("send-notification", { type: "admin_order_cancelled", order_id: id }); }
+          catch { return { ...res, emailFailed: true }; }
+          return res;
+        } })}
         style={{ ...s.btnS(false), ...tap, marginTop: 12, color: RED }}>Cancel order</button>}
       <LastAction a={d.last_action_by_you} />
       <button type="button" onClick={() => showLog({ type: "order", id })} style={{ ...s.btnS(false), ...tap, marginTop: 8 }}>See log for this order</button>
@@ -602,6 +615,7 @@ export default function Admin() {
     setVersion(v => v + 1);
     if (c.closes) { setAccount(null); }
     if (res && res.changed === false) { showToast("Nothing to change: it was already done"); return; }
+    if (res?.emailFailed) { showToast(`${c.button}: done. The email didn't send; they still have your chat message.`); return; }
     if (c.undo) setUndo({ text: `${c.button}: done`, run: () => c.undo(reason) });
     else showToast(`${c.button}: done`);
   }

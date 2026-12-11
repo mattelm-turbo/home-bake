@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  escapeHtml, money, emailHtml, ctaButton, newOrderSellerEmail, orderReceivedBuyerEmail, statusEmail, newMessageEmail, disputeEmail,
+  escapeHtml, money, emailHtml, ctaButton, newOrderSellerEmail, orderReceivedBuyerEmail, statusEmail, newMessageEmail, disputeEmail, adminCancelledOrderEmail,
 } from '../supabase/functions/_shared/templates.ts'
 
 const APP = 'https://home-bake.pages.dev'
@@ -117,5 +117,16 @@ describe('order-placed email wording (item 14)', () => {
 
   it('the seller\'s Confirm still sends "Order confirmed"', () => {
     expect(statusEmail(APP, 'confirmed', 'pickup', 'Ann')?.subject).toBe('✅ Order confirmed — HomeBaked')
+  })
+})
+
+describe('admin cancel email (owner decision A)', () => {
+  it('tells each side the HomeBaked team cancelled, names the other side, and points to the chat', () => {
+    const b = adminCancelledOrderEmail(APP, { recipientRole: 'buyer', orderId: 'abcdef12-xyz', otherName: '<Nell>' })
+    expect(b.subject).toBe('Order cancelled — HomeBaked')
+    expect(b.html).toContain('cancelled order #abcdef12 from <strong>&lt;Nell&gt;</strong>')
+    expect(b.html).toContain("We've sent you a message about it in the app.")
+    const sl = adminCancelledOrderEmail(APP, { recipientRole: 'seller', orderId: 'abcdef12-xyz', otherName: null })
+    expect(sl.html).toContain('for <strong>the buyer</strong>')
   })
 })

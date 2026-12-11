@@ -939,6 +939,18 @@ describe("account deletion: hidden shop and deleted users (3d)", () => {
     expect(screen.getByText(/has deleted their account, so you can't message them/)).toBeTruthy();
     expect(screen.queryByPlaceholderText("Type a message...")).toBeNull();
   }, 15000);
+
+  test("a message from the HomeBaked team is labelled HomeBaked, not shown as the other person (owner decision A)", async () => {
+    const o = { id: "sale-adm", buyer_id: buyer.id, seller_id: nearSeller.id, method: "pickup", status: "cancelled", total: 6,
+      created_at: new Date().toISOString(), order_items: [{ quantity: 1, item_name: "Lamington" }] };
+    seed({ orders: [o], messages: [{ id: "m-a", order_id: "sale-adm", sender_id: "admin-1", receiver_id: buyer.id, from_admin: true, body: "We've cancelled this order because the kitchen is closed.", created_at: new Date().toISOString(), read: false }] });
+    const u = await renderSignedIn(buyer);
+    await u.click(screen.getAllByText("Account")[0]);
+    await u.click(await screen.findByRole("button", { name: /Messages/ }));
+    await u.click(await screen.findByText(/^Order #sale-adm/));
+    const body = await screen.findByText("We've cancelled this order because the kitchen is closed.");
+    expect(within(body.parentElement).getByText("HomeBaked")).toBeTruthy();
+  }, 15000);
 });
 
 describe("pause orders (owner request)", () => {
@@ -1199,5 +1211,33 @@ describe("admin dashboard (owner request)", () => {
     expect(go.disabled).toBe(false);
     await u.click(go);
     expect(fake.client.functions.invoke).toHaveBeenCalledWith("delete-account", { body: { user_id: "seller-near", confirm: true, reason: "User asked to delete their account" } });
+  }, 20000);
+
+  test("cancelling an order needs a message to both people and an internal reason, then emails them (owner decision A)", async () => {
+    makeAdmin({ aal: "aal2" });
+    const ORDER = { order: { id: "abcdef12-0000-4000-8000-000000000000", status: "confirmed", stuck: false, created_at: "2026-12-10T00:00:00Z", method: "pickup", total: 12, delivery_address: null, notes: null },
+      seller: { id: "seller-near", name: "Nell's Kitchen" }, buyer: { id: "buyer-x", name: "Bo" }, items: [], dispute: null, emails: [], last_action_by_you: null };
+    const calls = [];
+    Object.assign(fake.adminRpc, {
+      admin_list_orders: () => [{ id: ORDER.order.id, status: "confirmed", stuck: false, seller_name: "Nell's Kitchen", buyer_name: "Bo", created_at: ORDER.order.created_at, total: 12 }],
+      admin_get_order: () => ORDER,
+      admin_cancel_order: args => { calls.push(args); return { changed: true, status: "cancelled" }; },
+    });
+    const u = await renderSignedIn();
+    await openAccountTab(u);
+    await u.click(await screen.findByRole("button", { name: "Admin" }));
+    await u.click(await screen.findByRole("button", { name: "Orders" }));
+    await u.click(await screen.findByRole("button", { name: "Order abcdef12, confirmed, open details" }));
+    await u.click(await screen.findByRole("button", { name: "Cancel order" }));
+    const dialog = await screen.findByRole("dialog", { name: "Cancel order #abcdef12?" });
+    const go = within(dialog).getByRole("button", { name: "Cancel order" });
+    await u.click(within(dialog).getByRole("button", { name: "Seller can't fulfil it" }));
+    expect(within(dialog).getByText("Internal reason (required, never sent)")).toBeTruthy();
+    expect(go.disabled).toBe(true); // no message yet
+    await u.type(within(dialog).getByLabelText("Message to buyer & seller (required)"), "Sorry, the kitchen can't make this one.");
+    expect(go.disabled).toBe(false);
+    await u.click(go);
+    await waitFor(() => expect(calls).toEqual([{ order_id: ORDER.order.id, reason: "Seller can't fulfil it", message: "Sorry, the kitchen can't make this one." }]));
+    await waitFor(() => expect(fake.client.functions.invoke).toHaveBeenCalledWith("send-notification", { body: { type: "admin_order_cancelled", order_id: ORDER.order.id } }));
   }, 20000);
 });
