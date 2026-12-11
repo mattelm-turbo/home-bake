@@ -201,6 +201,29 @@ exception when insufficient_privilege then
   insert into t_checks values ('a user cannot mark a message as from HomeBaked', true);
 end $$;
 reset role;
+-- S-6: a client that sets the bypass flag itself gains nothing.
+insert into public.orders (id, buyer_id, seller_id, method, status, total) values
+  ('9c000000-0000-4000-8000-0000000000e9', '9c000000-0000-4000-8000-00000000000b', '9c000000-0000-4000-8000-00000000000c', 'pickup', 'confirmed', 4);
+select set_config('request.jwt.claims', '{"sub":"9c000000-0000-4000-8000-00000000000b","role":"authenticated"}', true);
+set local role authenticated;
+select set_config('homebake.admin_bypass', 'on', true);
+do $$ begin
+  insert into public.messages (order_id, sender_id, receiver_id, body, from_admin)
+    values ('9c000000-0000-4000-8000-0000000000e9', '9c000000-0000-4000-8000-00000000000b', '9c000000-0000-4000-8000-00000000000c', 'spoof', true);
+  insert into t_checks values ('S-6: with the flag set, a user still cannot write from_admin', false);
+exception when insufficient_privilege then
+  insert into t_checks values ('S-6: with the flag set, a user still cannot write from_admin', true);
+end $$;
+do $$ begin
+  update public.orders set status = 'completed' where id = '9c000000-0000-4000-8000-0000000000e9';
+  insert into t_checks values ('S-6: with the flag set, a buyer still cannot complete their own order', false);
+exception when others then
+  insert into t_checks values ('S-6: with the flag set, a buyer still cannot complete their own order', true);
+end $$;
+select set_config('homebake.admin_bypass', 'off', true);
+reset role;
+insert into t_checks select 'S-6: anon has no insert on messages', not has_table_privilege('anon', 'public.messages', 'insert')
+  and not has_column_privilege('anon', 'public.messages', 'body', 'insert');
 insert into t_checks select 'the review is gone', not exists (select 1 from public.reviews where id = '9c000000-0000-4000-8000-0000000000f1');
 
 -- T3: the audit log can't be changed, even as postgres.
@@ -235,7 +258,7 @@ begin
   select count(*) into n from t_checks;
   select string_agg(name, '; ') into bad from t_checks where not ok;
   if bad is not null then raise exception 'admin dashboard checks FAILED: %', bad; end if;
-  if n <> 40 then raise exception 'admin dashboard checks FAILED: expected 40 checks, ran %', n; end if;
+  if n <> 43 then raise exception 'admin dashboard checks FAILED: expected 43 checks, ran %', n; end if;
   create temp table _result on commit drop as select 'admin dashboard checks passed' as result, n as checks;
 end $$;
 select * from _result;
