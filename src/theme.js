@@ -43,12 +43,12 @@ export function useBreakpoint(){const[w,setW]=useState(typeof window!=="undefine
 
 // Completed orders shown per page on the account Overview.
 export const COMPLETED_PAGE_SIZE=10;
-export const t={bg:"#faf7f2",card:"#fff",pri:"#c2410c",priL:"#fed7aa",acc:"#ea580c",txt:"#1c1917",mut:"#78716c",lit:"#a8a29e",bdr:"#e7e5e4",ok:"#16a34a",okBg:"#dcfce7",no:"#dc2626",r:"14px",rs:"10px",sh:"0 1px 3px rgba(0,0,0,0.06)",shLg:"0 4px 16px rgba(0,0,0,0.08)"};
+export const t={bg:"#faf7f2",card:"#fff",pri:"#c2410c",priL:"#fed7aa",acc:"#c2410c",txt:"#1c1917",mut:"#736c67",lit:"#a8a29e",bdr:"#e7e5e4",ok:"#16a34a",okBg:"#dcfce7",no:"#dc2626",r:"14px",rs:"10px",sh:"0 1px 3px rgba(0,0,0,0.06)",shLg:"0 4px 16px rgba(0,0,0,0.08)"};
 export const mkCss=bp=>{const mob=bp.mobile,px=mob?16:bp.tablet?24:32;return{
   page:{fontFamily:"'Inter',-apple-system,sans-serif",background:t.bg,minHeight:"100vh",color:t.txt,paddingBottom:mob?"calc(92px + env(safe-area-inset-bottom, 0px))":24},
   shell:{maxWidth:bp.desktop?1200:bp.tablet?768:"100%",margin:"0 auto",padding:mob?0:"0 16px"},
   nav:mob?{position:"fixed",bottom:0,left:0,right:0,background:t.card,borderTop:`1px solid ${t.bdr}`,display:"flex",zIndex:100,padding:"6px 0 env(safe-area-inset-bottom,8px)"}:{position:"sticky",top:0,background:"rgba(250,247,242,0.95)",backdropFilter:"blur(12px)",borderBottom:`1px solid ${t.bdr}`,display:"flex",alignItems:"center",gap:8,padding:"12px 32px",zIndex:100,marginBottom:16},
-  navB:a=>mob?{flex:1,display:"flex",flexDirection:"column",alignItems:"center",gap:2,padding:"6px 0",border:"none",background:"none",color:a?t.acc:t.lit,fontSize:10,fontWeight:a?600:400,cursor:"pointer"}:{display:"flex",alignItems:"center",gap:6,padding:"8px 16px",borderRadius:t.rs,border:"none",background:a?t.priL:"transparent",color:a?t.pri:t.mut,fontSize:14,fontWeight:a?600:500,cursor:"pointer"},
+  navB:a=>mob?{flex:1,display:"flex",flexDirection:"column",alignItems:"center",gap:2,padding:"6px 0",border:"none",background:"none",color:a?t.pri:"#57534e",fontSize:10,fontWeight:a?600:400,cursor:"pointer"}:{display:"flex",alignItems:"center",gap:6,padding:"8px 16px",borderRadius:t.rs,border:"none",background:a?t.priL:"transparent",color:a?"#9a3412":"#57534e",fontSize:14,fontWeight:a?600:500,cursor:"pointer"},
   hdr:{padding:`16px ${px}px`,display:"flex",alignItems:"center",gap:12},hdrT:{fontSize:mob?20:24,fontWeight:700,flex:1},
   bck:{background:"none",border:"none",cursor:"pointer",color:t.txt,padding:4},sec:{padding:`0 ${px}px`},
   grid:{display:"grid",gridTemplateColumns:bp.desktop?"1fr 1fr":bp.tablet?"1fr 1fr":"1fr",gap:12},
@@ -56,7 +56,7 @@ export const mkCss=bp=>{const mob=bp.mobile,px=mob?16:bp.tablet?24:32;return{
   card:{background:t.card,borderRadius:t.r,boxShadow:t.sh,overflow:"hidden"},
   badge:(bg,fg)=>({display:"inline-flex",alignItems:"center",gap:4,padding:"3px 10px",borderRadius:20,fontSize:11,fontWeight:600,background:bg,color:fg}),
   btn:p=>({padding:mob?"12px 24px":"14px 28px",borderRadius:t.rs,border:"none",background:p?t.pri:t.card,color:p?"#fff":t.txt,fontWeight:600,fontSize:14,cursor:"pointer",boxShadow:p?"none":`inset 0 0 0 1.5px ${t.bdr}`,width:"100%"}),
-  btnS:p=>({padding:"8px 14px",borderRadius:t.rs,border:"none",background:p?t.pri:"transparent",color:p?"#fff":t.acc,fontWeight:600,fontSize:12,cursor:"pointer",boxShadow:p?"none":`inset 0 0 0 1.5px ${t.bdr}`}),
+  btnS:p=>({padding:"8px 14px",minHeight:44,borderRadius:t.rs,border:"none",background:p?t.pri:"transparent",color:p?"#fff":t.acc,fontWeight:600,fontSize:12,cursor:"pointer",boxShadow:p?"none":`inset 0 0 0 1.5px ${t.bdr}`}),
   inp:{width:"100%",padding:"12px 14px",borderRadius:t.rs,border:`1.5px solid ${t.bdr}`,fontSize:14,background:t.card,outline:"none",boxSizing:"border-box",fontFamily:"inherit"},
   ta:{width:"100%",padding:"12px 14px",borderRadius:t.rs,border:`1.5px solid ${t.bdr}`,fontSize:14,background:t.card,outline:"none",boxSizing:"border-box",fontFamily:"inherit",minHeight:70,resize:"vertical"},
   sel:{width:"100%",padding:"12px 14px",borderRadius:t.rs,border:`1.5px solid ${t.bdr}`,fontSize:14,background:t.card,outline:"none",boxSizing:"border-box",fontFamily:"inherit"},
