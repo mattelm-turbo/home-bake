@@ -112,7 +112,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
         <div style={{...s.sec,maxWidth:500,margin:"0 auto"}}>
           <div style={{...s.card,padding:14,marginBottom:16}}>
             <div style={{fontSize:13,color:t.mut}}>Order from <strong>{reviewingOrder.seller?.name}</strong></div>
-            <div style={{fontSize:12,color:t.lit,marginTop:2}}>{reviewingOrder.order_items?.map(oi=>`${oi.quantity}x ${oi.item_name}`).join(", ")}</div>
+            <div style={{fontSize:12,color:t.mut,marginTop:2}}>{reviewingOrder.order_items?.map(oi=>`${oi.quantity}x ${oi.item_name}`).join(", ")}</div>
           </div>
           <div style={{...s.card,padding:20,marginBottom:16}}>
             <div style={{fontWeight:600,fontSize:15,marginBottom:16}}>How was your experience?</div>
@@ -148,7 +148,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
         <div style={{...s.sec,maxWidth:500,margin:"0 auto"}}>
           <div style={{...s.card,padding:14,marginBottom:16}}>
             <div style={{fontSize:13,color:t.mut}}>Order #{reportingOrder.id.slice(0,8)} · {reportingOrder.seller?.name} · {money(reportingOrder.total)}</div>
-            <div style={{fontSize:12,color:t.lit,marginTop:2}}>{reportingOrder.order_items?.map(oi=>`${oi.quantity}x ${oi.item_name}`).join(", ")}</div>
+            <div style={{fontSize:12,color:t.mut,marginTop:2}}>{reportingOrder.order_items?.map(oi=>`${oi.quantity}x ${oi.item_name}`).join(", ")}</div>
           </div>
           <div style={{fontWeight:600,fontSize:14,marginBottom:10}}>What went wrong?</div>
           <div style={{display:"flex",flexDirection:"column",gap:8,marginBottom:16}}>
@@ -298,7 +298,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
             <div style={{flex:1}}>
               <div style={{fontWeight:700,fontSize:17}}>{profile?.first_name} {profile?.last_name}</div>
               <div style={{fontSize:13,color:t.mut}}>{session.user.email}</div>
-              {profile?.suburb&&<div style={{fontSize:12,color:t.lit}}>{profile.suburb}, {profile.state}</div>}
+              {profile?.suburb&&<div style={{fontSize:12,color:t.mut}}>{profile.suburb}, {profile.state}</div>}
             </div>
           </div>
           <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
@@ -387,7 +387,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
                 {o.status!=="cancelled"&&o.status!=="disputed"&&o.status!=="completed"&&<button onClick={()=>{setReportingOrder(o);setDisputeReason("");setDisputeDesc("");}} style={{...s.btnS(false),display:"flex",alignItems:"center",gap:4,fontSize:11,color:t.no}}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg> Report Issue</button>}
               </div>
             </div>
-            <div style={{fontSize:10,color:t.lit,marginTop:6}}>{new Date(o.created_at).toLocaleString("en-AU",{day:"numeric",month:"short",year:"numeric",hour:"numeric",minute:"2-digit"})}</div>
+            <div style={{fontSize:10,color:t.mut,marginTop:6}}>{new Date(o.created_at).toLocaleString("en-AU",{day:"numeric",month:"short",year:"numeric",hour:"numeric",minute:"2-digit"})}</div>
           </div>)}
           </>}
         </>}
@@ -436,7 +436,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
                 <button onClick={()=>setActiveOrder(o)} style={{padding:"6px 12px",borderRadius:20,fontSize:12,fontWeight:600,border:"none",cursor:"pointer",background:t.card,color:t.acc,boxShadow:`inset 0 0 0 1.5px ${t.bdr}`}}>💬 Message Buyer</button>
               </div>
             </div>}
-            <div style={{fontSize:10,color:t.lit,marginTop:6}}>{new Date(o.created_at).toLocaleString("en-AU",{day:"numeric",month:"short",year:"numeric",hour:"numeric",minute:"2-digit"})}</div>
+            <div style={{fontSize:10,color:t.mut,marginTop:6}}>{new Date(o.created_at).toLocaleString("en-AU",{day:"numeric",month:"short",year:"numeric",hour:"numeric",minute:"2-digit"})}</div>
           </div>)}
           </>}
         </>}
@@ -455,7 +455,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
                   <div style={{fontSize:12,color:t.mut,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>Order #{o.id.slice(0,8)} · {money(o.total)} · {o.order_items?.map(oi=>oi.item_name).join(", ")}</div>
                 </div>
                 <div style={{textAlign:"right",flexShrink:0}}>
-                  <div style={{fontSize:11,color:t.lit}}>{new Date(o.created_at).toLocaleDateString("en-AU",{day:"numeric",month:"short"})}</div>
+                  <div style={{fontSize:11,color:t.mut}}>{new Date(o.created_at).toLocaleDateString("en-AU",{day:"numeric",month:"short"})}</div>
                   <span style={{fontSize:11,color:isBuyer?t.pri:t.ok}}>{isBuyer?"Purchased":"Sold"}</span>
                 </div>
               </div>

@@ -6,7 +6,7 @@ import { I, Stars } from "../ui.jsx";
 export const SellerPage=({x})=>{const {addCart,back,bp,mobileHeader,money,openLightbox,s}=useContext(AppCtx);const[mc,setMc]=useState("All");const[itemView,setItemView]=useState(null);const cats=["All",...new Set(x.menu.map(m=>m.category))];const items=mc==="All"?x.menu:x.menu.filter(m=>m.category===mc);
     return<>{mobileHeader}<div style={s.hdr}><button aria-label="Back" style={s.bck} onClick={back}><I d={ic.back}/></button><span style={s.hdrT}>{x.name}</span></div>
       <div style={s.sec}><div style={{...s.card,padding:bp.mobile?18:24,marginBottom:16}}><div style={{display:"flex",gap:14,alignItems:"center",marginBottom:10}}><div style={{width:bp.mobile?60:72,height:bp.mobile?60:72,borderRadius:18,background:t.priL,display:"flex",alignItems:"center",justifyContent:"center",fontSize:bp.mobile?30:36,overflow:"hidden"}}>{x.shop_image_url?<img src={x.shop_image_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:(x.avatar_emoji||"🍰")}</div>
-        <div><div style={{fontWeight:700,fontSize:bp.mobile?17:20}}>{x.name}</div><div style={{fontSize:13,color:t.mut}}>{x.suburb}, {x.state}{x.dist>0&&x.dist<999?` · ${x.dist}km`:""}</div><Stars r={x.rating}/> <span style={{fontSize:11,color:t.lit}}>{x.reviewCount>0?`(${x.reviewCount} reviews)`:""}</span></div></div>
+        <div><div style={{fontWeight:700,fontSize:bp.mobile?17:20}}>{x.name}</div><div style={{fontSize:13,color:t.mut}}>{x.suburb}, {x.state}{x.dist>0&&x.dist<999?` · ${x.dist}km`:""}</div><Stars r={x.rating}/> <span style={{fontSize:11,color:t.mut}}>{x.reviewCount>0?`(${x.reviewCount} reviews)`:""}</span></div></div>
         {x.orders_paused&&<div role="status" style={{...s.tip,background:"#fef3c7",color:"#92400e",fontWeight:600,marginBottom:10}}>This kitchen is not currently accepting orders</div>}<p style={{fontSize:14,color:t.mut,lineHeight:1.6,margin:"0 0 10px"}}>{x.bio}</p><p style={{fontSize:12,color:t.mut,lineHeight:1.5,margin:"0 0 10px"}}>Home kitchen. Sellers declare they've notified their local council. HomeBaked doesn't inspect kitchens.</p><div style={{display:"flex",gap:5}}>{x.pickup&&<span style={s.badge(t.okBg,"#166534")}>📦 Pickup</span>}{x.delivery&&<span style={s.badge("#dbeafe","#1e40af")}>🚗 Delivery</span>}</div></div>
         <div style={{fontWeight:700,fontSize:15,marginBottom:8}}>Menu</div><div className="hb-noscroll" style={{display:"flex",gap:6,overflowX:"auto",marginBottom:12}}>{cats.map(c=><button key={c} onClick={()=>setMc(c)} style={{...s.btnS(mc===c),whiteSpace:"nowrap",flexShrink:0}}>{c}</button>)}</div>
         <div style={s.menuGrid}>{items.map(item=><div key={item.id} style={{...s.card,cursor:"pointer"}} onClick={()=>setItemView(item)}><div style={{padding:14}}><div style={{display:"flex",gap:12}}><div style={{width:68,height:68,borderRadius:12,background:"#fef3c7",display:"flex",alignItems:"center",justifyContent:"center",fontSize:34,flexShrink:0,overflow:"hidden"}}>{item.image_url?<img src={item.image_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:item.emoji}</div>
@@ -26,7 +26,7 @@ export const SellerPage=({x})=>{const {addCart,back,bp,mobileHeader,money,openLi
             {x.reviewList.map(r=><div key={r.id} style={{...s.card,padding:14}}>
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:4}}>
                 <span style={{color:"#f59e0b",fontSize:15}}>{"★".repeat(r.rating)}{"☆".repeat(5-r.rating)}</span>
-                <span style={{fontSize:11,color:t.lit}}>{new Date(r.created_at).toLocaleDateString("en-AU",{day:"numeric",month:"short",year:"numeric"})}</span>
+                <span style={{fontSize:11,color:t.mut}}>{new Date(r.created_at).toLocaleDateString("en-AU",{day:"numeric",month:"short",year:"numeric"})}</span>
               </div>
               {r.comment&&<p style={{fontSize:13,color:t.mut,margin:0,lineHeight:1.5}}>{r.comment}</p>}
             </div>)}
@@ -43,7 +43,7 @@ export const SellerPage=({x})=>{const {addCart,back,bp,mobileHeader,money,openLi
           </div>
           <div style={{padding:20}}>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:12,marginBottom:4}}><div style={{fontWeight:700,fontSize:20}}>{itemView.name}</div><div style={{fontWeight:700,fontSize:20,color:t.pri,whiteSpace:"nowrap"}}>{money(itemView.price)}</div></div>
-            <div style={{fontSize:11,fontWeight:600,color:t.lit,textTransform:"uppercase",letterSpacing:0.5,marginBottom:12}}>{itemView.category}</div>
+            <div style={{fontSize:11,fontWeight:600,color:t.mut,textTransform:"uppercase",letterSpacing:0.5,marginBottom:12}}>{itemView.category}</div>
             <p style={{fontSize:14,color:t.mut,lineHeight:1.6,margin:"0 0 16px"}}>{itemView.description||"No description provided."}</p>
             <div style={{fontSize:13,fontWeight:600,marginBottom:6}}>Allergens</div>
             {itemView.allergens?.length>0
