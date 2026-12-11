@@ -1,7 +1,7 @@
 // Deno entry point for delete-account. Wires the handler to a service-role Supabase client
 // and Resend. See handler.ts for what it does and how the owner runs it.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { createHandler, type Admin } from "./handler.ts";
+import { createHandler, type Admin, type AdminCaller, DEFAULT_ALLOWED_ORIGINS } from "./handler.ts";
 
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const admin = createClient(Deno.env.get("SUPABASE_URL")!, serviceKey, {
@@ -82,9 +82,31 @@ function isServiceRole(token: string): boolean {
   }
 }
 
+// Admin Dashboard path: a client that acts as the caller (their access token), so
+// is_admin() and admin_process_account_deletion() see the caller's uid and aal.
+function asCaller(token: string): AdminCaller {
+  const user = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { headers: { Authorization: `Bearer ${token}` } },
+  });
+  return {
+    async isAdmin() {
+      return check(await user.rpc("is_admin")) === true;
+    },
+    async processDeletion(userId, reason) {
+      const res = check(await user.rpc("admin_process_account_deletion", { target: userId, reason })) as { cancelled_orders: { order_id: string; buyer_id: string | null; seller_id: string | null; method: string }[] };
+      return res.cancelled_orders;
+    },
+  };
+}
+
+const origins = Deno.env.get("ALLOWED_ORIGINS");
+
 Deno.serve(createHandler({
   admin: impl,
   isServiceRole,
+  asCaller,
+  allowedOrigins: origins ? origins.split(",").map(s => s.trim()).filter(Boolean) : DEFAULT_ALLOWED_ORIGINS,
   apiKey: Deno.env.get("RESEND_API_KEY") ?? "",
   from: (Deno.env.get("EMAIL_FROM") ?? "").trim(),
   appUrl: Deno.env.get("APP_URL") || undefined,

@@ -155,3 +155,17 @@ export function accountDeletedOrderCancelledEmail(appUrl: string, { recipientRol
                    ${ctaButton(appUrl, "View Orders")}`),
   };
 }
+
+// Owner's decision A (11 Dec): an admin cancelled the order. Sent to both the buyer and the
+// seller. The admin's message to them is in the order's chat, not in this email (Security
+// R12: no email HTML built from admin text).
+export function adminCancelledOrderEmail(appUrl: string, { recipientRole, orderId, otherName }: { recipientRole: "buyer" | "seller"; orderId: string; otherName?: string | null }): Email {
+  const other = escapeHtml(otherName || (recipientRole === "buyer" ? "the baker" : "the buyer"));
+  return {
+    subject: "Order cancelled — HomeBaked",
+    html: emailHtml(appUrl, recipientRole === "buyer" ? "Your order has been cancelled" : "An order has been cancelled",
+      `<p>The HomeBaked team has cancelled order #${shortId(orderId)} ${recipientRole === "buyer" ? "from" : "for"} <strong>${other}</strong>.</p>
+                   <p>We've sent you a message about it in the app.</p>
+                   ${ctaButton(appUrl, "View Order")}`),
+  };
+}

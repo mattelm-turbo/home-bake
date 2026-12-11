@@ -15,6 +15,10 @@ export function createFakeSupabase(initial = {}) {
     order_items: [], messages: [], notification_prefs: [], disputes: [], ...initial });
   const calls = [];
   let session = null;
+  // MFA and admin state for the Admin Dashboard tests.
+  const mfa = { aal: "aal1", factors: [], code: "123456", ipMismatch: 0 };
+  const adminIds = new Set();
+  const adminRpc = {};
   const authListeners = new Set();
   let nextId = 1;
 
@@ -171,6 +175,16 @@ export function createFakeSupabase(initial = {}) {
       let maybe = false;
       const run = () => {
         calls.push({ table: `rpc:${name}`, op: "rpc", payload: args });
+        // Admin functions: a test supplies handlers with fake.adminRpc[name] = args => data.
+        // Like the server, they refuse unless the user is an admin at aal2.
+        if (name === "am_i_admin") return { data: !!(session && adminIds.has(session.user.id)), error: null };
+        if (name === "is_admin") return { data: !!(mfa.aal === "aal2" && session && adminIds.has(session.user.id)), error: null };
+        if (name.startsWith("admin_")) {
+          if (!(mfa.aal === "aal2" && session && adminIds.has(session.user.id))) return rpcErr("42501", "admin only");
+          const h = adminRpc[name];
+          if (!h) return { data: null, error: { message: `unknown rpc ${name}` } };
+          try { return { data: h(args), error: null }; } catch (e) { return rpcErr("22023", e.message); }
+        }
         if (name === "place_order") return placeOrder(args);
         if (name === "set_order_status") return setOrderStatus(args);
         if (name === "report_issue") return reportIssue(args);
@@ -216,13 +230,27 @@ export function createFakeSupabase(initial = {}) {
       signInWithOAuth: vi.fn(async () => ({ error: null })),
       signOut: vi.fn(async () => { await new Promise(r => setTimeout(r, 0)); session = null; authListeners.forEach(cb => cb("SIGNED_OUT", null)); }),
       resetPasswordForEmail: vi.fn(async () => ({ error: null })),
+      mfa: {
+        getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: mfa.aal, nextLevel: mfa.factors.some(f => f.status === "verified") ? "aal2" : mfa.aal }, error: null }),
+        listFactors: async () => ({ data: { all: mfa.factors, totp: mfa.factors.filter(f => f.status === "verified") }, error: null }),
+        enroll: vi.fn(async () => { const f = { id: `factor-${mfa.factors.length + 1}`, factor_type: "totp", status: "unverified" }; mfa.factors.push(f); return { data: { id: f.id, totp: { qr_code: "data:image/svg+xml;utf8,<svg/>", secret: "SECRETKEY" } }, error: null }; }),
+        unenroll: vi.fn(async ({ factorId }) => { mfa.factors = mfa.factors.filter(f => f.id !== factorId); return { error: null }; }),
+        challengeAndVerify: vi.fn(async ({ factorId, code }) => {
+          if (mfa.ipMismatch > 0) { mfa.ipMismatch--; return { data: null, error: { code: "mfa_ip_address_mismatch", message: "Challenge and verify IP addresses mismatch." } }; }
+          if (code !== mfa.code) return { data: null, error: { message: "Invalid TOTP code entered" } };
+          const f = mfa.factors.find(x => x.id === factorId);
+          if (f) f.status = "verified";
+          mfa.aal = "aal2";
+          return { data: {}, error: null };
+        }),
+      },
     },
     functions: { invoke: vi.fn(async () => ({ data: {}, error: null })) },
     storage: { from: () => ({ upload: async () => ({ error: null }), getPublicUrl: p => ({ data: { publicUrl: `https://cdn.test/${p}` } }), remove: async () => ({}) }), createBucket: async () => ({}) },
   };
 
   return {
-    client, db, calls,
+    client, db, calls, mfa, adminIds, adminRpc,
     signIn(user) { session = { user }; },
     /** Fire an auth event (e.g. TOKEN_REFRESHED) to every onAuthStateChange listener. */
     emitAuth(event) { authListeners.forEach(cb => cb(event, session)); },

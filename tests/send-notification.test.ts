@@ -58,6 +58,7 @@ function fakeDb(w: World): Db {
     },
     markEmailSent: async key => { for (const l of w.log) if (l.dedupe_key === key) l.status = 'sent' },
     releaseEmail: async key => { w.log = w.log.filter(l => !(l.dedupe_key === key && l.status === 'pending')) },
+    adminCancelledOrder: async id => !!(w as World & { adminCancelled?: string[] }).adminCancelled?.includes(id),
   }
 }
 
@@ -582,5 +583,48 @@ describe('send-notification: deletion cancelled alert', () => {
     const off = setup({ ownerAlertEmail: '' })
     off.w.cancellations.push(C)
     expect((await off.call(BUYER, { type: 'account_deletion_cancelled' })).status).toBe(503)
+  })
+})
+
+// ─── Admin cancel (owner's decision A) ───────────────────────────────────────
+describe('send-notification: admin_order_cancelled', () => {
+  const ADMIN = '44444444-4444-4444-8444-444444444444'
+  function adminSetup({ admin = true } = {}) {
+    const w = world() as ReturnType<typeof world> & { adminCancelled?: string[] }
+    w.profiles[ADMIN] = { email: 'admin@example.com', first_name: 'Ada', name: 'Ada Admin' }
+    w.orders[ORDER].status = 'cancelled'
+    w.adminCancelled = [ORDER]
+    const fetchImpl = resendReply()
+    const handler = createHandler({ apiKey: 'k', db: fakeDb(w), getUserId: async t => (w.profiles[t] ? t : null), isAdmin: async t => admin && t === ADMIN, fetchImpl, from: 'HomeBaked <n@example.com>', appUrl: SITE })
+    const call = (as: string) => handler(new Request('https://fn.local/send-notification', { method: 'POST', headers: { Authorization: `Bearer ${as}` }, body: JSON.stringify({ type: 'admin_order_cancelled', order_id: ORDER }) }))
+    const sent = () => fetchImpl.mock.calls.map(([, init]) => JSON.parse(init?.body as string))
+    return { w, call, sent, fetchImpl }
+  }
+
+  it('emails both the buyer and the seller, once each', async () => {
+    const t = adminSetup()
+    expect((await t.call(ADMIN)).status).toBe(200)
+    expect(t.sent().map(m => m.to).sort()).toEqual(['ann@example.com', 'buyer@example.com'])
+    expect(t.sent().every(m => m.subject === 'Order cancelled — HomeBaked')).toBe(true)
+    expect(t.sent().find(m => m.to === 'buyer@example.com').html).toMatch(/HomeBaked team has cancelled order #aaaaaaaa from <strong>Ann&#39;s Kitchen<\/strong>/)
+    await t.call(ADMIN)
+    expect(t.fetchImpl).toHaveBeenCalledTimes(2)
+  })
+
+  it('refuses anyone who is not an admin, even a party to the order', async () => {
+    const t = adminSetup({ admin: false })
+    expect((await t.call(ADMIN)).status).toBe(403)
+    expect((await t.call(BUYER)).status).toBe(403)
+    expect(t.fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('refuses an order that an admin did not cancel', async () => {
+    const t = adminSetup()
+    t.w.adminCancelled = []
+    expect((await t.call(ADMIN)).status).toBe(409)
+    t.w.adminCancelled = [ORDER]
+    t.w.orders[ORDER].status = 'confirmed'
+    expect((await t.call(ADMIN)).status).toBe(409)
+    expect(t.fetchImpl).not.toHaveBeenCalled()
   })
 })

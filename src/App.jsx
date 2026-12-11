@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { createOrders, sendOrderEmails } from "./lib/orders.js";
 import { PUBLIC_PROFILE_COLUMNS, loadMyProfile } from "./lib/profiles.js";
 import { AppCtx } from "./appContext.js";
@@ -12,6 +12,8 @@ import { CompleteProfile } from "./screens/CompleteProfile.jsx";
 import { NavBar } from "./screens/NavBar.jsx";
 import { Sell } from "./screens/Sell.jsx";
 import { SellerPage } from "./screens/SellerPage.jsx";
+// Admin Dashboard: its own chunk, fetched only when an admin opens it (Security R11).
+const Admin = lazy(() => import("./screens/Admin.jsx"));
 
 // ━━━ APP ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // Google sign-in leaves the page and comes back, so the tab to return to is kept in
@@ -79,7 +81,7 @@ export default function App(){
   // Auth
   useEffect(()=>{showAuthRef.current=showAuth;},[showAuth]);
   useEffect(()=>{
-    supabase.auth.getSession().then(({data:{session:s}})=>{setSession(s);setInitialLoading(false);});
+    supabase.auth.getSession().then(({data:{session:s}})=>{setSession(s);setInitialLoading(false);if(s&&window.location.hash==="#admin")setView({type:"admin"});});
     const{data:{subscription}}=supabase.auth.onAuthStateChange((event,s)=>{
       setSession(s);
       // Onboarding answers and step belong to one person: a sign-out or a different user starts clean,
@@ -88,6 +90,8 @@ export default function App(){
       if(uid!==onboardingUidRef.current){onboardingUidRef.current=uid;setOnboardStep(0);setSellForm(EMPTY_SELL_FORM);}
       // Signed out from elsewhere (another tab, expired session): leave screens that need an account.
       if(!s){setTab("browse");setView(null);return;}
+      // Hidden admin route: #admin opens Admin (it checks MFA and is_admin() itself).
+      if(window.location.hash==="#admin")setView({type:"admin"});
       // Change tab only after a sign-in the user started: they tapped something that
       // needs an account (a return target is set), the sign-in modal is open, or Google
       // sign-in has just brought them back. Token refreshes and other events never move them.
@@ -353,7 +357,8 @@ export default function App(){
     </div>}
     <NavBar/>
     <div style={s.shell}>
-      {view?.type==="seller"?<SellerPage x={view.data}/>
+      {view?.type==="admin"&&session?<Suspense fallback={<div style={{padding:16,color:t.mut}}>Loading…</div>}><Admin/></Suspense>
+        :view?.type==="seller"?<SellerPage x={view.data}/>
         :tab==="browse"?<>{browseHeader}{browseSearchBar}<Browse/></>
         :tab==="cart"?<Cart/>
         :!session?null

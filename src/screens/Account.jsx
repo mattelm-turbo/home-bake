@@ -13,6 +13,10 @@ const DELETION_CONFIRM="Request account deletion? We'll delete your account and 
 
 export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileHeader,money,profile,s,session,setTab,setView,showError,showToast}=useContext(AppCtx);
     const[acctTab,setAcctTab]=useState("menu");
+    // Admin entry: shown only to listed admins (am_i_admin, about the caller only). Admin
+    // itself still needs the authenticator code and is_admin() before showing anything.
+    const[amAdmin,setAmAdmin]=useState(false);
+    useEffect(()=>{let live=true;Promise.resolve(supabase.rpc("am_i_admin")).then(({data})=>{if(live)setAmAdmin(data===true);}).catch(()=>{});return()=>{live=false;};},[session?.user?.id]);
     const[completedOpen,setCompletedOpen]=useState(false);
     const[completedPage,setCompletedPage]=useState(0);
     const[orders,setOrders]=useState([]);
@@ -180,8 +184,9 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
           <div style={{...s.card,padding:12,marginBottom:12}}><div style={{fontSize:12,color:t.mut}}>Order #{activeOrder.id.slice(0,8)} · {activeOrder.method==="pickup"?"📦 Pickup":"🚗 Delivery"} · {money(activeOrder.total)}</div></div>
           <div style={{minHeight:300,maxHeight:400,overflowY:"auto",marginBottom:12,padding:4}}>
             {messages.length===0&&<div style={{textAlign:"center",padding:40,color:t.mut}}><div style={{fontSize:32,marginBottom:8}}>💬</div><div style={{fontSize:13}}>No messages yet. Start the conversation!</div></div>}
-            {messages.map(m=>{const mine=m.sender_id===session.user.id;return<div key={m.id} style={{display:"flex",justifyContent:mine?"flex-end":"flex-start",marginBottom:8}}>
-              <div style={{maxWidth:"75%",padding:"10px 14px",borderRadius:16,borderBottomRightRadius:mine?4:16,borderBottomLeftRadius:mine?16:4,background:mine?t.pri:"#e7e5e4",color:mine?"#fff":t.txt,fontSize:14,lineHeight:1.5}}>
+            {messages.map(m=>{const team=!!m.from_admin;const mine=!team&&m.sender_id===session.user.id;return<div key={m.id} style={{display:"flex",justifyContent:mine?"flex-end":"flex-start",marginBottom:8}}>
+              <div style={{maxWidth:"75%",padding:"10px 14px",borderRadius:16,borderBottomRightRadius:mine?4:16,borderBottomLeftRadius:mine?16:4,background:mine?t.pri:team?"#fef3c7":"#e7e5e4",border:team?"1px solid #f59e0b":"none",color:mine?"#fff":t.txt,fontSize:14,lineHeight:1.5}}>
+                {team&&<div style={{fontSize:12,fontWeight:700,marginBottom:2,color:"#92400e"}}>HomeBaked</div>}
                 {m.body}
                 <div style={{fontSize:10,marginTop:4,opacity:0.7,textAlign:mine?"right":"left"}}>{new Date(m.created_at).toLocaleString("en-AU",{hour:"numeric",minute:"2-digit",day:"numeric",month:"short"})}</div>
               </div>
@@ -228,6 +233,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
           <div style={{...s.card,padding:20,marginBottom:16}}>
             <div style={{fontWeight:700,fontSize:16,marginBottom:12}}>Account</div>
             <button onClick={()=>{setEpFirst(profile?.first_name||"");setEpLast(profile?.last_name||"");setEpPhone(profile?.phone||"");setEpAddress(profile?.address||"");setEpSuburb(profile?.suburb||"");setEpState(profile?.state||"WA");setEpPostcode(profile?.postcode||"");setEditingProfile(true);}} style={{...s.btn(false),marginBottom:8,display:"flex",alignItems:"center",justifyContent:"center",gap:8}}><I d={ic.edit} s={16}/> Edit Profile</button>
+            {amAdmin&&<button type="button" style={{...s.btn(false),minHeight:44,marginBottom:8,display:"flex",alignItems:"center",justifyContent:"center",gap:8}} onClick={()=>setView({type:"admin"})}><I d={ic.shield} s={16}/> Admin</button>}
             {bp.mobile&&<button style={{...s.btn(false),display:"flex",alignItems:"center",justifyContent:"center",gap:8,color:t.no}} onClick={handleLogout}><I d={ic.logout} s={16} c={t.no}/> Sign Out</button>}
           </div>
           <div style={{...s.card,padding:20}}>
