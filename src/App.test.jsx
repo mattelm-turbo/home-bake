@@ -940,3 +940,101 @@ describe("account deletion: hidden shop and deleted users (3d)", () => {
     expect(screen.queryByPlaceholderText("Type a message...")).toBeNull();
   }, 15000);
 });
+
+describe("pause orders (owner request)", () => {
+  const PAUSED_MSG = "This kitchen is not currently accepting orders";
+
+  test("a seller pauses and resumes orders from their kitchen page", async () => {
+    const seller = { ...nearSeller, council_declared_at: "2026-12-01T00:00:00Z" };
+    seed({ profiles: [buyer, seller, farSeller] });
+    const u = await renderSignedIn(seller);
+    await u.click(screen.getAllByRole("button", { name: /Sell/ })[0]);
+    // Product P2 (b): a plain button whose label is the action, no pressed state, at least 44px tall.
+    const btn = await screen.findByRole("button", { name: /^Pause orders/ });
+    expect(btn.getAttribute("role")).toBeNull();
+    expect(btn.hasAttribute("aria-pressed")).toBe(false);
+    expect(btn.style.minHeight).toBe("44px");
+    expect(screen.getByText("Taking orders")).toBeTruthy();
+    await u.click(btn);
+    await screen.findByText("Orders paused", { selector: "div" });
+    expect(fake.db.profiles.find(p => p.id === seller.id).orders_paused).toBe(true);
+    expect(screen.queryByRole("button", { name: /^Pause orders/ })).toBeNull();
+    const pressed = screen.getByRole("button", { name: /^Resume orders/ });
+    expect(pressed.hasAttribute("aria-pressed")).toBe(false);
+    expect(screen.getByText(/Buyers see "This kitchen is not currently accepting orders"/)).toBeTruthy();
+    await u.click(pressed);
+    await screen.findByText("Taking orders");
+    expect(fake.db.profiles.find(p => p.id === seller.id).orders_paused).toBe(false);
+  }, 20000);
+
+  // QA, dev f840f7c: a failed save must not show the kitchen as paused.
+  test("if pausing fails to save, the kitchen stays open and the seller sees an error (QA)", async () => {
+    const seller = { ...nearSeller, council_declared_at: "2026-12-01T00:00:00Z" };
+    seed({ profiles: [buyer, seller, farSeller] });
+    const u = await renderSignedIn(seller);
+    await u.click(screen.getAllByRole("button", { name: /Sell/ })[0]);
+    const sw = await screen.findByRole("button", { name: /^Pause orders/ });
+    const from = fake.client.from;
+    fake.client.from = t => { const b = from(t); if (t === "profiles") b.update = () => ({ eq: async () => ({ error: { message: "network" } }) }); return b; };
+    await u.click(sw);
+    await screen.findByText(/Couldn't save — please try again/);
+    fake.client.from = from;
+    expect(screen.getByText("Taking orders")).toBeTruthy();
+    const again = screen.getByRole("button", { name: /^Pause orders/ });
+    expect(again.disabled).toBe(false);
+    expect(fake.db.profiles.find(p => p.id === seller.id).orders_paused).toBeFalsy();
+  }, 20000);
+
+  test("buyers see a paused kitchen's message, a Browse label and no way to add its items", async () => {
+    seed({ profiles: [buyer, { ...nearSeller, orders_paused: true }, farSeller] });
+    const u = await renderSignedIn();
+    expect(screen.getByText("Not taking orders")).toBeTruthy();
+    await u.click(screen.getByText("Nell's Kitchen"));
+    expect(await screen.findByText(PAUSED_MSG)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "+ Add" })).toBeNull();
+    await u.click(screen.getByText("Lamington"));
+    expect(screen.queryByRole("button", { name: /Add to Order/ })).toBeNull();
+    expect(screen.getAllByText(PAUSED_MSG).length).toBeGreaterThanOrEqual(2);
+  }, 20000);
+
+  test("a kitchen that pauses after its items went in the cart is named, its items can be removed, and the rest still orders", async () => {
+    const second = { ...nearSeller, id: "seller-2", name: "Second Oven", email: "s2@test.dev", created_at: "2026-01-03" };
+    const brownie = { id: "item-3", seller_id: "seller-2", name: "Brownie", category: "Slices", price: 5, emoji: "🍫", active: true, allergens: [] };
+    seed({ profiles: [buyer, nearSeller, second, farSeller], menu_items: [lamington, scones, brownie] });
+    const u = await renderSignedIn();
+    for (const [baker, item] of [["Nell's Kitchen", "Lamington"], ["Second Oven", "Brownie"]]) {
+      await u.click(screen.getByText(baker));
+      await u.click(await screen.findByRole("button", { name: "+ Add" }));
+      await waitFor(() => expect(screen.queryByText(new RegExp(`Added ${item}`))).toBeNull(), { timeout: 3000 });
+      await u.click(screen.getAllByRole("button", { name: /Browse/ })[0]);
+      await screen.findByText("Second Oven");
+    }
+    fake.db.profiles.find(p => p.id === nearSeller.id).orders_paused = true; // Nell pauses meanwhile
+    await u.click(screen.getByRole("button", { name: /Order \(2\)/ }));
+    // Opening the cart re-checks each kitchen: Nell's is named and its item is marked.
+    expect(await screen.findByRole("button", { name: "Remove Nell's Kitchen items" })).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toContain("Nell's Kitchen is not currently accepting orders.");
+    expect(screen.getByText(/· Not taking orders/)).toBeTruthy();
+    // Checkout names the kitchen and places nothing.
+    await u.click(screen.getByRole("button", { name: /Place Order/ }));
+    expect(await screen.findByText(/Nell's Kitchen is not currently accepting orders\. Remove its items to order the rest\./)).toBeTruthy();
+    expect(fake.db.orders).toHaveLength(0);
+    // Removing Nell's items lets the rest of the cart through.
+    await u.click(screen.getByRole("button", { name: "Remove Nell's Kitchen items" }));
+    expect(screen.queryByRole("button", { name: "Remove Nell's Kitchen items" })).toBeNull();
+    expect(screen.queryByText(/· Not taking orders/)).toBeNull();
+    expect(screen.queryByText("Lamington")).toBeNull();
+    await u.click(screen.getByRole("button", { name: /Place Order · \$5\.00/ }));
+    expect(await screen.findByText("Order Placed")).toBeTruthy();
+    expect(fake.db.orders).toEqual([expect.objectContaining({ seller_id: "seller-2", total: 5 })]);
+  }, 30000);
+
+  test("Browse lists paused kitchens after the others", async () => {
+    const second = { ...nearSeller, id: "seller-2", name: "Second Oven", email: "s2@test.dev", created_at: "2026-01-03", lat: nearSeller.lat + 0.01 };
+    const brownie = { id: "item-3", seller_id: "seller-2", name: "Brownie", category: "Slices", price: 5, emoji: "🍫", active: true, allergens: [] };
+    seed({ profiles: [buyer, { ...nearSeller, orders_paused: true }, second, farSeller], menu_items: [lamington, scones, brownie] });
+    await renderSignedIn();
+    const nell = screen.getByText("Nell's Kitchen"), oven = screen.getByText("Second Oven");
+    expect(oven.compareDocumentPosition(nell) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  }, 20000);
+});
