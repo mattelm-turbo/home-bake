@@ -329,9 +329,9 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
             </div>
           </div>
           <div style={{...s.card,padding:16,marginBottom:12}}>
-            <button onClick={()=>setCompletedOpen(v=>!v)} aria-expanded={completedOpen} style={{display:"flex",justifyContent:"space-between",alignItems:"center",width:"100%",background:"none",border:"none",padding:0,cursor:"pointer",font:"inherit",color:t.txt}}>
+            <button onClick={()=>setCompletedOpen(v=>!v)} aria-expanded={completedOpen} style={{display:"flex",justifyContent:"space-between",alignItems:"center",width:"100%",minHeight:44,background:"none",border:"none",padding:0,cursor:"pointer",font:"inherit",color:t.txt}}>
               <span style={{fontWeight:600,fontSize:14}}>Completed orders ({completed.length})</span>
-              <span aria-hidden="true" style={{fontSize:12,color:t.mut}}>{completedOpen?"▲ Hide":"▼ Show"}</span>
+              <span aria-hidden="true" style={{fontSize:12,color:"#57534e"}}>{completedOpen?"▲ Hide":"▼ Show"}</span>
             </button>
             {completedOpen&&<div style={{marginTop:12}}>
               {ordersLoading?<OrderCardSkeleton/>:completed.length===0?<div style={{fontSize:13,color:t.mut,textAlign:"center",padding:12}}>No completed orders yet.</div>:<>
