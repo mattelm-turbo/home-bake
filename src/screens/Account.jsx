@@ -108,7 +108,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
 
     // ─── Review Form View ───────────────────────────────────────────────
     if(reviewingOrder){
-      return<>{mobileHeader}<div style={s.hdr}><button style={s.bck} onClick={()=>{setReviewingOrder(null);setReviewRating(0);setReviewComment("");}}><I d={ic.back}/></button><span style={s.hdrT}>Leave a Review</span></div>
+      return<>{mobileHeader}<div style={s.hdr}><button aria-label="Back" style={s.bck} onClick={()=>{setReviewingOrder(null);setReviewRating(0);setReviewComment("");}}><I d={ic.back}/></button><span style={s.hdrT}>Leave a Review</span></div>
         <div style={{...s.sec,maxWidth:500,margin:"0 auto"}}>
           <div style={{...s.card,padding:14,marginBottom:16}}>
             <div style={{fontSize:13,color:t.mut}}>Order from <strong>{reviewingOrder.seller?.name}</strong></div>
@@ -144,7 +144,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
     // ─── Report Issue View ──────────────────────────────────────────────
     if(reportingOrder){
       const reasons=[{id:"wrong_item",label:"Wrong item received",icon:"📦"},{id:"quality_issue",label:"Quality not as described",icon:"👎"},{id:"damaged",label:"Item arrived damaged",icon:"💔"},{id:"not_received",label:"Never received my order",icon:"❌"},{id:"other",label:"Other issue",icon:"❓"}];
-      return<>{mobileHeader}<div style={s.hdr}><button style={s.bck} onClick={()=>{setReportingOrder(null);setDisputeReason("");setDisputeDesc("");}}><I d={ic.back}/></button><span style={s.hdrT}>Report an Issue</span></div>
+      return<>{mobileHeader}<div style={s.hdr}><button aria-label="Back" style={s.bck} onClick={()=>{setReportingOrder(null);setDisputeReason("");setDisputeDesc("");}}><I d={ic.back}/></button><span style={s.hdrT}>Report an Issue</span></div>
         <div style={{...s.sec,maxWidth:500,margin:"0 auto"}}>
           <div style={{...s.card,padding:14,marginBottom:16}}>
             <div style={{fontSize:13,color:t.mut}}>Order #{reportingOrder.id.slice(0,8)} · {reportingOrder.seller?.name} · {money(reportingOrder.total)}</div>
@@ -179,7 +179,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
       const isBuyer=activeOrder.buyer_id===session.user.id;
       const otherParty=isBuyer?activeOrder.seller:activeOrder.buyer;
       const otherGone=!(isBuyer?activeOrder.seller_id:activeOrder.buyer_id);
-      return<>{mobileHeader}<div style={s.hdr}><button style={s.bck} onClick={()=>setActiveOrder(null)}><I d={ic.back}/></button><span style={s.hdrT}>Chat with {otherGone?DELETED:(otherParty?.name||(isBuyer?"Seller":"Buyer"))}</span></div>
+      return<>{mobileHeader}<div style={s.hdr}><button aria-label="Back" style={s.bck} onClick={()=>setActiveOrder(null)}><I d={ic.back}/></button><span style={s.hdrT}>Chat with {otherGone?DELETED:(otherParty?.name||(isBuyer?"Seller":"Buyer"))}</span></div>
         <div style={{...s.sec,maxWidth:600,margin:"0 auto"}}>
           <div style={{...s.card,padding:12,marginBottom:12}}><div style={{fontSize:12,color:t.mut}}>Order #{activeOrder.id.slice(0,8)} · {activeOrder.method==="pickup"?"📦 Pickup":"🚗 Delivery"} · {money(activeOrder.total)}</div></div>
           <div style={{minHeight:300,maxHeight:400,overflowY:"auto",marginBottom:12,padding:4}}>
@@ -203,7 +203,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
 
     // ─── Settings Page View ─────────────────────────────────────────────
     if(acctTab==="settings"){
-      return<>{mobileHeader}<div style={s.hdr}><button style={s.bck} onClick={()=>setAcctTab("menu")}><I d={ic.back}/></button><span style={s.hdrT}>Settings</span></div>
+      return<>{mobileHeader}<div style={s.hdr}><button aria-label="Back" style={s.bck} onClick={()=>setAcctTab("menu")}><I d={ic.back}/></button><span style={s.hdrT}>Settings</span></div>
         <div style={{...s.sec,maxWidth:500,margin:"0 auto"}}>
           <div style={{...s.card,padding:20,marginBottom:16}}>
             <div style={{fontWeight:700,fontSize:16,marginBottom:4}}>Email Notifications</div>
@@ -215,10 +215,10 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
                 {key:"email_new_message",label:"New messages",desc:"When a buyer or seller sends you a message",icon:"💬"},
                 {key:"email_dispute",label:"Disputes & issues",desc:"When a buyer reports an issue with your order",icon:"⚠️"},
                 {key:"email_marketing",label:"Tips & updates",desc:"Baking tips, new features, and HomeBaked news",icon:"📰"},
-              ].map(pref=><label key={pref.key} style={{display:"flex",alignItems:"center",gap:12,padding:"14px 0",borderBottom:`1px solid ${t.bdr}`,cursor:"pointer"}}>
-                <div style={{position:"relative",width:44,height:24,borderRadius:12,background:notifPrefs[pref.key]?t.ok:t.bdr,transition:"background 0.2s",flexShrink:0}} onClick={()=>updateNotifPref(pref.key,!notifPrefs[pref.key])}>
+              ].map(pref=><label key={pref.key} style={{display:"flex",alignItems:"center",gap:12,padding:"14px 0",minHeight:44,borderBottom:`1px solid ${t.bdr}`,cursor:"pointer"}}>
+                <div style={{position:"relative",width:44,height:24,borderRadius:12,background:notifPrefs[pref.key]?t.ok:t.bdr,transition:"background 0.2s",flexShrink:0}}>
                   <div style={{position:"absolute",top:2,left:notifPrefs[pref.key]?22:2,width:20,height:20,borderRadius:10,background:"#fff",boxShadow:"0 1px 3px rgba(0,0,0,0.2)",transition:"left 0.2s"}}/>
-                  <input type="checkbox" checked={notifPrefs[pref.key]} onChange={()=>{}} style={{display:"none"}}/>
+                  <input type="checkbox" role="switch" checked={!!notifPrefs[pref.key]} onChange={e=>updateNotifPref(pref.key,e.target.checked)} style={{position:"absolute",inset:0,width:"100%",height:"100%",margin:0,opacity:0,cursor:"pointer"}}/>
                 </div>
                 <div style={{flex:1}}>
                   <div style={{display:"flex",alignItems:"center",gap:6}}><span style={{fontSize:16}}>{pref.icon}</span><span style={{fontWeight:600,fontSize:14}}>{pref.label}</span></div>
@@ -233,7 +233,6 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
           <div style={{...s.card,padding:20,marginBottom:16}}>
             <div style={{fontWeight:700,fontSize:16,marginBottom:12}}>Account</div>
             <button onClick={()=>{setEpFirst(profile?.first_name||"");setEpLast(profile?.last_name||"");setEpPhone(profile?.phone||"");setEpAddress(profile?.address||"");setEpSuburb(profile?.suburb||"");setEpState(profile?.state||"WA");setEpPostcode(profile?.postcode||"");setEditingProfile(true);}} style={{...s.btn(false),marginBottom:8,display:"flex",alignItems:"center",justifyContent:"center",gap:8}}><I d={ic.edit} s={16}/> Edit Profile</button>
-            {amAdmin&&<button type="button" style={{...s.btn(false),minHeight:44,marginBottom:8,display:"flex",alignItems:"center",justifyContent:"center",gap:8}} onClick={()=>setView({type:"admin"})}><I d={ic.shield} s={16}/> Admin</button>}
             {bp.mobile&&<button style={{...s.btn(false),display:"flex",alignItems:"center",justifyContent:"center",gap:8,color:t.no}} onClick={handleLogout}><I d={ic.logout} s={16} c={t.no}/> Sign Out</button>}
           </div>
           <div style={{...s.card,padding:20}}>
@@ -247,7 +246,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
 
     // ─── Edit Profile View ──────────────────────────────────────────────
     if(editingProfile){
-      return<>{mobileHeader}<div style={s.hdr}><button style={s.bck} onClick={()=>setEditingProfile(false)}><I d={ic.back}/></button><span style={s.hdrT}>Edit Profile</span></div>
+      return<>{mobileHeader}<div style={s.hdr}><button aria-label="Back" style={s.bck} onClick={()=>setEditingProfile(false)}><I d={ic.back}/></button><span style={s.hdrT}>Edit Profile</span></div>
         <div style={{...s.sec,maxWidth:500,margin:"0 auto"}}>
           <div style={{display:"flex",gap:8,marginBottom:12}}><div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>First name *</label><input style={s.inp} value={epFirst} onChange={e=>setEpFirst(e.target.value)}/></div><div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Last name *</label><input style={s.inp} value={epLast} onChange={e=>setEpLast(e.target.value)}/></div></div>
           <div style={{marginBottom:12}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Email</label><input style={{...s.inp,background:t.bg,color:t.mut}} value={session.user.email} disabled/></div>
@@ -255,7 +254,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
           <div style={{marginBottom:12}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Street address *</label><input style={s.inp} value={epAddress} onChange={e=>setEpAddress(e.target.value)}/></div>
           <div style={{display:"flex",gap:8,marginBottom:16}}>
             <div style={{flex:2}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Suburb *</label><input style={s.inp} value={epSuburb} onChange={e=>setEpSuburb(e.target.value)}/></div>
-            <div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>State</label><select style={s.sel} value={epState} onChange={e=>setEpState(e.target.value)}>{["WA","NSW","VIC","QLD","SA","TAS","NT","ACT"].map(x=><option key={x}>{x}</option>)}</select></div>
+            <div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}} htmlFor="ep-state">State</label><select id="ep-state" style={s.sel} value={epState} onChange={e=>setEpState(e.target.value)}>{["WA","NSW","VIC","QLD","SA","TAS","NT","ACT"].map(x=><option key={x}>{x}</option>)}</select></div>
             <div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Postcode</label><input style={s.inp} value={epPostcode} onChange={e=>setEpPostcode(e.target.value)}/></div>
           </div>
           <button style={{...s.btn(true),opacity:epSaving?0.5:1}} disabled={epSaving} onClick={async()=>{
@@ -308,6 +307,11 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
             <button onClick={()=>{setEpFirst(profile?.first_name||"");setEpLast(profile?.last_name||"");setEpPhone(profile?.phone||"");setEpAddress(profile?.address||"");setEpSuburb(profile?.suburb||"");setEpState(profile?.state||"WA");setEpPostcode(profile?.postcode||"");setEditingProfile(true);}} style={{...s.btnS(false),display:"flex",alignItems:"center",gap:5,flex:1,justifyContent:"center",whiteSpace:"nowrap"}}><I d={ic.edit} s={14}/> Profile</button>
           </div>
         </div>
+
+        {/* Admin entry (PM: its own row near the top, only for listed admins) */}
+        {amAdmin&&<button type="button" onClick={()=>setView({type:"admin"})} style={{...s.card,width:"100%",minHeight:52,padding:"12px 16px",marginBottom:16,display:"flex",alignItems:"center",gap:10,cursor:"pointer",border:`1px solid ${t.bdr}`,textAlign:"left",font:"inherit",color:t.txt}}>
+          <I d={ic.shield} s={18}/><span style={{flex:1}}><span style={{display:"block",fontWeight:700,fontSize:14}}>Admin</span><span style={{display:"block",fontSize:12,color:"#57534e"}}>Accounts, orders, moderation and deletions</span></span><span aria-hidden="true" style={{fontSize:18,color:"#57534e"}}>›</span>
+        </button>}
 
         {/* Tabs */}
         <div style={{display:"flex",gap:4,marginBottom:16}}>

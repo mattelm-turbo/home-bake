@@ -24,6 +24,14 @@ function seed(extra = {}) {
   fake = createFakeSupabase({ profiles: [buyer, nearSeller, farSeller], menu_items: [lamington, scones], ...extra });
 }
 
+// For #admin tests: the app opens on Admin, so there's no Browse list to wait for.
+async function renderSignedInAt(user = buyer) {
+  fake.signIn({ id: user.id, email: user.email, user_metadata: {} });
+  const u = userEvent.setup();
+  render(<App />);
+  return u;
+}
+
 async function renderSignedIn(user = buyer) {
   fake.signIn({ id: user.id, email: user.email, user_metadata: {} });
   const u = userEvent.setup();
@@ -1051,6 +1059,28 @@ describe("pause orders (owner request)", () => {
   }, 20000);
 });
 
+describe("accessibility batch (A-series)", () => {
+  test("email notification toggles are real, named switches that save", async () => {
+    const u = await renderSignedIn();
+    await u.click(screen.getAllByRole("button", { name: /Account/ })[0]);
+    await u.click(await screen.findByRole("button", { name: /Settings/ }));
+    const sw = await screen.findByRole("switch", { name: /New messages/ });
+    const before = sw.checked;
+    await u.click(sw);
+    await waitFor(() => expect(fake.writes("notification_prefs", "update").length).toBeGreaterThan(0));
+    expect(sw.checked).toBe(!before);
+  }, 20000);
+
+  test("State is a labelled select and the back button has a name", async () => {
+    const u = await renderSignedIn();
+    await u.click(screen.getAllByRole("button", { name: /Account/ })[0]);
+    await u.click(await screen.findByRole("button", { name: /Settings/ }));
+    await u.click(screen.getByRole("button", { name: "Back" })); // the named back button works
+    await u.click(await screen.findByRole("button", { name: /^\s*Profile$/ }));
+    expect((await screen.findByLabelText("State")).tagName).toBe("SELECT");
+  }, 20000);
+});
+
 describe("admin dashboard (owner request)", () => {
   const OVERVIEW = { deletions_pending: 1, disputes_open: 0, orders_stuck: 2, kitchens_paused: 0, kitchens_active: 3, accounts_suspended: 0, sellers: 3, buyers: 5,
     orders_today: { pending: 1 }, orders_7d: { pending: 1, completed: 4 }, orders_all: { completed: 9 }, gmv_7d: 40, gmv_30d: 90, gmv_all: 18234.75 };
@@ -1068,23 +1098,27 @@ describe("admin dashboard (owner request)", () => {
       admin_get_account: () => ACCOUNT,
     });
   }
+  // Admin has its own row near the top of Account (PM), not under Settings.
   const openAccountTab = async u => {
     await u.click(screen.getAllByRole("button", { name: /Account/ })[0]);
-    await u.click(await screen.findByRole("button", { name: /Settings/ }));
+    await screen.findByRole("button", { name: /Settings/ });
   };
 
-  test("a user who isn't an admin sees no Admin entry", async () => {
+  test("a user who isn't an admin sees no Admin entry, on Account or in Settings", async () => {
     const u = await renderSignedIn();
     await openAccountTab(u);
+    await waitFor(() => expect(fake.calls.some(c => c.table === "rpc:am_i_admin")).toBe(true));
+    expect(screen.queryByRole("button", { name: /^Admin/ })).toBeNull();
+    await u.click(screen.getByRole("button", { name: /Settings/ }));
     await screen.findByText("Sign Out");
-    expect(screen.queryByRole("button", { name: "Admin" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Admin/ })).toBeNull();
   }, 20000);
 
   test("an admin enters with their authenticator code and sees what needs them first", async () => {
     makeAdmin();
     const u = await renderSignedIn();
     await openAccountTab(u);
-    await u.click(await screen.findByRole("button", { name: "Admin" }));
+    await u.click(await screen.findByRole("button", { name: /^Admin\b/ }));
     const code = await screen.findByLabelText("6-digit code");
     expect(fake.calls.some(c => c.table.startsWith("rpc:admin_"))).toBe(false); // nothing loads before MFA
     await u.type(code, "000000");
@@ -1129,7 +1163,7 @@ describe("admin dashboard (owner request)", () => {
     fake.mfa.ipMismatch = 3;
     const u = await renderSignedIn();
     await openAccountTab(u);
-    await u.click(await screen.findByRole("button", { name: "Admin" }));
+    await u.click(await screen.findByRole("button", { name: /^Admin\b/ }));
     await u.type(await screen.findByLabelText("6-digit code"), "123456");
     await u.click(screen.getByRole("button", { name: "Verify" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/connection changed/);
@@ -1141,9 +1175,8 @@ describe("admin dashboard (owner request)", () => {
   test("someone who isn't an admin is never offered authenticator set-up (Security L1)", async () => {
     window.location.hash = "#admin";
     try {
-      await renderSignedIn();
-      await waitFor(() => expect(fake.calls.some(c => c.table === "rpc:am_i_admin")).toBe(true));
-      await waitFor(() => expect(screen.queryByText("Checking…")).toBeNull());
+      await renderSignedInAt();
+      await screen.findByText("Not an admin on this account");
       expect(screen.queryByRole("button", { name: "Set up authenticator" })).toBeNull();
       expect(fake.client.auth.mfa.enroll).not.toHaveBeenCalled();
     } finally {
@@ -1151,16 +1184,17 @@ describe("admin dashboard (owner request)", () => {
     }
   }, 20000);
 
-  test("someone who isn't an admin is sent back to Browse, even with MFA", async () => {
+  test("someone who isn't an admin is told so, with the account they're on, and can go back to Browse", async () => {
     fake.mfa.aal = "aal2";
     fake.mfa.factors.push({ id: "f1", factor_type: "totp", status: "verified" });
     window.location.hash = "#admin";
     try {
-      await renderSignedIn();
-      await waitFor(() => expect(fake.calls.some(c => c.table === "rpc:am_i_admin")).toBe(true));
-      await waitFor(() => expect(screen.queryByText("Checking…")).toBeNull());
+      const u = await renderSignedInAt();
+      expect(await screen.findByText("Not an admin on this account")).toBeTruthy();
+      expect(screen.getByText(buyer.email)).toBeTruthy();
       expect(screen.queryByText("Needs you now")).toBeNull();
-      expect(screen.getByText("Nell's Kitchen")).toBeTruthy();
+      await u.click(screen.getByRole("button", { name: "Back to Browse" }));
+      expect(await screen.findByText("Nell's Kitchen")).toBeTruthy();
     } finally {
       window.location.hash = "";
     }
@@ -1171,7 +1205,7 @@ describe("admin dashboard (owner request)", () => {
     fake.client.functions.invoke = vi.fn(async () => ({ data: { ok: true, changed: true }, error: null }));
     const u = await renderSignedIn();
     await openAccountTab(u);
-    await u.click(await screen.findByRole("button", { name: "Admin" }));
+    await u.click(await screen.findByRole("button", { name: /^Admin\b/ }));
     await u.click(await screen.findByRole("button", { name: "Accounts" }));
     await u.click(await screen.findByRole("button", { name: "Nell's Kitchen, Seller, open details" }));
     expect(await screen.findByText("near@test.dev")).toBeTruthy();
@@ -1193,7 +1227,7 @@ describe("admin dashboard (owner request)", () => {
     fake.client.functions.invoke = vi.fn(async () => ({ data: { deleted: true }, error: null }));
     const u = await renderSignedIn();
     await openAccountTab(u);
-    await u.click(await screen.findByRole("button", { name: "Admin" }));
+    await u.click(await screen.findByRole("button", { name: /^Admin\b/ }));
     await u.click(await screen.findByRole("button", { name: "Accounts" }));
     await u.click(await screen.findByRole("button", { name: "Nell's Kitchen, Seller, open details" }));
     await u.click(await screen.findByRole("button", { name: "Delete account" }));
@@ -1225,7 +1259,7 @@ describe("admin dashboard (owner request)", () => {
     });
     const u = await renderSignedIn();
     await openAccountTab(u);
-    await u.click(await screen.findByRole("button", { name: "Admin" }));
+    await u.click(await screen.findByRole("button", { name: /^Admin\b/ }));
     await u.click(await screen.findByRole("button", { name: "Orders" }));
     await u.click(await screen.findByRole("button", { name: "Order abcdef12, confirmed, open details" }));
     await u.click(await screen.findByRole("button", { name: "Cancel order" }));
