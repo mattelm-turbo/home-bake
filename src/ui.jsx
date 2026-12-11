@@ -26,5 +26,5 @@ export const OrderCardSkeleton=()=><div style={{background:t.card,borderRadius:t
 // Toast banner. Errors are red with a warning icon and announced to screen readers.
 export function Toast({ toast, z }) {
   const err = toast.kind === "error";
-  return <div role={err ? "alert" : "status"} style={{position:"fixed",bottom:"calc(88px + env(safe-area-inset-bottom, 0px))",left:"50%",transform:"translateX(-50%)",background:err?t.no:t.ok,color:"#fff",padding:"10px 24px",borderRadius:24,fontSize:13,fontWeight:600,zIndex:z,maxWidth:"calc(100vw - 32px)",textAlign:"center",boxShadow:t.shLg}}>{err?"⚠️":"✓"} {toast.msg}</div>;
+  return <div role={err ? "alert" : "status"} style={{position:"fixed",bottom:"calc(88px + env(safe-area-inset-bottom, 0px))",left:"50%",transform:"translateX(-50%)",background:err?t.no:"#15803d",color:"#fff",padding:"10px 24px",borderRadius:24,fontSize:13,fontWeight:600,zIndex:z,maxWidth:"calc(100vw - 32px)",textAlign:"center",boxShadow:t.shLg}}>{err?"⚠️":"✓"} {toast.msg}</div>;
 }

@@ -55,7 +55,7 @@ async function invoke(fn, body) {
 
 // ─── Entry gate: MFA step-up, then is_admin() ────────────────────────────────
 function Gate({ onReady, onDenied }) {
-  const { s, session } = useContext(AppCtx);
+  const { s, session, handleLogout } = useContext(AppCtx);
   const [stage, setStage] = useState("checking"); // checking | denied | challenge | enrol | error
   const [factorId, setFactorId] = useState(null);
   const [qr, setQr] = useState(null);
@@ -126,7 +126,10 @@ function Gate({ onReady, onDenied }) {
     {stage === "denied" && <>
       <div role="alert" style={{ fontSize: 15, fontWeight: 700, marginBottom: 6 }}>Not an admin on this account</div>
       <div style={{ fontSize: 14, color: "#57534e", lineHeight: 1.5, overflowWrap: "anywhere" }}>You're signed in as <b>{session?.user?.email || "this account"}</b>. If you have another account, sign out and sign in with that one.</div>
-      <button type="button" style={{ ...s.btn(false), ...tap, marginTop: 12 }} onClick={onDenied}>Back to Browse</button>
+      <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
+        <button type="button" style={{ ...s.btn(false), ...tap, flex: 1, minWidth: 140 }} onClick={onDenied}>Back to Browse</button>
+        <button type="button" style={{ ...s.btn(false), ...tap, flex: 1, minWidth: 140, color: RED }} onClick={handleLogout}>Sign out</button>
+      </div>
     </>}
     {stage === "error" && <><div role="alert" style={{ color: RED, fontSize: 14 }}>Couldn't check your access.</div>
       <button type="button" style={{ ...s.btn(false), ...tap, marginTop: 12 }} onClick={() => { setStage("checking"); check(); }}>Try again</button></>}

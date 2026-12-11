@@ -1192,6 +1192,7 @@ describe("admin dashboard (owner request)", () => {
       const u = await renderSignedInAt();
       expect(await screen.findByText("Not an admin on this account")).toBeTruthy();
       expect(screen.getByText(buyer.email)).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
       expect(screen.queryByText("Needs you now")).toBeNull();
       await u.click(screen.getByRole("button", { name: "Back to Browse" }));
       expect(await screen.findByText("Nell's Kitchen")).toBeTruthy();
