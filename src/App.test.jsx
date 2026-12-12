@@ -1179,6 +1179,40 @@ describe("order timing + notes (owner spec)", () => {
   }, 20000);
 });
 
+describe("baker badges (preview from the database)", () => {
+  test("a kitchen's tier and Verified badge show on its Browse card and shop page", async () => {
+    seed({ profiles: [buyer, { ...nearSeller, completed_orders: 120, verified: true }, farSeller] });
+    const u = await renderSignedIn();
+    expect(await screen.findByText("Gold baker")).toBeTruthy();
+    expect(screen.getByText("Verified")).toBeTruthy();
+    await u.click(screen.getByText("Nell's Kitchen"));
+    expect(await screen.findAllByText("Gold baker")).toHaveLength(1);
+    expect(screen.getByText("Verified")).toBeTruthy();
+  }, 20000);
+
+  test("tapping a badge says what it means, without opening the shop", async () => {
+    seed({ profiles: [buyer, { ...nearSeller, completed_orders: 120, verified: true }, farSeller] });
+    const u = await renderSignedIn();
+    const gold = await screen.findByRole("button", { name: "Gold baker" });
+    expect(gold.getAttribute("aria-expanded")).toBe("false");
+    await u.click(gold);
+    expect(gold.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("This kitchen has completed 100+ orders on HomeBaked.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull(); // still on Browse
+    await u.click(screen.getByRole("button", { name: "Verified" }));
+    expect(screen.getByText("HomeBaked has seen this kitchen's council registration.")).toBeTruthy();
+    expect(screen.queryByText(/completed 100\+ orders/)).toBeNull();
+    await u.keyboard("{Escape}");
+    expect(screen.queryByText(/council registration/)).toBeNull();
+  }, 20000);
+
+  test("a kitchen with no completed orders shows no tier badge", async () => {
+    seed();
+    await renderSignedIn();
+    expect(screen.queryByText(/^(Bronze|Silver|Gold|Platinum) baker$/)).toBeNull();
+  }, 20000);
+});
+
 describe("accessibility batch (A-series)", () => {
   test("the shop item sheet closes on Esc (Product P2)", async () => {
     const u = await renderSignedIn();
