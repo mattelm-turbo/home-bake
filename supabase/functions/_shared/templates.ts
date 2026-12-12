@@ -36,15 +36,33 @@ export function ctaButton(appUrl: string, label: string, marginTop = 12): string
   return `<a href="${escapeHtml(appUrl)}" style="display:inline-block;margin-top:${marginTop}px;padding:10px 20px;background:#c2410c;color:#fff;border-radius:8px;text-decoration:none;font-weight:600">${label}</a>`;
 }
 
-export function newOrderSellerEmail(appUrl: string, { lines, method, total }: { lines: Line[]; method: string; total: number }): Email {
+// Order timing: "Pickup Fri 18 Dec, Morning (8–12)", built only from the stored date and
+// window id (never from client text). Anything unexpected gives "" and the line is left out.
+const WINDOW_LABELS: Record<string, string> = { morning: "Morning (8–12)", afternoon: "Afternoon (12–5)", evening: "Evening (5–8)" };
+const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+export function fulfilText(method: string, date?: string | null, window?: string | null): string {
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !window || !WINDOW_LABELS[window]) return "";
+  const d = new Date(`${date}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${method === "delivery" ? "Delivery" : "Pickup"} ${DAY_SHORT[d.getUTCDay()]} ${d.getUTCDate()} ${MONTH_SHORT[d.getUTCMonth()]}, ${WINDOW_LABELS[window]}`;
+}
+type Timing = { fulfilDate?: string | null; fulfilWindow?: string | null; hasNotes?: boolean };
+const whenLine = (method: string, t: Timing) => {
+  const w = fulfilText(method, t.fulfilDate, t.fulfilWindow);
+  return w ? `<strong>When:</strong> ${escapeHtml(w)}<br/>` : "";
+};
+
+export function newOrderSellerEmail(appUrl: string, { lines, method, total, ...timing }: { lines: Line[]; method: string; total: number } & Timing): Email {
   const itemList = lines.map(l => `${l.qty}× ${escapeHtml(l.name)}`).join(", ");
   return {
     subject: "🛒 New order on HomeBaked!",
     html: emailHtml(appUrl, "You have a new order!",
       `<p>Someone just ordered from your kitchen:</p>
                <p style="background:#fef3c7;padding:12px;border-radius:8px"><strong>${itemList}</strong></p>
-               <p><strong>Method:</strong> ${methodLabel(method)}<br/>
+               <p>${whenLine(method, timing)}<strong>Method:</strong> ${methodLabel(method)}<br/>
                <strong>Total:</strong> ${money(total)}</p>
+               ${timing.hasNotes ? "<p>The buyer left a note. Open the app to read it.</p>" : ""}
                <p>Log in to confirm and manage the order.</p>
                ${ctaButton(appUrl, "View Order", 8)}`),
   };
@@ -52,13 +70,14 @@ export function newOrderSellerEmail(appUrl: string, { lines, method, total }: { 
 
 // Email to the buyer when they place an order (item 14). The order is not confirmed yet:
 // only the seller's Confirm sends "Order confirmed" (statusEmail below).
-export function orderReceivedBuyerEmail(appUrl: string, { sellerName, lines, method, total }: { sellerName: string; lines: Line[]; method: string; total: number }): Email {
+export function orderReceivedBuyerEmail(appUrl: string, { sellerName, lines, method, total, ...timing }: { sellerName: string; lines: Line[]; method: string; total: number } & Timing): Email {
   return {
     subject: "🧾 Order received — HomeBaked",
     html: emailHtml(appUrl, escapeHtml(`We've sent your order to ${sellerName}`),
       `<p style="background:#fef3c7;padding:12px;border-radius:8px">${lines.map(l => `${l.qty}× ${escapeHtml(l.name)}`).join("<br/>")}</p>
-             <p><strong>Method:</strong> ${methodLabel(method)}<br/>
+             <p>${whenLine(method, timing)}<strong>Method:</strong> ${methodLabel(method)}<br/>
              <strong>Total:</strong> ${money(total)}</p>
+             ${timing.hasNotes ? "<p>Your note to the kitchen is saved with the order. You can see it in the app.</p>" : ""}
              <p>${escapeHtml(`${sellerName} will confirm your order soon. We'll email you when they do.`)}</p>
              <p>You can message them in the app.</p>
              ${ctaButton(appUrl, "View Order", 8)}`),

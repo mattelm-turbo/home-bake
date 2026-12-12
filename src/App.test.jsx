@@ -20,6 +20,15 @@ const farSeller = { id: "seller-far", email: "far@test.dev", first_name: "Fay", 
 const lamington = { id: "item-1", seller_id: "seller-near", name: "Lamington", category: "Cakes", price: 6, emoji: "🍰", active: true, allergens: [] };
 const scones = { id: "item-2", seller_id: "seller-far", name: "Scones", category: "Pastries", price: 4, emoji: "🥐", active: true, allergens: [] };
 
+// Order timing: pick the first open date and time for every kitchen in the cart.
+async function pickTimes(u) {
+  for (const g of screen.queryAllByRole("radiogroup", { name: "Date" })) await u.click(within(g).getAllByRole("radio")[0]);
+  for (const g of screen.queryAllByRole("radiogroup", { name: "Time" })) {
+    const r = within(g).getAllByRole("radio").find(x => !x.disabled);
+    if (r) await u.click(r);
+  }
+}
+
 function seed(extra = {}) {
   fake = createFakeSupabase({ profiles: [buyer, nearSeller, farSeller], menu_items: [lamington, scones], ...extra });
 }
@@ -114,11 +123,12 @@ describe("ordering", () => {
     const u = await renderSignedIn();
     await addLamingtonAndOpenCart(u);
     await u.click(screen.getByRole("button", { name: "+" })); // qty 1 → 2
-    await u.click(screen.getByRole("button", { name: /Place Order · \$12\.00/ }));
+    await pickTimes(u); await u.click(screen.getByRole("button", { name: /Place Order · \$12\.00/ }));
     expect(await screen.findByText("Order Placed")).toBeTruthy();
 
     const [call] = fake.writes("rpc:place_order");
-    expect(call.payload).toEqual({ items: [{ menu_item_id: "item-1", qty: 2 }], method: "pickup", delivery_address: "", idempotency_key: expect.any(String) });
+    expect(call.payload).toEqual({ items: [{ menu_item_id: "item-1", qty: 2 }], method: "pickup", delivery_address: "", idempotency_key: expect.any(String),
+      fulfil: { [nearSeller.id]: { date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), window: expect.any(String), notes: "" } } });
     expect(fake.writes("orders", "insert")).toHaveLength(0);
     expect(fake.writes("order_items", "insert")).toHaveLength(0);
     expect(fake.db.orders).toEqual([expect.objectContaining({ buyer_id: buyer.id, seller_id: nearSeller.id, method: "pickup", total: 12 })]);
@@ -130,7 +140,7 @@ describe("ordering", () => {
     await addLamingtonAndOpenCart(u);
     await u.click(screen.getByRole("button", { name: /Delivery \+\$8\.50/ }));
     await u.type(screen.getByPlaceholderText("Delivery address..."), "9 Oven Rd");
-    await u.click(screen.getByRole("button", { name: /Place Order · \$14\.50/ }));
+    await pickTimes(u); await u.click(screen.getByRole("button", { name: /Place Order · \$14\.50/ }));
     expect(await screen.findByText("Order Placed")).toBeTruthy();
     expect(fake.writes("rpc:place_order")[0].payload).toMatchObject({ method: "delivery", delivery_address: "9 Oven Rd" });
     expect(fake.db.orders[0]).toMatchObject({ method: "delivery", total: 14.5, delivery_address: "9 Oven Rd" });
@@ -142,7 +152,7 @@ describe("ordering", () => {
     const real = fake.client.rpc.getMockImplementation();
     fake.client.rpc.mockImplementationOnce(async () => ({ data: null, error: { message: "network timeout" } }));
     vi.spyOn(console, "error").mockImplementation(() => {});
-    await u.click(screen.getByRole("button", { name: /Place Order/ }));
+    await pickTimes(u); await u.click(screen.getByRole("button", { name: /Place Order/ }));
     expect(await screen.findByText(/Couldn't place your order/)).toBeTruthy();
     expect(fake.db.orders).toHaveLength(0);
     fake.client.rpc.mockImplementation(real);
@@ -177,7 +187,7 @@ describe("ordering", () => {
   test("placing an order asks the email function to notify about that order", async () => {
     const u = await renderSignedIn();
     await addLamingtonAndOpenCart(u);
-    await u.click(screen.getByRole("button", { name: /Place Order/ }));
+    await pickTimes(u); await u.click(screen.getByRole("button", { name: /Place Order/ }));
     await screen.findByText("Order Placed");
     await waitFor(() => expect(fake.client.functions.invoke).toHaveBeenCalledTimes(1));
     const [[name, { body }]] = fake.client.functions.invoke.mock.calls;
@@ -188,7 +198,7 @@ describe("ordering", () => {
   test("the browser does not look up other users' email settings or addresses", async () => {
     const u = await renderSignedIn();
     await addLamingtonAndOpenCart(u);
-    await u.click(screen.getByRole("button", { name: /Place Order/ }));
+    await pickTimes(u); await u.click(screen.getByRole("button", { name: /Place Order/ }));
     await screen.findByText("Order Placed");
     await waitFor(() => expect(fake.client.functions.invoke).toHaveBeenCalled());
     expect(fake.writes("notification_prefs", "select").filter(c => c.filters.some(([, v]) => v === nearSeller.id))).toHaveLength(0);
@@ -277,7 +287,7 @@ describe("checkout limits (Security S-1, S-2)", () => {
     const u = await renderSignedIn(nearSeller);
     await addLamingtonAndOpenCart(u);
     vi.spyOn(console, "error").mockImplementation(() => {});
-    await u.click(screen.getByRole("button", { name: /Place Order/ }));
+    await pickTimes(u); await u.click(screen.getByRole("button", { name: /Place Order/ }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/You can't order from your own shop\./);
     expect(fake.db.orders).toHaveLength(0);
   }, 10000);
@@ -288,7 +298,7 @@ describe("checkout limits (Security S-1, S-2)", () => {
     const u = await renderSignedIn();
     await addLamingtonAndOpenCart(u);
     vi.spyOn(console, "error").mockImplementation(() => {});
-    await u.click(screen.getByRole("button", { name: /Place Order/ }));
+    await pickTimes(u); await u.click(screen.getByRole("button", { name: /Place Order/ }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/placed a lot of orders in the last hour/);
     expect(fake.db.orders).toHaveLength(10);
   }, 10000);
@@ -344,7 +354,7 @@ describe("toasts", () => {
     const u = await renderSignedIn();
     await addLamingtonAndOpenCart(u);
     await u.click(screen.getByRole("button", { name: /Delivery \+\$8\.50/ }));
-    await u.click(screen.getByRole("button", { name: /Place Order/ }));
+    await pickTimes(u); await u.click(screen.getByRole("button", { name: /Place Order/ }));
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toMatch(/Please enter a delivery address/);
     expect(alert.style.background).toBe("rgb(220, 38, 38)");
@@ -418,7 +428,7 @@ describe("known bugs (fix, then change test.fails → test)", () => {
     const u = await renderSignedIn();
     await addLamingtonAndOpenCart(u);
     await u.click(screen.getByRole("button", { name: /Delivery \+\$8\.50/ }));
-    await u.click(screen.getByRole("button", { name: /Place Order/ })); // no address → validation toast
+    await pickTimes(u); await u.click(screen.getByRole("button", { name: /Place Order/ })); // no address → validation toast
     expect(await screen.findByText(/Please enter a delivery address/)).toBeTruthy();
     expect(screen.getByPlaceholderText("Delivery address...")).toBeTruthy();
   }, 10000);
@@ -467,7 +477,7 @@ describe("known bugs (fix, then change test.fails → test)", () => {
     await u.click(screen.getByText("Nell's Kitchen"));
     await u.click(await screen.findByRole("button", { name: "+ Add" }));
     await u.click(screen.getByRole("button", { name: /Order \(1\)/ }));
-    await u.click(screen.getByRole("button", { name: /Place Order/ }));
+    await pickTimes(u); await u.click(screen.getByRole("button", { name: /Place Order/ }));
     await waitFor(() => expect(fake.client.functions.invoke).toHaveBeenCalled());
     const { body } = fake.client.functions.invoke.mock.calls[0][1];
     expect(body).not.toHaveProperty("html");
@@ -1036,7 +1046,7 @@ describe("pause orders (owner request)", () => {
     expect(screen.getByRole("alert").textContent).toContain("Nell's Kitchen is not currently accepting orders.");
     expect(screen.getByText(/· Not taking orders/)).toBeTruthy();
     // Checkout names the kitchen and places nothing.
-    await u.click(screen.getByRole("button", { name: /Place Order/ }));
+    await pickTimes(u); await u.click(screen.getByRole("button", { name: /Place Order/ }));
     expect(await screen.findByText(/Nell's Kitchen is not currently accepting orders\. Remove its items to order the rest\./)).toBeTruthy();
     expect(fake.db.orders).toHaveLength(0);
     // Removing Nell's items lets the rest of the cart through.
@@ -1044,7 +1054,7 @@ describe("pause orders (owner request)", () => {
     expect(screen.queryByRole("button", { name: "Remove Nell's Kitchen items" })).toBeNull();
     expect(screen.queryByText(/· Not taking orders/)).toBeNull();
     expect(screen.queryByText("Lamington")).toBeNull();
-    await u.click(screen.getByRole("button", { name: /Place Order · \$5\.00/ }));
+    await pickTimes(u); await u.click(screen.getByRole("button", { name: /Place Order · \$5\.00/ }));
     expect(await screen.findByText("Order Placed")).toBeTruthy();
     expect(fake.db.orders).toEqual([expect.objectContaining({ seller_id: "seller-2", total: 5 })]);
   }, 30000);
@@ -1056,6 +1066,116 @@ describe("pause orders (owner request)", () => {
     await renderSignedIn();
     const nell = screen.getByText("Nell's Kitchen"), oven = screen.getByText("Second Oven");
     expect(oven.compareDocumentPosition(nell) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  }, 20000);
+});
+
+describe("order timing + notes (owner spec)", () => {
+  const second = { ...nearSeller, id: "seller-2", name: "Second Oven", email: "s2@test.dev", created_at: "2026-01-03" };
+  const brownie = { id: "item-3", seller_id: "seller-2", name: "Brownie", category: "Slices", price: 5, emoji: "🍫", active: true, allergens: [] };
+
+  test("a 2-kitchen cart is blocked until both kitchens have a date and time; notes and dates reach the order and confirmation", async () => {
+    seed({ profiles: [buyer, nearSeller, second, farSeller], menu_items: [lamington, scones, brownie] });
+    const u = await renderSignedIn();
+    for (const [baker, item] of [["Nell's Kitchen", "Lamington"], ["Second Oven", "Brownie"]]) {
+      await u.click(screen.getByText(baker));
+      await u.click(await screen.findByRole("button", { name: "+ Add" }));
+      await waitFor(() => expect(screen.queryByText(new RegExp(`Added ${item}`))).toBeNull(), { timeout: 3000 });
+      await u.click(screen.getAllByRole("button", { name: /Browse/ })[0]);
+      await screen.findByText("Second Oven");
+    }
+    await u.click(screen.getByRole("button", { name: /Order \(2\)/ }));
+    const place = () => screen.getByRole("button", { name: /Place Order/ });
+    expect(place().disabled).toBe(true);
+    expect(screen.getByText("Choose a date and time for Nell's Kitchen and Second Oven")).toBeTruthy();
+    const [nellDates, ovenDates] = screen.getAllByRole("radiogroup", { name: "Date" });
+    const [nellTimes] = screen.getAllByRole("radiogroup", { name: "Time" });
+    await u.click(within(nellDates).getAllByRole("radio")[0]);
+    await u.click(within(nellTimes).getAllByRole("radio")[0]);
+    expect(place().disabled).toBe(true);
+    expect(screen.getByText("Choose a date and time for Second Oven")).toBeTruthy();
+    await u.type(screen.getByLabelText("Notes for Second Oven (optional)"), "Happy birthday Sam");
+    expect(screen.getByText("18/300")).toBeTruthy();
+    const ovenDate = within(ovenDates).getAllByRole("radio")[0];
+    await u.click(ovenDate);
+    const ovenTime = within(screen.getAllByRole("radiogroup", { name: "Time" })[1]).getAllByRole("radio").at(-1);
+    await u.click(ovenTime);
+    expect(place().disabled).toBe(false);
+    expect(screen.queryByText(/Choose a date and time/)).toBeNull();
+    await u.click(place());
+    expect(await screen.findByText("Order Placed")).toBeTruthy();
+    const [call] = fake.writes("rpc:place_order");
+    expect(Object.keys(call.payload.fulfil).sort()).toEqual(["seller-2", "seller-near"]);
+    expect(call.payload.fulfil["seller-2"]).toEqual({ date: expect.any(String), window: "evening", notes: "Happy birthday Sam" });
+    const oven = fake.db.orders.find(o => o.seller_id === "seller-2");
+    expect(oven).toEqual(expect.objectContaining({ fulfil_window: "evening", notes: "Happy birthday Sam" }));
+    expect(screen.getByText(new RegExp(`^Pickup ${ovenDate.textContent}, Evening \\(5–8\\)$`))).toBeTruthy();
+    expect(screen.getByText("Notes: Happy birthday Sam")).toBeTruthy();
+  }, 30000);
+
+  test("only valid days can be picked, and the shop shows the kitchen's notice and baking days", async () => {
+    const strict = { ...nearSeller, notice_days: 2, bake_days: [2, 3, 4, 5, 6] };
+    seed({ profiles: [buyer, strict, farSeller] });
+    const u = await renderSignedIn();
+    await u.click(screen.getByText("Nell's Kitchen"));
+    expect(await screen.findByText("Needs 2 days' notice · Bakes Tue–Sat")).toBeTruthy();
+    await u.click(await screen.findByRole("button", { name: "+ Add" }));
+    await waitFor(() => expect(screen.queryByText(/Added Lamington/)).toBeNull(), { timeout: 3000 });
+    await u.click(screen.getByRole("button", { name: /Order \(1\)/ }));
+    await u.click(screen.getByRole("button", { name: "More dates" }));
+    const labels = within(screen.getByRole("radiogroup", { name: "Date" })).getAllByRole("radio").map(r => r.textContent);
+    expect(labels.length).toBeGreaterThan(5);
+    expect(labels.every(l => /^(Tue|Wed|Thu|Fri|Sat) \d+ \w+$/.test(l))).toBe(true);
+    // Every chip is a 44px target.
+    expect(within(screen.getByRole("radiogroup", { name: "Date" })).getAllByRole("radio").every(r => r.style.minHeight === "44px")).toBe(true);
+  }, 20000);
+
+  test("a sold-out item shows a Sold out badge, has no + Add, and stays visible", async () => {
+    seed({ menu_items: [{ ...lamington, sold_out: true }, { ...lamington, id: "item-9", name: "Jam Drops", price: 3 }, scones] });
+    const u = await renderSignedIn();
+    await u.click(screen.getByText("Nell's Kitchen"));
+    expect(await screen.findByText("Lamington")).toBeTruthy();
+    expect(screen.getAllByText("Sold out")).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "+ Add" })).toHaveLength(1); // only Jam Drops
+    await u.click(screen.getByText("Lamington"));
+    const sheet = await screen.findByRole("dialog", { name: "Lamington" });
+    expect(within(sheet).queryByRole("button", { name: /Add to Order/ })).toBeNull();
+    expect(within(sheet).getByText("Sold out")).toBeTruthy();
+  }, 20000);
+
+  test("a seller sets notice, baking days (one must stay on) and marks an item sold out", async () => {
+    const seller = { ...nearSeller, council_declared_at: "2026-12-01T00:00:00Z", bake_days: [3] };
+    seed({ profiles: [buyer, seller, farSeller] });
+    const u = await renderSignedIn(seller);
+    await u.click(screen.getAllByRole("button", { name: /Sell/ })[0]);
+    expect(await screen.findByText("Ordering times")).toBeTruthy();
+    expect(screen.getByText("Changes apply to new orders only.")).toBeTruthy();
+    await u.click(screen.getByRole("radio", { name: "2 days" }));
+    await waitFor(() => expect(fake.db.profiles.find(p => p.id === seller.id).notice_days).toBe(2));
+    expect(screen.getByRole("radio", { name: "2 days" }).getAttribute("aria-checked")).toBe("true");
+    // Wednesday is the only day on: turning it off is refused.
+    await u.click(screen.getByRole("button", { name: "Wednesday" }));
+    expect(await screen.findByText(/At least one baking day must stay on/)).toBeTruthy();
+    expect(fake.db.profiles.find(p => p.id === seller.id).bake_days).toEqual([3]);
+    await u.click(screen.getByRole("button", { name: "Friday" }));
+    await waitFor(() => expect(fake.db.profiles.find(p => p.id === seller.id).bake_days).toEqual([3, 5]));
+    const sw = await screen.findByRole("switch", { name: "Lamington sold out" });
+    await u.click(sw);
+    await waitFor(() => expect(fake.db.menu_items.find(m => m.id === "item-1").sold_out).toBe(true));
+  }, 20000);
+
+  test("seller order cards show the date and window, soonest first, with a Due badge and the notes", async () => {
+    const seller = { ...nearSeller, council_declared_at: "2026-12-01T00:00:00Z" };
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Perth" }).format(new Date());
+    const order = (id, date, window, notes = "") => ({ id, buyer_id: buyer.id, seller_id: seller.id, method: "pickup", delivery_address: "", status: "confirmed",
+      total: 6, notes, created_at: "2026-12-01T00:00:00Z", fulfil_date: date, fulfil_window: window });
+    seed({ profiles: [buyer, seller, farSeller], orders: [order("ord-late", "2030-01-10", "morning"), order("ord-today", today, "evening", "Gate code 1234")] });
+    const u = await renderSignedIn(seller);
+    await u.click(screen.getAllByRole("button", { name: /Account/ })[0]);
+    await u.click(await screen.findByRole("button", { name: /Selling/ }));
+    const lines = await screen.findAllByText(/^Pickup \w{3} \d+ \w{3}, /);
+    expect(lines[0].textContent).toMatch(/Evening \(5–8\)$/); // today's order first
+    expect(screen.getByText("Due today")).toBeTruthy();
+    expect(screen.getByText("Gate code 1234")).toBeTruthy();
   }, 20000);
 });
 

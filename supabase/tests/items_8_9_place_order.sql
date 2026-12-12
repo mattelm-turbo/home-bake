@@ -7,6 +7,16 @@
 -- Success ends with: items 8/9 place_order checks passed.
 begin;
 
+-- Order timing (20261212000300 makes fulfil required): a valid date and window for every
+-- kitchen in a cart, a week out (inside every kitchen's default settings).
+create function pg_temp.fulfil_for(items jsonb) returns jsonb language sql stable as $f$
+  select coalesce(jsonb_object_agg(k.seller_id::text, jsonb_build_object(
+           'date', ((now() at time zone public.state_timezone(p.state))::date + 7)::text, 'window', 'morning')), '{}'::jsonb)
+    from (select distinct m.seller_id from jsonb_array_elements(items) e
+            join public.menu_items m on m.id = (e ->> 'menu_item_id')::uuid) k
+    join public.profiles p on p.id = k.seller_id;
+$f$;
+
 insert into auth.users (id, email, raw_user_meta_data, aud, role) values
   ('8e900000-0000-4000-8000-000000000001', 'i89-baker-a@test.invalid', '{"name":"I89 Baker A"}', 'authenticated', 'authenticated'),
   ('8e900000-0000-4000-8000-000000000002', 'i89-baker-b@test.invalid', '{"name":"I89 Baker B"}', 'authenticated', 'authenticated'),
@@ -30,7 +40,8 @@ declare
 begin
   -- Item 8: two bakers, delivery. Lamington x2 = 9.00 (+8.50), Brownie x1 = 5.00 (+8.50).
   res := public.place_order('[{"menu_item_id":"8e900000-0000-4000-8000-0000000000a1","qty":2},
-                              {"menu_item_id":"8e900000-0000-4000-8000-0000000000b1","qty":1}]', 'delivery', '1 Test St', null);
+                              {"menu_item_id":"8e900000-0000-4000-8000-0000000000b1","qty":1}]', 'delivery', '1 Test St', null, pg_temp.fulfil_for('[{"menu_item_id":"8e900000-0000-4000-8000-0000000000a1","qty":2},
+                              {"menu_item_id":"8e900000-0000-4000-8000-0000000000b1","qty":1}]'));
   insert into t_checks values ('item 8: one order per baker', jsonb_array_length(res) = 2);
   select (e ->> 'total')::numeric into a_total from jsonb_array_elements(res) e where e ->> 'seller_id' = '8e900000-0000-4000-8000-000000000001';
   select (e ->> 'total')::numeric into b_total from jsonb_array_elements(res) e where e ->> 'seller_id' = '8e900000-0000-4000-8000-000000000002';
@@ -48,13 +59,15 @@ begin
 
   -- Item 8: pickup has no fee.
   res := public.place_order('[{"menu_item_id":"8e900000-0000-4000-8000-0000000000a1","qty":1},
-                              {"menu_item_id":"8e900000-0000-4000-8000-0000000000b1","qty":1}]', 'pickup', '', null);
+                              {"menu_item_id":"8e900000-0000-4000-8000-0000000000b1","qty":1}]', 'pickup', '', null, pg_temp.fulfil_for('[{"menu_item_id":"8e900000-0000-4000-8000-0000000000a1","qty":1},
+                              {"menu_item_id":"8e900000-0000-4000-8000-0000000000b1","qty":1}]'));
   insert into t_checks values ('item 8: pickup totals have no fee',
     (select sum((e ->> 'total')::numeric) from jsonb_array_elements(res) e) = 9.50);
 
   -- The same item on two lines becomes one line item with the summed quantity.
   res := public.place_order('[{"menu_item_id":"8e900000-0000-4000-8000-0000000000a1","qty":1},
-                              {"menu_item_id":"8e900000-0000-4000-8000-0000000000a1","qty":2}]', 'pickup', '', null);
+                              {"menu_item_id":"8e900000-0000-4000-8000-0000000000a1","qty":2}]', 'pickup', '', null, pg_temp.fulfil_for('[{"menu_item_id":"8e900000-0000-4000-8000-0000000000a1","qty":1},
+                              {"menu_item_id":"8e900000-0000-4000-8000-0000000000a1","qty":2}]'));
   insert into t_checks values ('item 9: repeated item merged into one line', (
     select count(*) = 1 and sum(quantity) = 3 from public.order_items where order_id = (res -> 0 ->> 'order_id')::uuid));
 
@@ -62,7 +75,8 @@ begin
   select count(*) into before_count from public.orders where buyer_id = '8e900000-0000-4000-8000-000000000003';
   begin
     perform public.place_order('[{"menu_item_id":"8e900000-0000-4000-8000-0000000000a1","qty":1},
-                                 {"menu_item_id":"8e900000-0000-4000-8000-0000000000b2","qty":1}]', 'pickup', '', null);
+                                 {"menu_item_id":"8e900000-0000-4000-8000-0000000000b2","qty":1}]', 'pickup', '', null, pg_temp.fulfil_for('[{"menu_item_id":"8e900000-0000-4000-8000-0000000000a1","qty":1},
+                                 {"menu_item_id":"8e900000-0000-4000-8000-0000000000b2","qty":1}]'));
     insert into t_checks values ('item 9: cart with an inactive item refused', false);
   exception when sqlstate '22023' then
     insert into t_checks values ('item 9: cart with an inactive item refused', true);
@@ -72,7 +86,7 @@ begin
 
   -- Delivery needs an address.
   begin
-    perform public.place_order('[{"menu_item_id":"8e900000-0000-4000-8000-0000000000a1","qty":1}]', 'delivery', '   ', null);
+    perform public.place_order('[{"menu_item_id":"8e900000-0000-4000-8000-0000000000a1","qty":1}]', 'delivery', '   ', null, pg_temp.fulfil_for('[{"menu_item_id":"8e900000-0000-4000-8000-0000000000a1","qty":1}]'));
     insert into t_checks values ('delivery without an address refused', false);
   exception when sqlstate '22023' then
     insert into t_checks values ('delivery without an address refused', true);
