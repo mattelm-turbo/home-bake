@@ -7,7 +7,7 @@ import { vi } from "vitest";
 // Selecting "*" or a private column (email, phone, address...) is a permission error.
 export const PUBLIC_PROFILE_COLUMNS = ["id", "name", "handle", "suburb", "state", "bio", "avatar_emoji", "avatar_url",
   "delivery", "pickup", "verified", "created_at", "shop_image_url", "lat", "lng", "cuisine", "shop_hidden", "orders_paused",
-  "notice_days", "bake_days"];
+  "notice_days", "bake_days", "completed_orders"];
 // Top-level columns of a select string, ignoring embedded relations like menu_items(*).
 const topLevelColumns = sel => (sel || "*").replace(/[\w!]+\([^)]*\)/g, "").split(",").map(c => c.trim()).filter(Boolean);
 

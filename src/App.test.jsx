@@ -1179,6 +1179,24 @@ describe("order timing + notes (owner spec)", () => {
   }, 20000);
 });
 
+describe("baker badges (preview from the database)", () => {
+  test("a kitchen's tier and Verified badge show on its Browse card and shop page", async () => {
+    seed({ profiles: [buyer, { ...nearSeller, completed_orders: 120, verified: true }, farSeller] });
+    const u = await renderSignedIn();
+    expect(await screen.findByText("Gold baker")).toBeTruthy();
+    expect(screen.getByText("Verified")).toBeTruthy();
+    await u.click(screen.getByText("Nell's Kitchen"));
+    expect(await screen.findAllByText("Gold baker")).toHaveLength(1);
+    expect(screen.getByText("Verified")).toBeTruthy();
+  }, 20000);
+
+  test("a kitchen with no completed orders shows no tier badge", async () => {
+    seed();
+    await renderSignedIn();
+    expect(screen.queryByText(/^(Bronze|Silver|Gold|Platinum) baker$/)).toBeNull();
+  }, 20000);
+});
+
 describe("accessibility batch (A-series)", () => {
   test("the shop item sheet closes on Esc (Product P2)", async () => {
     const u = await renderSignedIn();
