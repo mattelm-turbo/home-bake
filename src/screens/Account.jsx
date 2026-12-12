@@ -339,7 +339,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
               {completedShown.map(o=>{const bought=o.buyer_id===session.user.id;return<div key={o.id} style={{borderTop:`1px solid ${t.bdr}`,padding:"10px 0"}}>
                 <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",gap:8}}>
                   <div style={{fontWeight:600,fontSize:13}}>{bought?`Bought from ${partyName(o,"seller")}`:`Sold to ${partyName(o,"buyer")}`}</div>
-                  <div style={{fontWeight:700,fontSize:13,color:bought?t.pri:t.ok,whiteSpace:"nowrap"}}>{money(o.total)}</div>
+                  <div style={{fontWeight:700,fontSize:13,color:bought?t.pri:"#15803d",whiteSpace:"nowrap"}}>{money(o.total)}</div>
                 </div>
                 <div style={{fontSize:12,color:t.mut,margin:"2px 0 6px"}}>{o.order_items?.map(oi=>`${oi.quantity}x ${oi.item_name}`).join(", ")} · {o.method==="pickup"?"📦":"🚗"} {o.method}</div>
                 <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:6}}>
@@ -381,7 +381,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
             {fulfilLine(o)&&<div style={{fontSize:13,fontWeight:600,marginBottom:4}}>{fulfilLine(o)}</div>}
             <div style={{fontSize:12,color:t.mut,marginBottom:8}}>{o.order_items?.map(oi=>`${oi.quantity}x ${oi.item_name}`).join(", ")}</div>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-              <span style={{...s.badge(o.status==="completed"?t.okBg:o.status==="cancelled"?"#fef2f2":o.status==="disputed"?"#fef2f2":"#fefce8",o.status==="completed"?"#166534":o.status==="cancelled"?t.no:o.status==="disputed"?t.no:"#854d0e")}}>{o.status==="disputed"?"⚠️ disputed":o.status}</span>
+              <span style={{...s.badge(o.status==="completed"?t.okBg:o.status==="cancelled"?"#fef2f2":o.status==="disputed"?"#fef2f2":"#fefce8",o.status==="completed"?"#166534":o.status==="cancelled"?"#b91c1c":o.status==="disputed"?"#b91c1c":"#854d0e")}}>{o.status==="disputed"?"⚠️ disputed":o.status}</span>
               <div style={{display:"flex",gap:6}}>
                 {o.status==="completed"&&!reviewedOrderIds.includes(o.id)&&<button onClick={()=>{setReviewingOrder(o);setReviewRating(0);setReviewComment("");}} style={{...s.btnS(true),display:"flex",alignItems:"center",gap:4,fontSize:11}}>⭐ Review</button>}
                 {o.status==="completed"&&reviewedOrderIds.includes(o.id)&&<span style={{...s.badge(t.okBg,"#166534"),fontSize:11}}>✓ Reviewed</span>}
@@ -402,19 +402,19 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
           {openSales.map(o=><div key={o.id} style={{...s.card,padding:16,marginBottom:10}}>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
               <div><div style={{fontWeight:600,fontSize:14}}>Order from {partyName(o,"buyer")}</div><div style={{fontSize:11,color:t.mut}}>{o.buyer?.suburb}</div></div>
-              <div style={{textAlign:"right"}}><div style={{fontWeight:700,color:t.ok}}>{money(o.total)}</div><div style={{fontSize:11,color:t.mut}}>{o.method==="pickup"?"📦":"🚗"} {o.method}</div></div>
+              <div style={{textAlign:"right"}}><div style={{fontWeight:700,color:"#15803d"}}>{money(o.total)}</div><div style={{fontSize:11,color:t.mut}}>{o.method==="pickup"?"📦":"🚗"} {o.method}</div></div>
             </div>
             {fulfilLine(o)&&<div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",fontSize:13,fontWeight:600,marginBottom:4}}><span>{fulfilLine(o)}</span>{dueBadge(o,profile?.state)&&<span style={s.badge("#fef3c7","#92400e")}>{dueBadge(o,profile?.state)}</span>}</div>}
             <div style={{fontSize:12,color:t.mut,marginBottom:8}}>{o.order_items?.map(oi=>`${oi.quantity}x ${oi.item_name}`).join(", ")}</div>
             {o.notes&&<div style={{fontSize:13,marginBottom:8,padding:"8px 10px",background:"#f5f5f4",borderRadius:t.rs,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}><b>Notes:</b> {o.notes}</div>}
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
-              <span style={{...s.badge(o.status==="completed"?t.okBg:o.status==="cancelled"?"#fef2f2":o.status==="disputed"?"#fef2f2":"#fefce8",o.status==="completed"?"#166534":o.status==="cancelled"?t.no:o.status==="disputed"?t.no:"#854d0e")}}>{o.status==="disputed"?"⚠️ disputed":o.status}</span>
+              <span style={{...s.badge(o.status==="completed"?t.okBg:o.status==="cancelled"?"#fef2f2":o.status==="disputed"?"#fef2f2":"#fefce8",o.status==="completed"?"#166534":o.status==="cancelled"?"#b91c1c":o.status==="disputed"?"#b91c1c":"#854d0e")}}>{o.status==="disputed"?"⚠️ disputed":o.status}</span>
               <button onClick={()=>setActiveOrder(o)} style={{...s.btnS(false),display:"flex",alignItems:"center",gap:4,fontSize:11}}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> Message</button>
             </div>
             {o.status!=="completed"&&o.status!=="cancelled"&&o.status!=="disputed"&&<div>
               <div style={{fontSize:12,fontWeight:600,marginBottom:6,color:t.mut}}>Update status</div>
               <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
-                {[{status:"confirmed",label:"✓ Confirm",bg:"#dbeafe",fg:"#1e40af"},{status:"ready",label:o.method==="pickup"?"📦 Ready for Pickup":"🚗 Out for Delivery",bg:"#fef3c7",fg:"#92400e"},{status:"completed",label:"✅ Completed",bg:t.okBg,fg:"#166534"},{status:"cancelled",label:"✕ Cancel",bg:"#fef2f2",fg:t.no}]
+                {[{status:"confirmed",label:"✓ Confirm",bg:"#dbeafe",fg:"#1e40af"},{status:"ready",label:o.method==="pickup"?"📦 Ready for Pickup":"🚗 Out for Delivery",bg:"#fef3c7",fg:"#92400e"},{status:"completed",label:"✅ Completed",bg:t.okBg,fg:"#166534"},{status:"cancelled",label:"✕ Cancel",bg:"#fef2f2",fg:"#b91c1c"}]
                 .filter(st=>nextStatuses(o.status).includes(st.status))
                 .map(st=><button key={st.status} onClick={async()=>{
                   const{ok}=await updateOrderStatus(supabase,{order:o,status:st.status,sellerId:session.user.id});
@@ -424,7 +424,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
               </div>
             </div>}
             {o.status==="disputed"&&<div style={{marginTop:8,padding:12,background:"#fef2f2",borderRadius:t.rs}}>
-              <div style={{fontSize:13,fontWeight:600,color:t.no,marginBottom:8,display:"flex",alignItems:"center",gap:6}}>⚠️ Buyer reported an issue</div>
+              <div style={{fontSize:13,fontWeight:600,color:"#b91c1c",marginBottom:8,display:"flex",alignItems:"center",gap:6}}>⚠️ Buyer reported an issue</div>
               <div style={{fontSize:12,color:t.mut,marginBottom:10}}>Please message the buyer to resolve. Once agreed, choose an action:</div>
               <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
                 <button onClick={async()=>{
@@ -460,7 +460,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
                 </div>
                 <div style={{textAlign:"right",flexShrink:0}}>
                   <div style={{fontSize:11,color:t.mut}}>{new Date(o.created_at).toLocaleDateString("en-AU",{day:"numeric",month:"short"})}</div>
-                  <span style={{fontSize:11,color:isBuyer?t.pri:t.ok}}>{isBuyer?"Purchased":"Sold"}</span>
+                  <span style={{fontSize:11,color:isBuyer?t.pri:"#15803d"}}>{isBuyer?"Purchased":"Sold"}</span>
                 </div>
               </div>
             </div>;
