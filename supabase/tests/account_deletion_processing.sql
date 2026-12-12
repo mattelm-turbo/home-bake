@@ -4,6 +4,16 @@
 -- an error naming every check that failed. Success ends with: deletion processing checks passed.
 begin;
 
+-- Order timing (20261212000300 makes fulfil required): a valid date and window for every
+-- kitchen in a cart, a week out (inside every kitchen's default settings).
+create function pg_temp.fulfil_for(items jsonb) returns jsonb language sql stable as $f$
+  select coalesce(jsonb_object_agg(k.seller_id::text, jsonb_build_object(
+           'date', ((now() at time zone public.state_timezone(p.state))::date + 7)::text, 'window', 'morning')), '{}'::jsonb)
+    from (select distinct m.seller_id from jsonb_array_elements(items) e
+            join public.menu_items m on m.id = (e ->> 'menu_item_id')::uuid) k
+    join public.profiles p on p.id = k.seller_id;
+$f$;
+
 insert into auth.users (id, email, raw_user_meta_data, aud, role) values
   ('3d000000-0000-4000-8000-00000000000a', 'd3-seller@test.invalid', '{"name":"D3 Seller"}', 'authenticated', 'authenticated'),
   ('3d000000-0000-4000-8000-00000000000b', 'd3-buyer@test.invalid',  '{"name":"D3 Buyer"}',  'authenticated', 'authenticated'),
@@ -41,7 +51,7 @@ select set_config('request.jwt.claims', '{"sub":"3d000000-0000-4000-8000-0000000
 set local role authenticated;
 insert into t_checks select 'shop_hidden is readable by other users', shop_hidden from public.profiles where id = '3d000000-0000-4000-8000-00000000000a';
 do $$ begin
-  perform public.place_order('[{"menu_item_id":"3d000000-0000-4000-8000-0000000000a1","qty":1}]', 'pickup', '', null);
+  perform public.place_order('[{"menu_item_id":"3d000000-0000-4000-8000-0000000000a1","qty":1}]', 'pickup', '', null, pg_temp.fulfil_for('[{"menu_item_id":"3d000000-0000-4000-8000-0000000000a1","qty":1}]'));
   insert into t_checks values ('no new orders to a hidden shop', false);
 exception when sqlstate '22023' then
   insert into t_checks values ('no new orders to a hidden shop', sqlerrm like '%isn''t taking orders%');
@@ -63,7 +73,7 @@ insert into t_checks select 'cancel shows the shop again', not shop_hidden from 
 select set_config('request.jwt.claims', '{"sub":"3d000000-0000-4000-8000-00000000000c","role":"authenticated"}', true);
 set local role authenticated;
 do $$ begin
-  perform public.place_order('[{"menu_item_id":"3d000000-0000-4000-8000-0000000000a1","qty":1}]', 'pickup', '', null);
+  perform public.place_order('[{"menu_item_id":"3d000000-0000-4000-8000-0000000000a1","qty":1}]', 'pickup', '', null, pg_temp.fulfil_for('[{"menu_item_id":"3d000000-0000-4000-8000-0000000000a1","qty":1}]'));
   insert into t_checks values ('orders work again after cancel', true);
 exception when others then
   insert into t_checks values ('orders work again after cancel', false);

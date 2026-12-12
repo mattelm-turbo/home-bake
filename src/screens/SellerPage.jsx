@@ -1,16 +1,19 @@
-import { useContext, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { AppCtx } from "../appContext.js";
 import { ic, t } from "../theme.js";
+import { shopTimingLine } from "../lib/timing.js";
 import { I, Stars } from "../ui.jsx";
 
-export const SellerPage=({x})=>{const {addCart,back,bp,mobileHeader,money,openLightbox,s}=useContext(AppCtx);const[mc,setMc]=useState("All");const[itemView,setItemView]=useState(null);const cats=["All",...new Set(x.menu.map(m=>m.category))];const items=mc==="All"?x.menu:x.menu.filter(m=>m.category===mc);
+export const SellerPage=({x})=>{const {addCart,back,bp,mobileHeader,money,openLightbox,s}=useContext(AppCtx);const[mc,setMc]=useState("All");const[itemView,setItemView]=useState(null);
+  // Esc closes the item sheet, like the Admin sheets (Product P2).
+  useEffect(()=>{if(!itemView)return;const onKey=e=>{if(e.key==="Escape")setItemView(null);};window.addEventListener("keydown",onKey);return()=>window.removeEventListener("keydown",onKey);},[itemView]);const cats=["All",...new Set(x.menu.map(m=>m.category))];const items=mc==="All"?x.menu:x.menu.filter(m=>m.category===mc);
     return<>{mobileHeader}<div style={s.hdr}><button aria-label="Back" style={s.bck} onClick={back}><I d={ic.back}/></button><span style={s.hdrT}>{x.name}</span></div>
       <div style={s.sec}><div style={{...s.card,padding:bp.mobile?18:24,marginBottom:16}}><div style={{display:"flex",gap:14,alignItems:"center",marginBottom:10}}><div style={{width:bp.mobile?60:72,height:bp.mobile?60:72,borderRadius:18,background:t.priL,display:"flex",alignItems:"center",justifyContent:"center",fontSize:bp.mobile?30:36,overflow:"hidden"}}>{x.shop_image_url?<img src={x.shop_image_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:(x.avatar_emoji||"🍰")}</div>
         <div><div style={{fontWeight:700,fontSize:bp.mobile?17:20}}>{x.name}</div><div style={{fontSize:13,color:t.mut}}>{x.suburb}, {x.state}{x.dist>0&&x.dist<999?` · ${x.dist}km`:""}</div><Stars r={x.rating}/> <span style={{fontSize:11,color:t.mut}}>{x.reviewCount>0?`(${x.reviewCount} reviews)`:""}</span></div></div>
-        {x.orders_paused&&<div role="status" style={{...s.tip,background:"#fef3c7",color:"#92400e",fontWeight:600,marginBottom:10}}>This kitchen is not currently accepting orders</div>}<p style={{fontSize:14,color:t.mut,lineHeight:1.6,margin:"0 0 10px"}}>{x.bio}</p><p style={{fontSize:12,color:t.mut,lineHeight:1.5,margin:"0 0 10px"}}>Home kitchen. Sellers declare they've notified their local council. HomeBaked doesn't inspect kitchens.</p><div style={{display:"flex",gap:5}}>{x.pickup&&<span style={s.badge(t.okBg,"#166534")}>📦 Pickup</span>}{x.delivery&&<span style={s.badge("#dbeafe","#1e40af")}>🚗 Delivery</span>}</div></div>
+        {x.orders_paused&&<div role="status" style={{...s.tip,background:"#fef3c7",color:"#92400e",fontWeight:600,marginBottom:10}}>This kitchen is not currently accepting orders</div>}<p style={{fontSize:14,color:t.mut,lineHeight:1.6,margin:"0 0 10px"}}>{x.bio}</p><p style={{fontSize:12,color:t.mut,lineHeight:1.5,margin:"0 0 10px"}}>Home kitchen. Sellers declare they've notified their local council. HomeBaked doesn't inspect kitchens.</p><p data-testid="shop-timing" style={{fontSize:13,color:"#44403c",fontWeight:600,margin:"0 0 10px"}}>{shopTimingLine(x)}</p><div style={{display:"flex",gap:5}}>{x.pickup&&<span style={s.badge(t.okBg,"#166534")}>📦 Pickup</span>}{x.delivery&&<span style={s.badge("#dbeafe","#1e40af")}>🚗 Delivery</span>}</div></div>
         <div style={{fontWeight:700,fontSize:15,marginBottom:8}}>Menu</div><div className="hb-noscroll" style={{display:"flex",gap:6,overflowX:"auto",marginBottom:12}}>{cats.map(c=><button key={c} onClick={()=>setMc(c)} style={{...s.btnS(mc===c),whiteSpace:"nowrap",flexShrink:0}}>{c}</button>)}</div>
         <div style={s.menuGrid}>{items.map(item=><div key={item.id} style={{...s.card,cursor:"pointer"}} onClick={()=>setItemView(item)}><div style={{padding:14}}><div style={{display:"flex",gap:12}}><div style={{width:68,height:68,borderRadius:12,background:"#fef3c7",display:"flex",alignItems:"center",justifyContent:"center",fontSize:34,flexShrink:0,overflow:"hidden"}}>{item.image_url?<img src={item.image_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:item.emoji}</div>
-          <div style={{flex:1}}><div style={{fontWeight:600,fontSize:14,marginBottom:2}}>{item.name}</div><div style={{fontSize:12,color:t.mut,lineHeight:1.5,marginBottom:4}}>{item.description}</div>{item.allergens?.length>0&&<div style={{marginBottom:4}}>{item.allergens.map(a=><span key={a} style={s.tag}>⚠ {a}</span>)}</div>}<div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}><span style={{fontWeight:700,fontSize:17,color:t.pri}}>{money(item.price)}</span>{!x.orders_paused&&<button onClick={e=>{e.stopPropagation();addCart(x,item);}} style={s.btnS(true)}>+ Add</button>}</div></div></div></div></div>)}</div>
+          <div style={{flex:1}}><div style={{fontWeight:600,fontSize:14,marginBottom:2}}>{item.name}</div><div style={{fontSize:12,color:t.mut,lineHeight:1.5,marginBottom:4}}>{item.description}</div>{item.allergens?.length>0&&<div style={{marginBottom:4}}>{item.allergens.map(a=><span key={a} style={s.tag}>⚠ {a}</span>)}</div>}<div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}><span style={{fontWeight:700,fontSize:17,color:item.sold_out?t.mut:t.pri}}>{money(item.price)}</span>{item.sold_out?<span style={s.badge("#e7e5e4","#44403c")}>Sold out</span>:!x.orders_paused&&<button onClick={e=>{e.stopPropagation();addCart(x,item);}} style={s.btnS(true)}>+ Add</button>}</div></div></div></div></div>)}</div>
         {x.gallery?.length>0&&<>
           <div style={{fontWeight:700,fontSize:15,marginTop:20,marginBottom:10}}>Gallery</div>
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8}}>
@@ -34,7 +37,7 @@ export const SellerPage=({x})=>{const {addCart,back,bp,mobileHeader,money,openLi
         </>}
       </div>
       {itemView&&<div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.5)",zIndex:250,display:"flex",alignItems:bp.mobile?"flex-end":"center",justifyContent:"center",padding:bp.mobile?0:16}} onClick={()=>setItemView(null)}>
-        <div style={{width:"100%",maxWidth:440,maxHeight:"92vh",overflowY:"auto",background:t.card,borderRadius:bp.mobile?"20px 20px 0 0":t.r,boxShadow:"0 -8px 40px rgba(0,0,0,0.25)"}} onClick={e=>e.stopPropagation()}>
+        <div role="dialog" aria-modal="true" aria-label={itemView.name} style={{width:"100%",maxWidth:440,maxHeight:"92vh",overflowY:"auto",background:t.card,borderRadius:bp.mobile?"20px 20px 0 0":t.r,boxShadow:"0 -8px 40px rgba(0,0,0,0.25)"}} onClick={e=>e.stopPropagation()}>
           <div style={{position:"relative"}}>
             {itemView.image_url
               ? <img src={itemView.image_url} alt="" style={{width:"100%",height:240,objectFit:"cover",display:"block",borderRadius:bp.mobile?"20px 20px 0 0":`${t.r} ${t.r} 0 0`}}/>
@@ -49,7 +52,7 @@ export const SellerPage=({x})=>{const {addCart,back,bp,mobileHeader,money,openLi
             {itemView.allergens?.length>0
               ? <div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:18}}>{itemView.allergens.map(a=><span key={a} style={s.badge("#fef3c7","#92400e")}>⚠ {a}</span>)}</div>
               : <div style={{fontSize:13,color:t.mut,marginBottom:18}}>No allergens listed for this item.</div>}
-            {x.orders_paused?<div role="status" style={{...s.tip,background:"#fef3c7",color:"#92400e",fontWeight:600,textAlign:"center"}}>This kitchen is not currently accepting orders</div>:<button style={s.btn(true)} onClick={()=>addCart(x,itemView)}>+ Add to Order · {money(itemView.price)}</button>}
+            {itemView.sold_out?<div role="status" style={{...s.tip,background:"#e7e5e4",color:"#44403c",fontWeight:600,textAlign:"center"}}>Sold out</div>:x.orders_paused?<div role="status" style={{...s.tip,background:"#fef3c7",color:"#92400e",fontWeight:600,textAlign:"center"}}>This kitchen is not currently accepting orders</div>:<button style={s.btn(true)} onClick={()=>addCart(x,itemView)}>+ Add to Order · {money(itemView.price)}</button>}
           </div>
         </div>
       </div>}
