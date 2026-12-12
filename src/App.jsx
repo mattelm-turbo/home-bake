@@ -153,13 +153,13 @@ export default function App(){
     }
     const{error}=await supabase.from("menu_items").insert({seller_id:session.user.id,name:item.name,category:item.cat,price:parseFloat(item.price),description:item.desc,emoji:item.emoji,allergens:item.allergens,image_url:item.image_url||null});if(error){showError("Error adding");return false;}await loadProfile(session.user.id);await loadSellers();return true;}
   async function loadMyMenu(){if(!session?.user)return[];const{data}=await supabase.from("menu_items").select("*").eq("seller_id",session.user.id).eq("active",true);return data||[];}
-  async function placeOrder(items,method,addr){
+  async function placeOrder(items,method,addr,fulfil=null){
     // One key per checkout attempt: a double tap or a retry of the same cart reuses it,
     // so the database returns the orders already placed instead of placing them twice.
     // A different cart or method gets a new key.
-    const attempt=JSON.stringify([items.map(i=>[i.item.id,i.qty]),method,method==="delivery"?addr.trim():""]);
+    const attempt=JSON.stringify([items.map(i=>[i.item.id,i.qty]),method,method==="delivery"?addr.trim():"",fulfil]);
     if(checkoutKey.current?.attempt!==attempt)checkoutKey.current={attempt,key:crypto.randomUUID()};
-    const{ok,placed,message}=await createOrders(supabase,{items,method,addr,idempotencyKey:checkoutKey.current.key});
+    const{ok,placed,message}=await createOrders(supabase,{items,method,addr,fulfil,idempotencyKey:checkoutKey.current.key});
     if(!ok){showError(message);return null;}
     checkoutKey.current=null;
     // Fire notification emails in the background — the buyer doesn't wait on Resend.
@@ -185,7 +185,7 @@ export default function App(){
   const showToast=(msg,kind="ok")=>{clearTimeout(toastTimer.current);setToast({msg,kind});toastTimer.current=setTimeout(()=>setToast(null),kind==="error"?5000:2500);};
   const showError=msg=>showToast(msg,"error");
   const money=v=>"$"+Number(v||0).toFixed(2);
-  const addCart=(seller,item)=>{if(seller?.orders_paused){showError("This kitchen is not currently accepting orders");return;}if(!requireAuth("cart"))return;setCart(p=>{const i=p.findIndex(c=>c.item.id===item.id);if(i>-1){const n=[...p];n[i]={...n[i],qty:n[i].qty+1};return n;}return[...p,{seller,item,qty:1}];});showToast(`Added ${item.name}`);};
+  const addCart=(seller,item)=>{if(seller?.orders_paused){showError("This kitchen is not currently accepting orders");return;}if(item?.sold_out){showError(`${item.name} is sold out`);return;}if(!requireAuth("cart"))return;setCart(p=>{const i=p.findIndex(c=>c.item.id===item.id);if(i>-1){const n=[...p];n[i]={...n[i],qty:n[i].qty+1};return n;}return[...p,{seller,item,qty:1}];});showToast(`Added ${item.name}`);};
   const rmCart=id=>setCart(p=>p.filter(c=>c.item.id!==id));
   const updQty=(id,d)=>setCart(p=>p.map(c=>c.item.id===id?{...c,qty:Math.max(1,c.qty+d)}:c));
   const cartN=cart.reduce((a,c)=>a+c.qty,0);

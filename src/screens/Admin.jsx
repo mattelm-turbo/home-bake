@@ -4,6 +4,7 @@
 // function that checks is_admin() (a listed admin signed in with an authenticator code).
 // Security R11/R12: entering needs the MFA step-up; the screen renders only after
 // is_admin() is true; user text is shown as plain React text.
+import { fulfilLine } from "../lib/timing.js";
 import { useCallback, useContext, useEffect, useState } from "react";
 import { AppCtx } from "../appContext.js";
 import { supabase } from "../supabaseClient";
@@ -551,6 +552,7 @@ function OrderSheet({ id, onClose, ask, openAccount, showLog, version }) {
         <Line k="Method" v={o.method} />
         <Line k="Total" v={money(o.total)} />
         <Line k="Address" v={label(o.delivery_address)} />
+        <Line k="When" v={fulfilLine(o) || "Not set (placed before order timing)"} />
         <Line k="Notes" v={label(o.notes)} />
       </div>
       {person("Seller", d.seller)}{person("Buyer", d.buyer)}

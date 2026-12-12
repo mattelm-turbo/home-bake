@@ -2,6 +2,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { AppCtx } from "../appContext.js";
 import { notify } from "../lib/email.js";
 import { nextStatuses, reportIssue, resolveDispute, updateOrderStatus } from "../lib/orders.js";
+import { dueBadge, fulfilLine, sortSellerOrders } from "../lib/timing.js";
 import { supabase } from "../supabaseClient";
 import { COMPLETED_PAGE_SIZE, ic, t } from "../theme.js";
 import { I, OrderCardSkeleton } from "../ui.jsx";
@@ -181,7 +182,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
       const otherGone=!(isBuyer?activeOrder.seller_id:activeOrder.buyer_id);
       return<>{mobileHeader}<div style={s.hdr}><button aria-label="Back" style={s.bck} onClick={()=>setActiveOrder(null)}><I d={ic.back}/></button><span style={s.hdrT}>Chat with {otherGone?DELETED:(otherParty?.name||(isBuyer?"Seller":"Buyer"))}</span></div>
         <div style={{...s.sec,maxWidth:600,margin:"0 auto"}}>
-          <div style={{...s.card,padding:12,marginBottom:12}}><div style={{fontSize:12,color:t.mut}}>Order #{activeOrder.id.slice(0,8)} · {activeOrder.method==="pickup"?"📦 Pickup":"🚗 Delivery"} · {money(activeOrder.total)}</div></div>
+          <div style={{...s.card,padding:12,marginBottom:12}}>{fulfilLine(activeOrder)&&<div style={{fontSize:14,fontWeight:600,marginBottom:4}}>{fulfilLine(activeOrder)}</div>}<div style={{fontSize:12,color:t.mut}}>Order #{activeOrder.id.slice(0,8)} · {activeOrder.method==="pickup"?"📦 Pickup":"🚗 Delivery"} · {money(activeOrder.total)}</div>{activeOrder.notes&&<div style={{fontSize:13,marginTop:6,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}><b>Notes:</b> {activeOrder.notes}</div>}</div>
           <div style={{minHeight:300,maxHeight:400,overflowY:"auto",marginBottom:12,padding:4}}>
             {messages.length===0&&<div style={{textAlign:"center",padding:40,color:t.mut}}><div style={{fontSize:32,marginBottom:8}}>💬</div><div style={{fontSize:13}}>No messages yet. Start the conversation!</div></div>}
             {messages.map(m=>{const team=!!m.from_admin;const mine=!team&&m.sender_id===session.user.id;return<div key={m.id} style={{display:"flex",justifyContent:mine?"flex-end":"flex-start",marginBottom:8}}>
@@ -274,7 +275,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
     // Completed orders live on Overview (collapsed, 10 per page); Buying and Selling
     // show only orders that are still open, cancelled or disputed.
     const openPurchases=myPurchases.filter(o=>o.status!=="completed");
-    const openSales=mySales.filter(o=>o.status!=="completed");
+    const openSales=sortSellerOrders(mySales.filter(o=>o.status!=="completed"));
     const completed=orders.filter(o=>o.status==="completed").sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
     const pageCount=Math.max(1,Math.ceil(completed.length/COMPLETED_PAGE_SIZE));
     const page=Math.min(completedPage,pageCount-1);
@@ -377,6 +378,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
               </div>
               <div style={{textAlign:"right"}}><div style={{fontWeight:700,color:t.pri}}>{money(o.total)}</div><div style={{fontSize:11,color:t.mut}}>{o.method==="pickup"?"📦":"🚗"} {o.method}</div></div>
             </div>
+            {fulfilLine(o)&&<div style={{fontSize:13,fontWeight:600,marginBottom:4}}>{fulfilLine(o)}</div>}
             <div style={{fontSize:12,color:t.mut,marginBottom:8}}>{o.order_items?.map(oi=>`${oi.quantity}x ${oi.item_name}`).join(", ")}</div>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
               <span style={{...s.badge(o.status==="completed"?t.okBg:o.status==="cancelled"?"#fef2f2":o.status==="disputed"?"#fef2f2":"#fefce8",o.status==="completed"?"#166534":o.status==="cancelled"?t.no:o.status==="disputed"?t.no:"#854d0e")}}>{o.status==="disputed"?"⚠️ disputed":o.status}</span>
@@ -402,7 +404,9 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
               <div><div style={{fontWeight:600,fontSize:14}}>Order from {partyName(o,"buyer")}</div><div style={{fontSize:11,color:t.mut}}>{o.buyer?.suburb}</div></div>
               <div style={{textAlign:"right"}}><div style={{fontWeight:700,color:t.ok}}>{money(o.total)}</div><div style={{fontSize:11,color:t.mut}}>{o.method==="pickup"?"📦":"🚗"} {o.method}</div></div>
             </div>
+            {fulfilLine(o)&&<div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",fontSize:13,fontWeight:600,marginBottom:4}}><span>{fulfilLine(o)}</span>{dueBadge(o,profile?.state)&&<span style={s.badge("#fef3c7","#92400e")}>{dueBadge(o,profile?.state)}</span>}</div>}
             <div style={{fontSize:12,color:t.mut,marginBottom:8}}>{o.order_items?.map(oi=>`${oi.quantity}x ${oi.item_name}`).join(", ")}</div>
+            {o.notes&&<div style={{fontSize:13,marginBottom:8,padding:"8px 10px",background:"#f5f5f4",borderRadius:t.rs,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}><b>Notes:</b> {o.notes}</div>}
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
               <span style={{...s.badge(o.status==="completed"?t.okBg:o.status==="cancelled"?"#fef2f2":o.status==="disputed"?"#fef2f2":"#fefce8",o.status==="completed"?"#166534":o.status==="cancelled"?t.no:o.status==="disputed"?t.no:"#854d0e")}}>{o.status==="disputed"?"⚠️ disputed":o.status}</span>
               <button onClick={()=>setActiveOrder(o)} style={{...s.btnS(false),display:"flex",alignItems:"center",gap:4,fontSize:11}}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> Message</button>

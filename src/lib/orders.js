@@ -58,14 +58,17 @@ export function checkoutErrorMessage(error) {
 // idempotencyKey: a uuid made once per checkout. Sending the same key again (a double
 // tap, or a retry after a lost response) returns the orders already placed.
 // Returns { ok: true, placed: [{ orderId, total, g }] } or { ok: false, placed: [], error }.
-export async function createOrders(supabase, { items, method, addr, idempotencyKey = null }) {
+// fulfil: { [sellerId]: { date: "YYYY-MM-DD", window, notes } } (order timing).
+export async function createOrders(supabase, { items, method, addr, fulfil = null, idempotencyKey = null }) {
   const lines = items.map(i => ({ menu_item_id: i.item.id, qty: i.qty }));
-  const { data, error } = await supabase.rpc("place_order", {
+  const args = {
     items: lines,
     method,
     delivery_address: method === "delivery" ? addr : "",
     idempotency_key: idempotencyKey,
-  });
+  };
+  if (fulfil) args.fulfil = fulfil;
+  const { data, error } = await supabase.rpc("place_order", args);
   if (error || !Array.isArray(data)) {
     console.error("place_order failed:", error);
     return { ok: false, placed: [], error, message: checkoutErrorMessage(error) };

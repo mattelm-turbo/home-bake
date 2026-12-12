@@ -112,6 +112,18 @@ describe('send-notification: access', () => {
     expect((await t.call(BUYER, { type: 'new_message', message_id: MESSAGE })).status).toBe(403)
   })
 
+  // Order timing: both new-order emails carry the stored date and window; notes stay in the app.
+  it('new_order emails show the pickup date and point to the note without its text', async () => {
+    const w = world()
+    Object.assign(w.orders[ORDER], { fulfil_date: '2026-12-18', fulfil_window: 'afternoon', has_notes: true })
+    const t = setup({ w })
+    expect((await t.call(BUYER, { type: 'new_order', order_id: ORDER })).status).toBe(200)
+    const [toSeller, toBuyer] = t.sent()
+    expect(toSeller.html).toContain('Pickup Fri 18 Dec, Afternoon (12–5)')
+    expect(toSeller.html).toContain('The buyer left a note. Open the app to read it.')
+    expect(toBuyer.html).toContain('Pickup Fri 18 Dec, Afternoon (12–5)')
+  })
+
   it('does not email the same event twice', async () => {
     const t = setup()
     await t.call(BUYER, { type: 'new_order', order_id: ORDER })

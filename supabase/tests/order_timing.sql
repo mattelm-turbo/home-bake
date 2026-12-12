@@ -1,4 +1,4 @@
--- Order timing + notes / migration 20261212000100. Throwaway users, rolled back.
+-- Order timing + notes / migrations 20261212000100 and 0200 (Security N1, 2a, T3). Throwaway users, rolled back.
 -- Success ends with: order_timing checks passed.
 begin;
 
@@ -131,6 +131,32 @@ begin
     insert into t_checks values ('a malformed date is refused', sqlerrm = 'Choose a date for OT Baker');
   end;
 
+  -- Security 2a: fulfil may only name kitchens in the cart.
+  begin
+    perform public.place_order(scone::jsonb, 'pickup', '', null,
+      jsonb_build_object(a, jsonb_build_object('date', (wa_today + 2)::text, 'window', 'morning'),
+                         b, jsonb_build_object('date', (vic_today + 2)::text, 'window', 'morning')));
+    insert into t_checks values ('fulfil naming a kitchen not in the cart is refused', false);
+  exception when sqlstate '22023' then
+    insert into t_checks values ('fulfil naming a kitchen not in the cart is refused', sqlerrm = 'fulfil names a kitchen that is not in your cart');
+  end;
+  begin
+    perform public.place_order(scone::jsonb, 'pickup', '', null,
+      jsonb_build_object(a, jsonb_build_object('date', (wa_today + 2)::text, 'window', 'morning'), 'not-a-uuid', '{}'::jsonb));
+    insert into t_checks values ('a non-uuid fulfil key is refused with 22023', false);
+  exception when sqlstate '22023' then
+    insert into t_checks values ('a non-uuid fulfil key is refused with 22023', true);
+  end;
+  -- Security N1: control characters are stripped (newline kept); whitespace-only notes become empty.
+  res := public.place_order(scone::jsonb, 'pickup', '', null,
+    jsonb_build_object(a, jsonb_build_object('date', (wa_today + 2)::text, 'window', 'morning', 'notes', E'  line one\u0007\nline\ttwo\u001b  ')));
+  insert into t_checks select 'control characters are removed from notes, newlines kept',
+    notes = E'line one\nlinetwo' from public.orders where id = (res -> 0 ->> 'order_id')::uuid;
+  res := public.place_order(scone::jsonb, 'pickup', '', null,
+    jsonb_build_object(a, jsonb_build_object('date', (wa_today + 2)::text, 'window', 'morning', 'notes', E'   \n  ')));
+  insert into t_checks select 'whitespace-only notes are saved empty',
+    notes = '' from public.orders where id = (res -> 0 ->> 'order_id')::uuid;
+
   -- Two kitchens: both need timing; the whole checkout is refused and nothing is placed.
   begin
     perform public.place_order(('[{"menu_item_id":"8e710000-0000-4000-8000-0000000000a1","qty":1},'
@@ -141,7 +167,7 @@ begin
     insert into t_checks values ('a 2-kitchen checkout needs timing for both kitchens', sqlerrm = 'Choose a date and time for OT Baker Two');
   end;
   insert into t_checks select 'a refused checkout places nothing',
-    (select count(*) from public.orders where buyer_id = auth.uid()) = 2;
+    (select count(*) from public.orders where buyer_id = auth.uid()) = 4;
   res := public.place_order(('[{"menu_item_id":"8e710000-0000-4000-8000-0000000000a1","qty":1},'
                               || '{"menu_item_id":"8e710000-0000-4000-8000-0000000000b1","qty":1}]')::jsonb, 'pickup', '', null,
     jsonb_build_object(a, jsonb_build_object('date', (wa_today + 3)::text, 'window', 'afternoon'),
@@ -152,6 +178,25 @@ begin
     and (select fulfil_date = vic_today + 1 and fulfil_window = 'evening' and notes = 'Gate code 1234' from public.orders where id = (res -> 1 ->> 'order_id')::uuid));
 end $$;
 reset role;
+
+-- Security T3: a sold-out item can't be added to an order by any path (the trigger refuses it).
+do $$
+declare oid uuid;
+begin
+  insert into public.orders (buyer_id, seller_id, method, delivery_address, total, notes)
+  values ('8e710000-0000-4000-8000-000000000002', '8e710000-0000-4000-8000-000000000001', 'pickup', '', 0, '') returning id into oid;
+  begin
+    insert into public.order_items (order_id, menu_item_id, item_name, quantity, unit_price)
+    values (oid, '8e710000-0000-4000-8000-0000000000a2', 'x', 1, 0);
+    insert into t_checks values ('a direct order_items insert of a sold-out item is refused', false);
+  exception when sqlstate '22023' then
+    insert into t_checks values ('a direct order_items insert of a sold-out item is refused', sqlerrm = 'OT Tart is sold out');
+  end;
+end $$;
+insert into t_checks select 'the 300-character notes check is validated',
+  convalidated from pg_constraint where conname = 'orders_notes_length_check';
+insert into t_checks select 'an unknown state uses Perth time',
+  public.state_timezone(null) = 'Australia/Perth' and public.state_timezone('ACT') = 'Australia/Sydney';
 
 -- Anyone can read a kitchen's timing settings; clients can't edit order timing.
 set local role anon;
@@ -178,7 +223,7 @@ begin
   select count(*) into n from t_checks;
   select string_agg(name, '; ') into failed from t_checks where not ok;
   if failed is not null then raise exception 'order_timing checks FAILED: %', failed; end if;
-  if n <> 21 then raise exception 'order_timing checks FAILED: expected 21 checks, ran %', n; end if;
+  if n <> 28 then raise exception 'order_timing checks FAILED: expected 28 checks, ran %', n; end if;
   create temp table _result on commit drop as select 'order_timing checks passed' as result, n as checks;
 end $$;
 select * from _result;

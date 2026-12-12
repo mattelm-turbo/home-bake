@@ -6,7 +6,8 @@ import { vi } from "vitest";
 // Mirrors the column grants on dev/live: the browser may read only these profiles columns.
 // Selecting "*" or a private column (email, phone, address...) is a permission error.
 export const PUBLIC_PROFILE_COLUMNS = ["id", "name", "handle", "suburb", "state", "bio", "avatar_emoji", "avatar_url",
-  "delivery", "pickup", "verified", "created_at", "shop_image_url", "lat", "lng", "cuisine", "shop_hidden", "orders_paused"];
+  "delivery", "pickup", "verified", "created_at", "shop_image_url", "lat", "lng", "cuisine", "shop_hidden", "orders_paused",
+  "notice_days", "bake_days"];
 // Top-level columns of a select string, ignoring embedded relations like menu_items(*).
 const topLevelColumns = sel => (sel || "*").replace(/[\w!]+\([^)]*\)/g, "").split(",").map(c => c.trim()).filter(Boolean);
 
@@ -90,7 +91,7 @@ export function createFakeSupabase(initial = {}) {
   // prices and sellers come from menu_items, one order per baker, $8.50 per delivery order,
   // all or nothing, a repeated idempotency_key returns the orders already placed, no
   // ordering from your own shop, and at most 10 orders per buyer per hour (S-1, S-2).
-  function placeOrder({ items, method, delivery_address, idempotency_key }) {
+  function placeOrder({ items, method, delivery_address, idempotency_key, fulfil = null }) {
     if (!session) return { data: null, error: { code: "28000", message: "sign in required" } };
     const fail = message => ({ data: null, error: { code: "22023", message } });
     const summary = o => ({ order_id: o.id, seller_id: o.seller_id, total: o.total });
@@ -101,6 +102,9 @@ export function createFakeSupabase(initial = {}) {
     if (items.some(l => !Number.isInteger(l.qty) || l.qty < 1 || l.qty > 99)) return fail("each line needs a menu_item_id and a qty from 1 to 99");
     const menu = items.map(l => db.menu_items.find(m => m.id === l.menu_item_id));
     if (menu.some(m => !m || m.active === false)) return fail("an item in your cart is no longer available");
+    // Order timing (20261212000100): sold out is always refused; with fulfil, every kitchen needs a date and window.
+    const sold = menu.find(m => m.sold_out);
+    if (sold) return fail(`${sold.name} is sold out`);
     if (idempotency_key) {
       const prior = db.orders.filter(o => o.buyer_id === session.user.id && o.idempotency_key === idempotency_key);
       if (prior.length) return { data: prior.map(summary), error: null };
@@ -111,9 +115,19 @@ export function createFakeSupabase(initial = {}) {
     const sellers = [...new Set(menu.map(m => m.seller_id))];
     // Mirrors the orders_refuse_paused_kitchen trigger (20261210000100).
     if (sellers.some(id => db.profiles.find(p => p.id === id)?.orders_paused)) return fail("this kitchen is not currently accepting orders");
+    const nameOf = id => db.profiles.find(p => p.id === id)?.name || "this kitchen";
+    if (fulfil) {
+      for (const id of sellers) {
+        const f = fulfil[id];
+        if (!f || !/^\d{4}-\d{2}-\d{2}$/.test(f.date || "")) return fail(`Choose a date for ${nameOf(id)}`);
+        if (!["morning", "afternoon", "evening"].includes(f.window)) return fail(`Choose a time for ${nameOf(id)}`);
+        if ((f.notes || "").trim().length > 300) return fail(`Notes for ${nameOf(id)} can be up to 300 characters`);
+      }
+    }
     const placed = sellers.map(sellerId => {
       const order = { id: `id-${nextId++}`, created_at: new Date().toISOString(), buyer_id: session.user.id, seller_id: sellerId,
-        method, delivery_address: addr, status: "pending", notes: "", idempotency_key: idempotency_key ?? null, total: 0 };
+        method, delivery_address: addr, status: "pending", notes: (fulfil?.[sellerId]?.notes || "").trim(), idempotency_key: idempotency_key ?? null, total: 0,
+        fulfil_date: fulfil?.[sellerId]?.date ?? null, fulfil_window: fulfil?.[sellerId]?.window ?? null };
       const lines = {};
       items.forEach((l, i) => {
         const m = menu[i];

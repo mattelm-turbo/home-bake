@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  escapeHtml, money, emailHtml, ctaButton, newOrderSellerEmail, orderReceivedBuyerEmail, statusEmail, newMessageEmail, disputeEmail, adminCancelledOrderEmail,
+  escapeHtml, money, emailHtml, ctaButton, fulfilText, newOrderSellerEmail, orderReceivedBuyerEmail, statusEmail, newMessageEmail, disputeEmail, adminCancelledOrderEmail,
 } from '../supabase/functions/_shared/templates.ts'
 
 const APP = 'https://home-bake.pages.dev'
@@ -35,6 +35,27 @@ describe('order email content', () => {
     expect(html).toContain('We&#39;ve sent your order to Ann B')
     expect(html).toContain('2× Lamington<br/>1× Scone')
     expect(html).toContain('🚗 Delivery')
+  })
+
+  // Order timing: the date and window come from stored values; notes stay in the app (Security).
+  it('both order emails show when, and say there is a note without its text', () => {
+    const t = { fulfilDate: '2026-12-18', fulfilWindow: 'morning', hasNotes: true }
+    const seller = newOrderSellerEmail(APP, { lines, method: 'pickup', total: 12, ...t }).html
+    const buyer = orderReceivedBuyerEmail(APP, { sellerName: 'Ann B', lines, method: 'delivery', total: 20.5, ...t }).html
+    expect(seller).toContain('<strong>When:</strong> Pickup Fri 18 Dec, Morning (8–12)')
+    expect(seller).toContain('The buyer left a note. Open the app to read it.')
+    expect(buyer).toContain('<strong>When:</strong> Delivery Fri 18 Dec, Morning (8–12)')
+    expect(buyer).toContain('Your note to the kitchen is saved with the order.')
+    const plain = newOrderSellerEmail(APP, { lines, method: 'pickup', total: 12 }).html
+    expect(plain).not.toContain('When:')
+    expect(plain).not.toContain('note')
+  })
+
+  it('fulfilText only accepts a real date and a known window', () => {
+    expect(fulfilText('pickup', '2026-12-18', 'evening')).toBe('Pickup Fri 18 Dec, Evening (5–8)')
+    expect(fulfilText('pickup', '<b>x</b>', 'morning')).toBe('')
+    expect(fulfilText('pickup', '2026-12-18', '<script>')).toBe('')
+    expect(fulfilText('pickup', null, null)).toBe('')
   })
 
   // Was KNOWN BUG (item 11): totals are shown as money ("$12.00", currently "12.00")
