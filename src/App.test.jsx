@@ -1190,6 +1190,22 @@ describe("baker badges (preview from the database)", () => {
     expect(screen.getByText("Verified")).toBeTruthy();
   }, 20000);
 
+  test("tapping a badge says what it means, without opening the shop", async () => {
+    seed({ profiles: [buyer, { ...nearSeller, completed_orders: 120, verified: true }, farSeller] });
+    const u = await renderSignedIn();
+    const gold = await screen.findByRole("button", { name: "Gold baker" });
+    expect(gold.getAttribute("aria-expanded")).toBe("false");
+    await u.click(gold);
+    expect(gold.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("This kitchen has completed 100+ orders on HomeBaked.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull(); // still on Browse
+    await u.click(screen.getByRole("button", { name: "Verified" }));
+    expect(screen.getByText("HomeBaked has seen this kitchen's council registration.")).toBeTruthy();
+    expect(screen.queryByText(/completed 100\+ orders/)).toBeNull();
+    await u.keyboard("{Escape}");
+    expect(screen.queryByText(/council registration/)).toBeNull();
+  }, 20000);
+
   test("a kitchen with no completed orders shows no tier badge", async () => {
     seed();
     await renderSignedIn();
