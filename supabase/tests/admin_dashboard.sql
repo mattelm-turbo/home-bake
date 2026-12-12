@@ -3,6 +3,16 @@
 -- Success ends with: admin dashboard checks passed.
 begin;
 
+-- Order timing (20261212000300 makes fulfil required): a valid date and window for every
+-- kitchen in a cart, a week out (inside every kitchen's default settings).
+create function pg_temp.fulfil_for(items jsonb) returns jsonb language sql stable as $f$
+  select coalesce(jsonb_object_agg(k.seller_id::text, jsonb_build_object(
+           'date', ((now() at time zone public.state_timezone(p.state))::date + 7)::text, 'window', 'morning')), '{}'::jsonb)
+    from (select distinct m.seller_id from jsonb_array_elements(items) e
+            join public.menu_items m on m.id = (e ->> 'menu_item_id')::uuid) k
+    join public.profiles p on p.id = k.seller_id;
+$f$;
+
 insert into auth.users (id, email, raw_user_meta_data, aud, role) values
   ('9c000000-0000-4000-8000-00000000000a', 'adm-a@test.invalid', '{"name":"Adm A"}', 'authenticated', 'authenticated'),
   ('9c000000-0000-4000-8000-00000000000b', 'adm-buyer@test.invalid', '{"name":"Adm Buyer"}', 'authenticated', 'authenticated'),
@@ -119,7 +129,7 @@ insert into t_checks select 'a suspended seller''s shop is hidden', shop_hidden 
 select set_config('request.jwt.claims', '{"sub":"9c000000-0000-4000-8000-00000000000b","role":"authenticated"}', true);
 set local role authenticated;
 do $$ begin
-  perform public.place_order('[{"menu_item_id":"9c000000-0000-4000-8000-0000000000a1","qty":1}]', 'pickup', '', null);
+  perform public.place_order('[{"menu_item_id":"9c000000-0000-4000-8000-0000000000a1","qty":1}]', 'pickup', '', null, pg_temp.fulfil_for('[{"menu_item_id":"9c000000-0000-4000-8000-0000000000a1","qty":1}]'));
   insert into t_checks values ('no orders to a suspended seller', false);
 exception when others then
   insert into t_checks values ('no orders to a suspended seller', true);

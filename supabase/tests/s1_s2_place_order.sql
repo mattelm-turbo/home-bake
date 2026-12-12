@@ -4,6 +4,16 @@
 -- check that fails. Success ends with: S-1/S-2 checks passed.
 begin;
 
+-- Order timing (20261212000300 makes fulfil required): a valid date and window for every
+-- kitchen in a cart, a week out (inside every kitchen's default settings).
+create function pg_temp.fulfil_for(items jsonb) returns jsonb language sql stable as $f$
+  select coalesce(jsonb_object_agg(k.seller_id::text, jsonb_build_object(
+           'date', ((now() at time zone public.state_timezone(p.state))::date + 7)::text, 'window', 'morning')), '{}'::jsonb)
+    from (select distinct m.seller_id from jsonb_array_elements(items) e
+            join public.menu_items m on m.id = (e ->> 'menu_item_id')::uuid) k
+    join public.profiles p on p.id = k.seller_id;
+$f$;
+
 -- Throwaway buyer and seller (the auth trigger creates their profiles).
 insert into auth.users (id, email, raw_user_meta_data, aud, role) values
   ('5e1f0000-0000-4000-8000-000000000001', 's1s2-seller@test.invalid', '{"name":"S1 Seller"}', 'authenticated', 'authenticated'),
@@ -18,7 +28,7 @@ grant insert, select on t_checks to authenticated;
 select set_config('request.jwt.claims', '{"sub":"5e1f0000-0000-4000-8000-000000000001","role":"authenticated"}', true);
 set local role authenticated;
 do $$ begin
-  perform public.place_order('[{"menu_item_id":"5e1f0000-0000-4000-8000-0000000000a1","qty":1}]', 'pickup', '', null);
+  perform public.place_order('[{"menu_item_id":"5e1f0000-0000-4000-8000-0000000000a1","qty":1}]', 'pickup', '', null, pg_temp.fulfil_for('[{"menu_item_id":"5e1f0000-0000-4000-8000-0000000000a1","qty":1}]'));
   insert into t_checks values ('S-1 place_order refuses own shop', false);
 exception when sqlstate '22023' then
   insert into t_checks values ('S-1 place_order refuses own shop', sqlerrm = 'You can''t order from your own shop.');
@@ -72,17 +82,17 @@ end $$;
 do $$
 declare i int; first jsonb; again jsonb;
 begin
-  first := public.place_order('[{"menu_item_id":"5e1f0000-0000-4000-8000-0000000000a1","qty":1}]', 'pickup', '', '5e1f0000-0000-4000-8000-0000000000c1');
+  first := public.place_order('[{"menu_item_id":"5e1f0000-0000-4000-8000-0000000000a1","qty":1}]', 'pickup', '', '5e1f0000-0000-4000-8000-0000000000c1', pg_temp.fulfil_for('[{"menu_item_id":"5e1f0000-0000-4000-8000-0000000000a1","qty":1}]'));
   for i in 1..8 loop
-    perform public.place_order('[{"menu_item_id":"5e1f0000-0000-4000-8000-0000000000a1","qty":1}]', 'pickup', '', null);
+    perform public.place_order('[{"menu_item_id":"5e1f0000-0000-4000-8000-0000000000a1","qty":1}]', 'pickup', '', null, pg_temp.fulfil_for('[{"menu_item_id":"5e1f0000-0000-4000-8000-0000000000a1","qty":1}]'));
   end loop;
   begin
-    perform public.place_order('[{"menu_item_id":"5e1f0000-0000-4000-8000-0000000000a1","qty":1}]', 'pickup', '', null);
+    perform public.place_order('[{"menu_item_id":"5e1f0000-0000-4000-8000-0000000000a1","qty":1}]', 'pickup', '', null, pg_temp.fulfil_for('[{"menu_item_id":"5e1f0000-0000-4000-8000-0000000000a1","qty":1}]'));
     insert into t_checks values ('S-2 11th order in an hour refused', false);
   exception when sqlstate '54000' then
     insert into t_checks values ('S-2 11th order in an hour refused', true);
   end;
-  again := public.place_order('[{"menu_item_id":"5e1f0000-0000-4000-8000-0000000000a1","qty":1}]', 'pickup', '', '5e1f0000-0000-4000-8000-0000000000c1');
+  again := public.place_order('[{"menu_item_id":"5e1f0000-0000-4000-8000-0000000000a1","qty":1}]', 'pickup', '', '5e1f0000-0000-4000-8000-0000000000c1', pg_temp.fulfil_for('[{"menu_item_id":"5e1f0000-0000-4000-8000-0000000000a1","qty":1}]'));
   insert into t_checks values ('S-2 replay of a placed checkout still allowed', again = first);
 end $$;
 reset role;

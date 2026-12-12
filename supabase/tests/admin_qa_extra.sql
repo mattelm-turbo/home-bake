@@ -4,6 +4,16 @@
 -- Run against homebake-dev. Throwaway users, rolls back, raises naming every failed check.
 -- Success ends with: admin QA checks passed.
 begin;
+
+-- Order timing (20261212000300 makes fulfil required): a valid date and window for every
+-- kitchen in a cart, a week out (inside every kitchen's default settings).
+create function pg_temp.fulfil_for(items jsonb) returns jsonb language sql stable as $f$
+  select coalesce(jsonb_object_agg(k.seller_id::text, jsonb_build_object(
+           'date', ((now() at time zone public.state_timezone(p.state))::date + 7)::text, 'window', 'morning')), '{}'::jsonb)
+    from (select distinct m.seller_id from jsonb_array_elements(items) e
+            join public.menu_items m on m.id = (e ->> 'menu_item_id')::uuid) k
+    join public.profiles p on p.id = k.seller_id;
+$f$;
 insert into auth.users (id, email, raw_user_meta_data, aud, role) values
   ('9d100000-0000-4000-8000-00000000000a', 'qa-adm@test.invalid', '{"name":"QA Adm"}', 'authenticated', 'authenticated'),
   ('9d100000-0000-4000-8000-00000000000b', 'qa-buy@test.invalid', '{"name":"QA Buy"}', 'authenticated', 'authenticated'),
@@ -29,7 +39,7 @@ reset role;
 select set_config('request.jwt.claims', '{"sub":"9d100000-0000-4000-8000-00000000000b","role":"authenticated","aal":"aal1"}', true);
 set local role authenticated;
 do $$ begin
-  perform public.place_order('[{"menu_item_id":"9d100000-0000-4000-8000-0000000000a1","qty":1}]', 'pickup', '', null);
+  perform public.place_order('[{"menu_item_id":"9d100000-0000-4000-8000-0000000000a1","qty":1}]', 'pickup', '', null, pg_temp.fulfil_for('[{"menu_item_id":"9d100000-0000-4000-8000-0000000000a1","qty":1}]'));
   insert into t_checks values ('a suspended buyer cannot order', false, null);
 exception when others then insert into t_checks values ('a suspended buyer cannot order', true, sqlerrm); end $$;
 -- suspended buyer tries to unsuspend themselves
@@ -44,7 +54,7 @@ insert into auth.users (id, email, raw_user_meta_data, aud, role) values
 select set_config('request.jwt.claims', '{"sub":"9d100000-0000-4000-8000-00000000000d","role":"authenticated","aal":"aal1"}', true);
 set local role authenticated;
 do $$ begin
-  perform public.place_order('[{"menu_item_id":"9d100000-0000-4000-8000-0000000000a2","qty":1}]', 'pickup', '', null);
+  perform public.place_order('[{"menu_item_id":"9d100000-0000-4000-8000-0000000000a2","qty":1}]', 'pickup', '', null, pg_temp.fulfil_for('[{"menu_item_id":"9d100000-0000-4000-8000-0000000000a2","qty":1}]'));
   insert into t_checks values ('nobody can order an admin-hidden item', false, null);
 exception when others then insert into t_checks values ('nobody can order an admin-hidden item', true, sqlerrm); end $$;
 insert into t_checks select 'a buyer cannot see the hidden item', not exists (select 1 from public.menu_items where id='9d100000-0000-4000-8000-0000000000a2' and active), null;

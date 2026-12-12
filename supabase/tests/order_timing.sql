@@ -1,4 +1,4 @@
--- Order timing + notes / migrations 20261212000100 and 0200 (Security N1, 2a, T3). Throwaway users, rolled back.
+-- Order timing + notes / migrations 20261212000100, 0200 (Security N1, 2a, T3) and 0300 (fulfil required). Throwaway users, rolled back.
 -- Success ends with: order_timing checks passed.
 begin;
 
@@ -61,11 +61,13 @@ declare
   res jsonb;
   o record;
 begin
-  -- Legacy call (no fulfil) still works while the release is pending.
-  res := public.place_order(scone::jsonb, 'pickup', '', null);
-  select * into o from public.orders where id = (res -> 0 ->> 'order_id')::uuid;
-  insert into t_checks values ('an order without timing is still accepted (release window), date left empty',
-    o.fulfil_date is null and o.fulfil_window is null and o.notes = '');
+  -- 20261212000300: every order needs a date and a window.
+  begin
+    perform public.place_order(scone::jsonb, 'pickup', '', null);
+    insert into t_checks values ('an order without a date and time is refused', false);
+  exception when sqlstate '22023' then
+    insert into t_checks values ('an order without a date and time is refused', sqlerrm = 'Choose a date and time for your order');
+  end;
 
   -- A valid order: 2 days out, morning, notes trimmed.
   res := public.place_order(scone::jsonb, 'pickup', '', null,
@@ -167,7 +169,7 @@ begin
     insert into t_checks values ('a 2-kitchen checkout needs timing for both kitchens', sqlerrm = 'Choose a date and time for OT Baker Two');
   end;
   insert into t_checks select 'a refused checkout places nothing',
-    (select count(*) from public.orders where buyer_id = auth.uid()) = 4;
+    (select count(*) from public.orders where buyer_id = auth.uid()) = 3;
   res := public.place_order(('[{"menu_item_id":"8e710000-0000-4000-8000-0000000000a1","qty":1},'
                               || '{"menu_item_id":"8e710000-0000-4000-8000-0000000000b1","qty":1}]')::jsonb, 'pickup', '', null,
     jsonb_build_object(a, jsonb_build_object('date', (wa_today + 3)::text, 'window', 'afternoon'),

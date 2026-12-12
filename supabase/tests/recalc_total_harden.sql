@@ -3,6 +3,16 @@
 -- Throwaway users, rolled back. Success ends with: recalc_total checks passed.
 begin;
 
+-- Order timing (20261212000300 makes fulfil required): a valid date and window for every
+-- kitchen in a cart, a week out (inside every kitchen's default settings).
+create function pg_temp.fulfil_for(items jsonb) returns jsonb language sql stable as $f$
+  select coalesce(jsonb_object_agg(k.seller_id::text, jsonb_build_object(
+           'date', ((now() at time zone public.state_timezone(p.state))::date + 7)::text, 'window', 'morning')), '{}'::jsonb)
+    from (select distinct m.seller_id from jsonb_array_elements(items) e
+            join public.menu_items m on m.id = (e ->> 'menu_item_id')::uuid) k
+    join public.profiles p on p.id = k.seller_id;
+$f$;
+
 insert into auth.users (id, email, raw_user_meta_data, aud, role) values
   ('8e700000-0000-4000-8000-000000000001', 'rt-baker@test.invalid', '{"name":"RT Baker"}', 'authenticated', 'authenticated'),
   ('8e700000-0000-4000-8000-000000000002', 'rt-buyer@test.invalid', '{"name":"RT Buyer"}', 'authenticated', 'authenticated');
@@ -19,7 +29,7 @@ set local role authenticated;
 do $$
 declare res jsonb;
 begin
-  res := public.place_order('[{"menu_item_id":"8e700000-0000-4000-8000-0000000000a1","qty":2}]', 'pickup', '', null);
+  res := public.place_order('[{"menu_item_id":"8e700000-0000-4000-8000-0000000000a1","qty":2}]', 'pickup', '', null, pg_temp.fulfil_for('[{"menu_item_id":"8e700000-0000-4000-8000-0000000000a1","qty":2}]'));
   insert into t_order values ((res -> 0 ->> 'order_id')::uuid);
   insert into t_checks values ('a real order still gets its total recalculated', (res -> 0 ->> 'total')::numeric = 8.00);
 end $$;
