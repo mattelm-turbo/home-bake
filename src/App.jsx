@@ -296,7 +296,7 @@ export default function App(){
 
   // ━━━ MAIN APP ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   const ToastEl=toast?<Toast toast={toast} z={300}/>:null;
-  const navItems=[{id:"browse",img:"/nav-browse.png",icon:ic.home,label:"Browse"},{id:"cart",img:"/nav-cart.png",icon:ic.cart,label:`Order${cartN?` (${cartN})`:""}`},{id:"sell",img:"/nav-sell.png",icon:ic.store,label:"Sell"},{id:"account",img:"/nav-account.png",icon:ic.user,label:"Account"}];
+  const navItems=[{id:"browse",img:"/nav-browse.png",icon:ic.home,label:"Browse"},{id:"cart",img:"/nav-cart.png",icon:ic.cart,label:`Cart${cartN?` (${cartN})`:""}`},{id:"sell",img:"/nav-sell.png",icon:ic.store,label:"Sell"},{id:"account",img:"/nav-account.png",icon:ic.user,label:"Account"}];
 
 
   // ─── Browse Search ─────────────────────────────────────────────────────────
