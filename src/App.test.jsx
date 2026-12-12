@@ -104,7 +104,7 @@ async function addLamingtonAndOpenCart(u) {
   await u.click(await screen.findByRole("button", { name: "+ Add" }));
   // Let the "Added …" toast expire first, so its timer doesn't land mid-test (see known bugs below).
   await waitFor(() => expect(screen.queryByText(/Added Lamington/)).toBeNull(), { timeout: 3000 });
-  await u.click(screen.getByRole("button", { name: /Cart \(1\)/ }));
+  await u.click(screen.getByRole("button", { name: /Order \(1\)/ }));
 }
 
 describe("ordering", () => {
@@ -165,7 +165,7 @@ describe("ordering", () => {
       await u.click(screen.getAllByRole("button", { name: /Browse/ })[0]);
       await screen.findByText("Second Oven");
     }
-    await u.click(screen.getByRole("button", { name: /Cart \(2\)/ }));
+    await u.click(screen.getByRole("button", { name: /Order \(2\)/ }));
     await u.click(screen.getByRole("button", { name: /Delivery \+\$17\.00/ }));
     expect(screen.getByText(/This will be sent as 2 separate orders, one to each baker/)).toBeTruthy();
     expect(screen.getAllByText("$8.50")).toHaveLength(2);
@@ -219,7 +219,7 @@ describe("sign-in landing (item 15)", () => {
     await u.click(await screen.findByRole("button", { name: "+ Add" }));
     expect(screen.getByText("Sign in", { selector: "div" })).toBeTruthy();
     await completeSignIn();
-    expect(await screen.findByText("Your Cart")).toBeTruthy();
+    expect(await screen.findByText("Your Order")).toBeTruthy();
   }, 10000);
 
   test("tapping Sell then signing in lands on Sell", async () => {
@@ -255,9 +255,9 @@ describe("sign-in landing (item 15)", () => {
   test.each(["TOKEN_REFRESHED", "USER_UPDATED", "INITIAL_SESSION", "SIGNED_IN"])("a %s the user didn't start never changes the tab", async event => {
     const u = await renderSignedIn();
     await addLamingtonAndOpenCart(u);
-    expect(screen.getByText("Your Cart")).toBeTruthy();
+    expect(screen.getByText("Your Order")).toBeTruthy();
     act(() => fake.emitAuth(event));
-    expect(screen.getByText("Your Cart")).toBeTruthy();
+    expect(screen.getByText("Your Order")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "+ Add Item" })).toBeNull();
   }, 10000);
 
@@ -466,7 +466,7 @@ describe("known bugs (fix, then change test.fails → test)", () => {
     const u = await renderSignedIn();
     await u.click(screen.getByText("Nell's Kitchen"));
     await u.click(await screen.findByRole("button", { name: "+ Add" }));
-    await u.click(screen.getByRole("button", { name: /Cart \(1\)/ }));
+    await u.click(screen.getByRole("button", { name: /Order \(1\)/ }));
     await u.click(screen.getByRole("button", { name: /Place Order/ }));
     await waitFor(() => expect(fake.client.functions.invoke).toHaveBeenCalled());
     const { body } = fake.client.functions.invoke.mock.calls[0][1];
@@ -1030,7 +1030,7 @@ describe("pause orders (owner request)", () => {
       await screen.findByText("Second Oven");
     }
     fake.db.profiles.find(p => p.id === nearSeller.id).orders_paused = true; // Nell pauses meanwhile
-    await u.click(screen.getByRole("button", { name: /Cart \(2\)/ }));
+    await u.click(screen.getByRole("button", { name: /Order \(2\)/ }));
     // Opening the cart re-checks each kitchen: Nell's is named and its item is marked.
     expect(await screen.findByRole("button", { name: "Remove Nell's Kitchen items" })).toBeTruthy();
     expect(screen.getByRole("alert").textContent).toContain("Nell's Kitchen is not currently accepting orders.");
@@ -1069,13 +1069,6 @@ describe("accessibility batch (A-series)", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Lamington" })).toBeNull());
   }, 20000);
 
-  test("the cart tab and screen say Cart (owner quick win)", async () => {
-    const u = await renderSignedIn();
-    expect(screen.getAllByRole("button", { name: /^Cart$/ }).length).toBeGreaterThan(0);
-    await addLamingtonAndOpenCart(u);
-    expect(await screen.findByText("Your Cart")).toBeTruthy();
-    expect(screen.queryByText("Your Order")).toBeNull();
-  }, 20000);
 
   test("email notification toggles are real, named switches that save", async () => {
     const u = await renderSignedIn();
