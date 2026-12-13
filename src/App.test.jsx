@@ -1183,9 +1183,12 @@ describe("baker badges (preview from the database)", () => {
   test("a kitchen's tier and Verified badge show on its Browse card and shop page", async () => {
     seed({ profiles: [buyer, { ...nearSeller, completed_orders: 120, verified: true }, farSeller] });
     const u = await renderSignedIn();
-    expect(await screen.findByText("Gold baker")).toBeTruthy();
-    expect(screen.getByText("Verified")).toBeTruthy();
+    // Browse: icons only, named for screen readers.
+    expect(await screen.findByRole("button", { name: "Gold baker" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Verified" })).toBeTruthy();
+    expect(screen.queryByText("Gold baker")).toBeNull();
     await u.click(screen.getByText("Nell's Kitchen"));
+    // Shop page: full text pills.
     expect(await screen.findAllByText("Gold baker")).toHaveLength(1);
     expect(screen.getByText("Verified")).toBeTruthy();
   }, 20000);
@@ -1209,7 +1212,7 @@ describe("baker badges (preview from the database)", () => {
   test("a kitchen with no completed orders shows no tier badge", async () => {
     seed();
     await renderSignedIn();
-    expect(screen.queryByText(/^(Bronze|Silver|Gold|Platinum) baker$/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(Bronze|Silver|Gold|Platinum) baker$/ })).toBeNull();
   }, 20000);
 });
 
