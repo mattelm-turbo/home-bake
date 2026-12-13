@@ -1,7 +1,7 @@
 import { useContext } from "react";
 import { AppCtx } from "../appContext.js";
 import { CATS, CUISINES, t } from "../theme.js";
-import { kitchenTier } from "../lib/badges.js";
+import { kitchenTier, tierCardStyle } from "../lib/badges.js";
 import { useKitchenBadges } from "../lib/useKitchenBadges.js";
 import { BadgeAbout, BadgeIcons } from "./BadgeRow.jsx";
 import { SellerCardSkeleton, Stars } from "../ui.jsx";
@@ -24,7 +24,7 @@ export const Browse=()=>{const {catF,go,radius,s,sellersLoading,sellersWithDist,
 
 // One kitchen on Browse. Badges are icons after the name (Product); tapping one explains it.
 const KitchenCard=({x,s,go})=>{const tier=kitchenTier(x);const b=useKitchenBadges(x);
-  return<div style={{...s.card,cursor:"pointer",...(tier?{border:`2px solid ${tier.border}`}:{})}} onClick={()=>go({type:"seller",data:x})} onMouseEnter={e=>{e.currentTarget.style.boxShadow=t.shLg}} onMouseLeave={e=>{e.currentTarget.style.boxShadow=t.sh}}>
+  return<div style={{...s.card,cursor:"pointer",...tierCardStyle(tier)}} onClick={()=>go({type:"seller",data:x})} onMouseEnter={e=>{e.currentTarget.style.boxShadow=t.shLg}} onMouseLeave={e=>{e.currentTarget.style.boxShadow=t.sh}}>
           <div style={{padding:16}}><div style={{display:"flex",gap:12,alignItems:"center"}}><div style={{width:52,height:52,borderRadius:14,background:t.priL,display:"flex",alignItems:"center",justifyContent:"center",fontSize:26,flexShrink:0,overflow:"hidden"}}>{x.shop_image_url?<img src={x.shop_image_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:(x.avatar_emoji||"🍰")}</div>
             <div style={{flex:1,minWidth:0}}><div style={{fontWeight:700,fontSize:15,overflowWrap:"anywhere"}}><span>{x.name}</span><span style={{whiteSpace:"nowrap"}}>{"\u2060"/* word joiner: icons wrap with the last word */}<BadgeIcons b={b}/>{x.cuisine&&<span style={{fontSize:14,fontWeight:400,marginLeft:4}}>{CUISINES.find(c=>c.name===x.cuisine)?.flag}</span>}</span></div><BadgeAbout b={b}/><div style={{fontSize:12,color:t.mut,marginTop:1}}>{x.suburb}{x.dist>0&&x.dist<999?` · ${x.dist}km`:""}</div>                <div style={{marginTop:3}}><Stars r={x.rating}/> <span style={{fontSize:11,color:t.mut}}>{x.reviewCount>0?`(${x.reviewCount})`:""}</span></div></div></div>
             <div style={{display:"flex",gap:5,marginTop:10,flexWrap:"wrap"}}>{x.orders_paused&&<span style={s.badge("#fef3c7","#92400e")}>Not taking orders</span>}{x.pickup&&<span style={s.badge(t.okBg,"#166534")}>Pickup</span>}{x.delivery&&<span style={s.badge("#dbeafe","#1e40af")}>Delivery</span>}</div>

@@ -14,3 +14,12 @@ export const TIERS = [
 export const tierFor = completed => TIERS.find(t => (completed || 0) >= t.min) || null;
 export const badgeSrc = key => `/badges/badge-${key}.png`;
 export const kitchenTier = kitchen => tierFor(kitchen?.completed_orders);
+
+// Card border for a kitchen's tier (owner decision B): Bronze has none,
+// Silver a metallic gradient, Gold and Platinum a solid 2px border.
+export const tierCardStyle = tier => {
+  if (!tier || tier.key === "bronze") return {};
+  if (tier.key === "silver") return { border: "2px solid transparent",
+    background: "linear-gradient(#fff,#fff) padding-box, linear-gradient(135deg,#cbd5e1,#64748b 50%,#cbd5e1) border-box" };
+  return { border: `2px solid ${tier.border}` };
+};
