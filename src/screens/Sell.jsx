@@ -35,7 +35,10 @@ export const Sell=()=>{const {addMenuItem,geocodeSuburb,loadMyMenu,loadProfile,l
 
     const loadMyGallery=async()=>{if(!session?.user)return;const{data}=await supabase.from("gallery_images").select("*").eq("seller_id",session.user.id).order("created_at",{ascending:false});setMyGallery(data||[]);};
 
-    // eslint-disable-next-line react-hooks/set-state-in-effect, react-hooks/exhaustive-deps -- unchanged since before item 16; the linter only sees it now that this is a module-level component. Effects run after render, when the loaders exist.
+    // Tiers spec C13: a one-time toast the first time the seller opens Your Kitchen after reaching a tier.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per kitchen visit; the server clears it.
+    useEffect(()=>{if(!profile?.id)return;supabase.rpc("take_tier_toast").then(({data})=>{const tier=["Bronze","Silver","Gold","Diamond"][(data||0)-1];if(tier)showToast(`🎉 You're now a ${tier} baker`);});},[profile?.id]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- unchanged since before item 16; the linter only sees it now that this is a module-level component. Effects run after render, when the loaders exist.
     useEffect(()=>{if(profile){loadMyMenu().then(m=>{setMyMenu(m);setMenuLoaded(true);});loadMyGallery();}},[profile]);
 
     const handleGalleryUpload=async(e)=>{const file=e.target.files?.[0];if(!file)return;if(file.size>5*1024*1024){showError("Image must be under 5MB");return;}setUploadingGallery(true);const ext=file.name.split(".").pop();const path=`${session.user.id}/${Date.now()}.${ext}`;const{error}=await supabase.storage.from("gallery").upload(path,file);if(error){showError("Upload failed");setUploadingGallery(false);return;}const{data:urlData}=supabase.storage.from("gallery").getPublicUrl(path);if(urlData?.publicUrl){await supabase.from("gallery_images").insert({seller_id:session.user.id,image_url:urlData.publicUrl,caption:galleryCaption});setGalleryCaption("");loadMyGallery();await loadSellers();}setUploadingGallery(false);showToast("Photo added to gallery!");if(galleryInputRef.current)galleryInputRef.current.value="";};

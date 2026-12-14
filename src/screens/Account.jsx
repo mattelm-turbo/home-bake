@@ -4,11 +4,14 @@ import { notify } from "../lib/email.js";
 import { nextStatuses, reportIssue, resolveDispute, updateOrderStatus } from "../lib/orders.js";
 import { dueBadge, fulfilLine, sortSellerOrders } from "../lib/timing.js";
 import { supabase } from "../supabaseClient";
+import { badgeSrc } from "../lib/badges.js";
 import { COMPLETED_PAGE_SIZE, ic, t } from "../theme.js";
 import { I, OrderCardSkeleton } from "../ui.jsx";
 
 // Batch 2, 3(d): orders, messages and disputes outlive a deleted account, with the user link null.
 const DELETED="Deleted user";
+// Tier-reached messages from HomeBaked show the tier medal (tiers spec C12).
+const tierInMessage=body=>(/You've reached (Bronze|Silver|Gold|Diamond) baker/.exec(body||"")||[])[1];
 const partyName=(o,role)=>o[`${role}_id`]?(o[role]?.name||(role==="seller"?"Seller":"Buyer")):DELETED;
 const DELETION_CONFIRM="Request account deletion? We'll delete your account and your data within 30 days.\n\nYour shop is hidden straight away. You can still finish your open orders until then; any still open are cancelled when we delete your account. Past orders stay with the other person, shown as \"Deleted user\".";
 
@@ -57,7 +60,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
     const requestDeletion=async()=>{if(!window.confirm(DELETION_CONFIRM))return;setDelBusy(true);const{data,error}=await supabase.rpc("request_account_deletion");setDelBusy(false);if(error){showError(error.code==="54000"?"Too many requests today — please try again tomorrow":"Couldn't send your request — please try again");return;}setDelReq(data||new Date().toISOString());notify(supabase,"account_deletion",{});showToast("Request received — we'll delete your account within 30 days");};
     const cancelDeletion=async()=>{if(!window.confirm("Cancel your account deletion request? Your account will stay open."))return;setDelBusy(true);const{error}=await supabase.rpc("cancel_account_deletion");setDelBusy(false);if(error){showError("Couldn't cancel your request — please try again");return;}setDelReq(null);notify(supabase,"account_deletion_cancelled",{});showToast("Deletion request cancelled");};
     // eslint-disable-next-line react-hooks/immutability, react-hooks/exhaustive-deps -- unchanged since before item 16; the linter only sees it now that this is a module-level component. Effects run after render, when the loaders exist.
-    useEffect(()=>{loadOrders();loadUnread();loadNotifPrefs();loadDelReq();},[]);
+    useEffect(()=>{loadOrders();loadUnread();loadNotifPrefs();loadDelReq();loadTeam();},[]);
     // eslint-disable-next-line react-hooks/immutability, react-hooks/exhaustive-deps -- unchanged since before item 16; the linter only sees it now that this is a module-level component. Effects run after render, when the loaders exist.
     useEffect(()=>{if(activeOrder)loadMessages(activeOrder.id);},[activeOrder]);
     useEffect(()=>{msgEndRef.current?.scrollIntoView({behavior:"smooth"});},[messages]);
@@ -82,6 +85,10 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
       await supabase.from("messages").update({read:true}).eq("order_id",orderId).eq("receiver_id",session.user.id).eq("read",false);
       loadUnread();
     };
+    // Messages from HomeBaked that belong to no order (e.g. "You've reached Silver baker").
+    const[teamMsgs,setTeamMsgs]=useState([]);const[teamOpen,setTeamOpen]=useState(false);
+    const loadTeam=async()=>{const{data}=await supabase.from("messages").select("*").is("order_id",null).eq("receiver_id",session.user.id).order("created_at",{ascending:true});setTeamMsgs(data||[]);};
+    const openTeam=async()=>{setTeamOpen(true);if(teamMsgs.some(m=>!m.read)){await supabase.from("messages").update({read:true}).is("order_id",null).eq("receiver_id",session.user.id).eq("read",false);setTeamMsgs(ms=>ms.map(m=>({...m,read:true})));loadUnread();}};
     const loadUnread=async()=>{
       const{count}=await supabase.from("messages").select("*",{count:"exact",head:true}).eq("receiver_id",session.user.id).eq("read",false);
       setUnreadCount(count||0);
@@ -176,6 +183,20 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
     }
 
     // ─── Message Thread View ────────────────────────────────────────────
+    if(teamOpen){
+      return<>{mobileHeader}<div style={s.hdr}><button aria-label="Back" style={s.bck} onClick={()=>setTeamOpen(false)}><I d={ic.back}/></button><span style={s.hdrT}>Messages from HomeBaked</span></div>
+        <div style={{...s.sec,maxWidth:600,margin:"0 auto"}}>
+          {teamMsgs.map(m=>{const tier=tierInMessage(m.body);return<div key={m.id} style={{padding:"12px 14px",borderRadius:16,borderBottomLeftRadius:4,background:"#fef3c7",border:"1px solid #f59e0b",color:t.txt,fontSize:14,lineHeight:1.5,marginBottom:10,maxWidth:480}}>
+            <div style={{fontSize:12,fontWeight:700,marginBottom:4,color:"#92400e"}}>HomeBaked</div>
+            {tier&&<div style={{position:"relative",width:"100%",maxWidth:360,aspectRatio:"2 / 1",margin:"0 auto 8px",background:"url(/badges/tier-reached-banner.png) center / contain no-repeat"}}>
+              <img src={badgeSrc(tier.toLowerCase())} alt={`${tier} baker medal`} width={96} height={96} style={{position:"absolute",left:"50%",top:"48%",transform:"translate(-50%,-50%)"}}/>
+            </div>}
+            <div style={{overflowWrap:"anywhere"}}>{m.body}</div>
+            <div style={{fontSize:10,marginTop:4,opacity:0.7}}>{new Date(m.created_at).toLocaleString("en-AU",{hour:"numeric",minute:"2-digit",day:"numeric",month:"short"})}</div>
+          </div>;})}
+          <div style={{fontSize:12,color:t.mut,marginTop:4}}>You can't reply here.</div>
+        </div></>;
+    }
     if(activeOrder){
       const isBuyer=activeOrder.buyer_id===session.user.id;
       const otherParty=isBuyer?activeOrder.seller:activeOrder.buyer;
@@ -308,6 +329,11 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
             <button onClick={()=>{setEpFirst(profile?.first_name||"");setEpLast(profile?.last_name||"");setEpPhone(profile?.phone||"");setEpAddress(profile?.address||"");setEpSuburb(profile?.suburb||"");setEpState(profile?.state||"WA");setEpPostcode(profile?.postcode||"");setEditingProfile(true);}} style={{...s.btnS(false),display:"flex",alignItems:"center",gap:5,flex:1,justifyContent:"center",whiteSpace:"nowrap"}}><I d={ic.edit} s={14}/> Profile</button>
           </div>
         </div>
+
+        {teamMsgs.length>0&&(()=>{const unread=teamMsgs.filter(m=>!m.read).length;return<button onClick={openTeam} style={{...s.card,width:"100%",padding:"12px 16px",marginBottom:16,minHeight:44,display:"flex",alignItems:"center",gap:10,border:"1px solid #f59e0b",background:"#fffbeb",cursor:"pointer",font:"inherit",textAlign:"left",color:t.txt}}>
+          <span style={{fontSize:20}} aria-hidden="true">🎉</span><span style={{flex:1,fontWeight:600,fontSize:14}}>Messages from HomeBaked</span>
+          {unread>0&&<span style={s.badge("#b91c1c","#fff")}>{unread} new</span>}
+        </button>;})()}
 
         {/* Admin entry (PM: its own row near the top, only for listed admins) */}
         {amAdmin&&<button type="button" onClick={()=>setView({type:"admin"})} style={{...s.card,width:"100%",minHeight:52,padding:"12px 16px",marginBottom:16,display:"flex",alignItems:"center",gap:10,cursor:"pointer",border:`1px solid ${t.bdr}`,textAlign:"left",font:"inherit",color:t.txt}}>
