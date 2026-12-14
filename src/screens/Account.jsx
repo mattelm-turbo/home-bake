@@ -188,7 +188,9 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
         <div style={{...s.sec,maxWidth:600,margin:"0 auto"}}>
           {teamMsgs.map(m=>{const tier=tierInMessage(m.body);return<div key={m.id} style={{padding:"12px 14px",borderRadius:16,borderBottomLeftRadius:4,background:"#fef3c7",border:"1px solid #f59e0b",color:t.txt,fontSize:14,lineHeight:1.5,marginBottom:10,maxWidth:480}}>
             <div style={{fontSize:12,fontWeight:700,marginBottom:4,color:"#92400e"}}>HomeBaked</div>
-            {tier&&<img src={badgeSrc(tier.toLowerCase())} alt={`${tier} baker medal`} width={96} height={96} style={{display:"block",margin:"4px 0 8px"}}/>}
+            {tier&&<div style={{position:"relative",width:"100%",maxWidth:360,aspectRatio:"2 / 1",margin:"0 auto 8px",background:"url(/badges/tier-reached-banner.png) center / contain no-repeat"}}>
+              <img src={badgeSrc(tier.toLowerCase())} alt={`${tier} baker medal`} width={96} height={96} style={{position:"absolute",left:"50%",top:"48%",transform:"translate(-50%,-50%)"}}/>
+            </div>}
             <div style={{overflowWrap:"anywhere"}}>{m.body}</div>
             <div style={{fontSize:10,marginTop:4,opacity:0.7}}>{new Date(m.created_at).toLocaleString("en-AU",{hour:"numeric",minute:"2-digit",day:"numeric",month:"short"})}</div>
           </div>;})}
