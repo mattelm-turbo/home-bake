@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, act, within } from "@testing-library/react";
+import { render, screen, waitFor, act, within, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createFakeSupabase } from "./test/fakeSupabase";
 
@@ -1206,7 +1206,7 @@ describe("baker badges (preview from the database)", () => {
     expect(screen.getByText("This kitchen has completed 100+ orders on HomeBaked.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull(); // still on Browse
     await u.click(screen.getByRole("button", { name: "Verified" }));
-    expect(screen.getByText("HomeBaked has seen this kitchen's council registration.")).toBeTruthy();
+    expect(screen.getByText("HomeBaked has seen this baker's council registration or notification. We don't inspect kitchens.")).toBeTruthy();
     expect(screen.queryByText(/completed 100\+ orders/)).toBeNull();
     await u.keyboard("{Escape}");
     expect(screen.queryByText(/council registration/)).toBeNull();
@@ -1248,6 +1248,34 @@ describe("accessibility batch (A-series)", () => {
     await u.click(screen.getByRole("button", { name: "Back" })); // the named back button works
     await u.click(await screen.findByRole("button", { name: /^\s*Profile$/ }));
     expect((await screen.findByLabelText("State")).tagName).toBe("SELECT");
+  }, 20000);
+});
+
+describe("tier reached (tiers spec C12-C14)", () => {
+  const TIER_MSG = "🎉 You've reached Silver baker: 10 completed orders. Your Silver badge now shows on your shop and on Browse. Thanks for baking with HomeBaked!";
+  test("the HomeBaked message shows on Account with the medal, and opening it marks it read", async () => {
+    seed({ messages: [{ id: "m-tier", order_id: null, sender_id: null, receiver_id: buyer.id, body: TIER_MSG, from_admin: true, read: false, created_at: "2026-12-14T05:00:00Z" }] });
+    const u = await renderSignedIn();
+    await u.click(screen.getAllByRole("button", { name: /Account/ })[0]);
+    const card = await screen.findByRole("button", { name: /Messages from HomeBaked/ });
+    expect(card.textContent).toMatch(/1 new/);
+    await u.click(card);
+    expect(await screen.findByText(TIER_MSG)).toBeTruthy();
+    expect(screen.getByAltText("Silver baker medal").getAttribute("width")).toBe("96");
+    expect(screen.getByText("You can't reply here.")).toBeTruthy();
+    await waitFor(() => expect(fake.db.messages[0].read).toBe(true));
+  }, 20000);
+
+  test("the tier toast shows once, then never again", async () => {
+    seed();
+    fake.db.profiles.find(p => p.id === buyer.id).tier_toast = 2;
+    const u = await renderSignedIn();
+    expect(screen.queryByText(/You're now a Silver baker/)).toBeNull(); // only on Your Kitchen
+    await u.click(screen.getAllByRole("button", { name: /Sell/ })[0]);
+    await waitFor(() => expect(fake.calls.some(c => c.table === "rpc:take_tier_toast")).toBe(true));
+    expect(await screen.findByText(/You're now a Silver baker/)).toBeTruthy();
+    expect(fake.calls.filter(c => c.table === "rpc:take_tier_toast").length).toBeGreaterThanOrEqual(1);
+    expect(fake.db.profiles.find(p => p.id === buyer.id).tier_toast).toBeNull();
   }, 20000);
 });
 
@@ -1391,6 +1419,58 @@ describe("admin dashboard (owner request)", () => {
     await u.click(await screen.findByRole("button", { name: "Undo" }));
     await waitFor(() => expect(fake.client.functions.invoke).toHaveBeenLastCalledWith("admin-account", { body: { action: "unsuspend", user_id: "seller-near", reason: "Undo: Repeated complaints" } }));
   }, 20000);
+
+  test("Verify needs council, proof and a past date; Unverify needs a listed reason; Reset needs a reason", async () => {
+    makeAdmin({ aal: "aal2" });
+    let acct = { ...ACCOUNT, profile: { ...ACCOUNT.profile, verified: false, completed_orders: 12 }, verification: null };
+    fake.adminRpc.admin_get_account = () => acct;
+    fake.adminRpc.admin_verify = vi.fn(a => {
+      acct = { ...acct, profile: { ...acct.profile, verified: true }, verification: { council: a.council, proof: a.proof, seen_on: a.seen_on, notes: a.notes } };
+      return { changed: true, reason: `Council registration seen: ${a.council} · ${a.proof} · 12 Dec 2026` };
+    });
+    fake.adminRpc.admin_unverify = vi.fn(() => { acct = { ...acct, profile: { ...acct.profile, verified: false }, verification: null }; return { changed: true }; });
+    fake.adminRpc.admin_reset_order_count = vi.fn(() => ({ changed: true, was: 12 }));
+    const u = await renderSignedIn();
+    await openAccountTab(u);
+    await u.click(await screen.findByRole("button", { name: /^Admin\b/ }));
+    await u.click(await screen.findByRole("button", { name: "Accounts" }));
+    expect(screen.getByRole("button", { name: "Verified 12+ months ago" })).toBeTruthy();
+    await u.click(await screen.findByRole("button", { name: "Nell's Kitchen, Seller, open details" }));
+    expect(await screen.findByText("Not verified")).toBeTruthy();
+    expect(screen.getByText("12")).toBeTruthy();
+
+    await u.click(screen.getByRole("button", { name: "Verify" }));
+    const dialog = await screen.findByRole("dialog", { name: "Verify Nell's Kitchen?" });
+    const go = within(dialog).getByRole("button", { name: "Verify" });
+    expect(go.disabled).toBe(true);
+    await u.type(within(dialog).getByLabelText("Council (required)"), "City of Subiaco");
+    expect(go.disabled).toBe(true); // proof still missing
+    await u.click(within(dialog).getByRole("button", { name: "Notification receipt" }));
+    const date = within(dialog).getByLabelText("Date seen (required)");
+    expect(date.getAttribute("max")).toBe(date.value); // defaults to today, nothing later
+    fireEvent.change(date, { target: { value: "2099-01-01" } });
+    expect(go.disabled).toBe(true);
+    expect(within(dialog).getByText("Choose today or an earlier date")).toBeTruthy();
+    fireEvent.change(date, { target: { value: "2026-12-12" } });
+    await u.click(go);
+    expect(fake.adminRpc.admin_verify).toHaveBeenCalledWith({ target: "seller-near", council: "City of Subiaco", proof: "Notification receipt", seen_on: "2026-12-12", notes: null });
+    expect(await screen.findByText(/Verified 12 Dec 2026 · City of Subiaco/)).toBeTruthy();
+
+    await u.click(screen.getByRole("button", { name: "Unverify" }));
+    const un = await screen.findByRole("dialog", { name: "Remove Nell's Kitchen's Verified badge?" });
+    expect(within(un).queryByLabelText("Details (optional)")).toBeNull();
+    await u.click(within(un).getByRole("button", { name: "Proof expired" }));
+    await u.click(within(un).getByRole("button", { name: "Unverify" }));
+    expect(fake.adminRpc.admin_unverify).toHaveBeenCalledWith({ target: "seller-near", reason: "Proof expired" });
+
+    await u.click(await screen.findByRole("button", { name: "Reset order count" }));
+    const rs = await screen.findByRole("dialog", { name: "Reset Nell's Kitchen's order count?" });
+    const rgo = within(rs).getByRole("button", { name: "Reset order count" });
+    expect(rgo.disabled).toBe(true);
+    await u.click(within(rs).getByRole("button", { name: "Fake or self-placed orders" }));
+    await u.click(rgo);
+    expect(fake.adminRpc.admin_reset_order_count).toHaveBeenCalledWith({ target: "seller-near", reason: "Fake or self-placed orders" });
+  }, 30000);
 
   test("deleting an account needs the name typed", async () => {
     makeAdmin({ aal: "aal2" });

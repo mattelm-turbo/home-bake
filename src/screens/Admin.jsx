@@ -11,7 +11,7 @@ import { supabase } from "../supabaseClient";
 import { t } from "../theme.js";
 
 const TABS = [["overview", "Overview"], ["accounts", "Accounts"], ["orders", "Orders"], ["moderation", "Moderation"], ["deletions", "Deletions"], ["log", "Log"]];
-const ACCOUNT_CHIPS = [["all", "All"], ["sellers", "Sellers"], ["buyers", "Buyers"], ["suspended", "Suspended"], ["hidden", "Shop hidden"], ["paused", "Paused"]];
+const ACCOUNT_CHIPS = [["all", "All"], ["sellers", "Sellers"], ["buyers", "Buyers"], ["suspended", "Suspended"], ["hidden", "Shop hidden"], ["paused", "Paused"], ["verified", "Verified"], ["verified_old", "Verified 12+ months ago"]];
 const ORDER_CHIPS = [["open", "Open"], ["stuck", "Stuck"], ["disputed", "Disputed"], ["all", "All"], ["completed", "Completed"], ["cancelled", "Cancelled"]];
 const RED = "#b91c1c";
 const tap = { minHeight: 44 };
@@ -36,6 +36,8 @@ const REASONS = {
   cancel_order: ["Buyer asked us to cancel", "Seller can't fulfil it", "Order stuck with no response", "Fraud or payment problem"],
   remove_review: ["Abusive or offensive language", "Personal details in review", "Not about the order", "Spam"],
   delete_account: ["User asked to delete their account"],
+  unverify: ["Proof expired", "Proof not valid", "Verified by mistake"],
+  reset_order_count: ["Fake or self-placed orders", "Order count manipulation", "Confirmed fraud"],
 };
 
 // Runs an admin function and turns its errors into a short message.
@@ -178,7 +180,7 @@ function Confirm({ c, onClose, onDone }) {
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const reason = (pick + (note.trim() ? `: ${note.trim()}` : "")).slice(0, 500);
+  const reason = c.noNote ? pick : (pick + (note.trim() ? `: ${note.trim()}` : "")).slice(0, 500);
   const nameOk = !c.typeName || typed.trim().toLocaleLowerCase() === c.typeName.trim().toLocaleLowerCase();
   const msgOk = !c.message || (msg.trim().length > 0 && msg.trim().length <= 1000);
   const ready = pick && nameOk && msgOk && !busy;
@@ -206,8 +208,10 @@ function Confirm({ c, onClose, onDone }) {
         {REASONS[c.kind].map(r => <button key={r} type="button" aria-pressed={pick === r} onClick={() => setPick(r)} style={{ ...s.btnS(pick === r), ...tap }}>{r}</button>)}
       </div>
     </fieldset>
-    <label htmlFor="admin-note" style={{ fontSize: 12, fontWeight: 600, display: "block", margin: "12px 0 4px" }}>{c.message ? "Internal notes (optional, never sent)" : "Details (optional)"}</label>
-    <textarea id="admin-note" style={s.ta} maxLength={400} value={note} onChange={e => setNote(e.target.value)} />
+    {!c.noNote && <>
+      <label htmlFor="admin-note" style={{ fontSize: 12, fontWeight: 600, display: "block", margin: "12px 0 4px" }}>{c.message ? "Internal notes (optional, never sent)" : "Details (optional)"}</label>
+      <textarea id="admin-note" style={s.ta} maxLength={400} value={note} onChange={e => setNote(e.target.value)} />
+    </>}
     {c.typeName && <>
       <label htmlFor="admin-typed" style={{ fontSize: 12, fontWeight: 600, display: "block", margin: "12px 0 4px" }}>Type <b>{c.typeName}</b> to confirm</label>
       <input id="admin-typed" style={s.inp} value={typed} onChange={e => setTyped(e.target.value)} autoComplete="off" aria-describedby="admin-typed-hint" />
@@ -216,6 +220,47 @@ function Confirm({ c, onClose, onDone }) {
     {err && <div role="alert" style={{ color: RED, fontSize: 13, marginTop: 10 }}>{err}</div>}
     <button type="button" disabled={!ready} onClick={go}
       style={{ ...s.btn(true), ...tap, marginTop: 14, background: RED, opacity: ready ? 1 : 0.45, cursor: ready ? "pointer" : "not-allowed" }}>{busy ? "Working…" : c.button}</button>
+  </Sheet>;
+}
+
+// Verify sheet (tiers spec B6): council, proof seen and date seen are required; the server
+// builds the audit reason ("Council registration seen: City of Subiaco · Notification receipt · 12 Dec 2026").
+const PROOFS = ["Registration certificate", "Notification receipt", "Email from council"];
+const todayISO = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+function VerifyForm({ c, onClose, onDone }) {
+  const { s } = useContext(AppCtx);
+  const [council, setCouncil] = useState("");
+  const [proof, setProof] = useState("");
+  const [seen, setSeen] = useState(todayISO());
+  const [notes, setNotes] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const dateOk = /^\d{4}-\d{2}-\d{2}$/.test(seen) && seen <= todayISO();
+  const ready = council.trim().length >= 2 && proof && dateOk && !busy;
+  async function go() {
+    if (!ready) return;
+    setBusy(true); setErr("");
+    try { const res = await c.run({ council: council.trim(), proof, seen_on: seen, notes: notes.trim() || null }); onDone(c, res?.reason, res); }
+    catch (e) { setErr(e.message || "Something went wrong"); setBusy(false); }
+  }
+  return <Sheet title={c.title} onClose={onClose} z={240}>
+    <div style={{ fontSize: 14, lineHeight: 1.5, marginBottom: 12 }}>{c.consequence}</div>
+    <label htmlFor="verify-council" style={{ fontSize: 12, fontWeight: 600, display: "block", marginBottom: 4 }}>Council (required)</label>
+    <input id="verify-council" style={s.inp} maxLength={100} placeholder="e.g. City of Subiaco" value={council} onChange={e => setCouncil(e.target.value)} />
+    <fieldset style={{ border: "none", padding: 0, margin: "12px 0 0" }}>
+      <legend style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Proof seen (required)</legend>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+        {PROOFS.map(p => <button key={p} type="button" aria-pressed={proof === p} onClick={() => setProof(p)} style={{ ...s.btnS(proof === p), ...tap }}>{p}</button>)}
+      </div>
+    </fieldset>
+    <label htmlFor="verify-date" style={{ fontSize: 12, fontWeight: 600, display: "block", margin: "12px 0 4px" }}>Date seen (required)</label>
+    <input id="verify-date" type="date" style={s.inp} max={todayISO()} value={seen} onChange={e => setSeen(e.target.value)} aria-describedby="verify-date-hint" />
+    <div id="verify-date-hint" aria-live="polite" style={{ fontSize: 12, color: RED, minHeight: 16, marginTop: 4 }}>{seen && !dateOk ? "Choose today or an earlier date" : ""}</div>
+    <label htmlFor="verify-notes" style={{ fontSize: 12, fontWeight: 600, display: "block", margin: "8px 0 4px" }}>Notes (optional, admins only)</label>
+    <textarea id="verify-notes" style={s.ta} maxLength={500} value={notes} onChange={e => setNotes(e.target.value)} />
+    {err && <div role="alert" style={{ color: RED, fontSize: 13, marginTop: 10 }}>{err}</div>}
+    <button type="button" disabled={!ready} onClick={go}
+      style={{ ...s.btn(true), ...tap, marginTop: 14, opacity: ready ? 1 : 0.45, cursor: ready ? "pointer" : "not-allowed" }}>{busy ? "Working…" : c.button}</button>
   </Sheet>;
 }
 
@@ -471,6 +516,14 @@ function AccountSheet({ id, onClose, ask, openOrder, showLog, version }) {
       : { kind: "hide_shop", title: `Hide ${name}'s shop?`, consequence: "Buyers can't find or order from it. The seller can still sign in and finish open orders.", button: "Hide shop",
           run: reason => rpc("admin_set_shop_hidden", { target: id, hidden: true, reason }),
           undo: reason => rpc("admin_set_shop_hidden", { target: id, hidden: false, reason: `Undo: ${reason}` }) }),
+    p.is_seller && (p.verified
+      ? { kind: "unverify", noNote: true, title: `Remove ${name}'s Verified badge?`, consequence: "Buyers stop seeing the Verified badge. The verification details are removed; the log keeps them.", button: "Unverify",
+          run: reason => rpc("admin_unverify", { target: id, reason }) }
+      : { kind: "verify", form: "verify", title: `Verify ${name}?`, consequence: "Buyers see the Verified badge. Council, proof and notes are for admins only.", button: "Verify",
+          run: f => rpc("admin_verify", { target: id, council: f.council, proof: f.proof, seen_on: f.seen_on, notes: f.notes }) }),
+    p.is_seller && p.completed_orders > 0 && { kind: "reset_order_count", title: `Reset ${name}'s order count?`,
+      consequence: `Their count goes from ${p.completed_orders} to 0 and only orders completed from now on count. Their tier badge goes with it. Use this for fraud.`, button: "Reset order count",
+      run: reason => rpc("admin_reset_order_count", { target: id, reason }) },
     d.deletion_requested_at && { kind: "delete_account", title: `Delete ${name}'s account?`, typeName: name,
       consequence: "This can't be undone. Their open orders are cancelled and the other person is emailed; past orders stay with the other person as \"Deleted user\".", button: "Delete account",
       run: reason => invoke("delete-account", { user_id: id, confirm: true, reason }), closes: true },
@@ -494,10 +547,14 @@ function AccountSheet({ id, onClose, ask, openOrder, showLog, version }) {
         <Line k="Address" v={[p.address, p.suburb, p.state, p.postcode].filter(Boolean).join(", ") || "—"} />
         <Line k="Joined" v={fmtDate(p.created_at)} />
         <Line k="Council rules" v={p.council_declared_at ? `Declared ${fmtDate(p.council_declared_at)}` : "Not declared"} />
+        {p.is_seller && <Line k="Verified" v={p.verified ? (d.verification ? `Verified ${fmtDate(d.verification.seen_on)} · ${d.verification.council}` : "Verified (no details on file)") : "Not verified"} />}
+        {p.verified && d.verification && <Line k="Proof seen" v={d.verification.proof} />}
+        {p.verified && d.verification?.notes && <Line k="Notes" v={d.verification.notes} />}
+        {p.is_seller && <Line k="Completed orders" v={`${p.completed_orders ?? 0}${p.count_reset_at ? ` (reset ${fmtDate(p.count_reset_at)})` : ""}`} />}
       </div>
       {actions.length > 0 && <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
         {actions.map(a => <button key={a.kind} type="button" onClick={() => ask(a)}
-          style={{ ...s.btnS(false), ...tap, color: ["suspend", "hide_shop", "delete_account"].includes(a.kind) ? RED : t.acc }}>{a.button}</button>)}
+          style={{ ...s.btnS(false), ...tap, color: ["suspend", "hide_shop", "delete_account", "unverify", "reset_order_count"].includes(a.kind) ? RED : t.acc }}>{a.button}</button>)}
       </div>}
       {p.is_admin && <div style={{ fontSize: 12, color: t.mut, marginTop: 8 }}>Admin accounts can't be changed from here.</div>}
       <LastAction a={d.last_action_by_you} />
@@ -656,7 +713,9 @@ export default function Admin() {
       showLog={tg => { setAccount(null); setLogTarget(tg); go("log"); }} version={version} />}
     {order && <OrderSheet id={order} onClose={() => setOrder(null)} ask={setConfirm} openAccount={id => { setOrder(null); setAccount(id); }}
       showLog={tg => { setOrder(null); setLogTarget(tg); go("log"); }} version={version} />}
-    {confirm && <Confirm c={confirm} onClose={() => setConfirm(null)} onDone={done} />}
+    {confirm && (confirm.form === "verify"
+      ? <VerifyForm c={confirm} onClose={() => setConfirm(null)} onDone={done} />
+      : <Confirm c={confirm} onClose={() => setConfirm(null)} onDone={done} />)}
     {undo && <div role="status" style={{ position: "fixed", left: 16, right: 16, top: "calc(12px + env(safe-area-inset-top, 0px))", zIndex: 260, background: "#1c1917", color: "#fff", borderRadius: 12, padding: "8px 8px 8px 14px", display: "flex", alignItems: "center", gap: 8, maxWidth: 560, margin: "0 auto" }}>
       <div style={{ flex: 1, fontSize: 14 }}>{undo.text}</div>
       <button type="button" onClick={runUndo} style={{ ...tap, background: "none", border: "1.5px solid #fff", color: "#fff", borderRadius: 8, padding: "0 14px", fontWeight: 600, cursor: "pointer" }}>Undo</button>

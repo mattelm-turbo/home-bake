@@ -33,7 +33,7 @@ export function createFakeSupabase(initial = {}) {
           (["order_items", "disputes"].includes(st.table) && st.op !== "select")) {
         return { data: null, error: { code: "42501", message: `permission denied for table ${st.table}` } };
       }
-      const match = r => st.filters.every(([k, v, kind]) => kind === "in" ? v.includes(r[k]) : r[k] === v);
+      const match = r => st.filters.every(([k, v, kind]) => kind === "in" ? v.includes(r[k]) : kind === "is" ? (v === null ? r[k] == null : r[k] === v) : r[k] === v);
       if (st.op === "insert") {
         const items = (Array.isArray(st.payload) ? st.payload : [st.payload]).map(p => ({ id: `id-${nextId++}`, created_at: new Date().toISOString(), active: true, ...p }));
         rows.push(...items);
@@ -79,6 +79,7 @@ export function createFakeSupabase(initial = {}) {
       delete() { st.op = "delete"; return b; },
       eq(k, v) { st.filters.push([k, v]); return b; },
       in(k, v) { st.filters.push([k, v, "in"]); return b; },
+      is(k, v) { st.filters.push([k, v, "is"]); return b; },
       or() { return b; }, order() { return b; },
       single() { st.single = true; return b; },
       maybeSingle() { st.maybe = true; return b; },
@@ -198,6 +199,12 @@ export function createFakeSupabase(initial = {}) {
           const h = adminRpc[name];
           if (!h) return { data: null, error: { message: `unknown rpc ${name}` } };
           try { return { data: h(args), error: null }; } catch (e) { return rpcErr("22023", e.message); }
+        }
+        // 20261214000300: the seller's one-time tier toast (returns the level once, then null).
+        if (name === "take_tier_toast") {
+          const me = session && db.profiles.find(p => p.id === session.user.id);
+          const v = me?.tier_toast ?? null; if (me) me.tier_toast = null;
+          return { data: v, error: null };
         }
         if (name === "place_order") return placeOrder(args);
         if (name === "set_order_status") return setOrderStatus(args);

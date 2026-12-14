@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { kitchenTier } from "./badges.js";
 
 const VERIFIED = { key: "verified", label: "Verified", bg: "#dbeafe", fg: "#1e3a8a",
-  about: "HomeBaked has seen this kitchen's council registration." };
+  about: "HomeBaked has seen this baker's council registration or notification. We don't inspect kitchens." };
 const tierAbout = tier => `This kitchen has completed ${tier.min.toLocaleString("en-AU")}+ orders on HomeBaked.`;
 
 // Shared state for a kitchen's badges: which one's meaning is showing. Esc hides it.
