@@ -11,8 +11,15 @@ describe("tier card borders (owner decision B)", () => {
     expect(st.border).toBe("2px solid transparent");
     expect(st.background).toContain("linear-gradient(135deg,#cbd5e1,#64748b 50%,#cbd5e1) border-box");
   });
-  test("Gold and Platinum keep a solid 2px border", () => {
+  test("Gold keeps a solid 2px border", () => {
     expect(tierCardStyle(tierFor(100))).toEqual({ border: "2px solid #d4a017" });
-    expect(tierCardStyle(tierFor(1000))).toEqual({ border: "2px solid #7c6cf0" });
+  });
+  test("Diamond (1000+) has its own lighter, icy gradient border", () => {
+    const d = tierFor(1000);
+    expect(d.label).toBe("Diamond baker");
+    const st = tierCardStyle(d);
+    expect(st.border).toBe("2px solid transparent");
+    expect(st.background).toContain("linear-gradient(135deg,#e0f2fe,#93c5fd 35%,#c4b5fd 65%,#e0f2fe) border-box");
+    expect(st.background).not.toBe(tierCardStyle(tierFor(10)).background);
   });
 });

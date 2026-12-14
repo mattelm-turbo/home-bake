@@ -1215,7 +1215,7 @@ describe("baker badges (preview from the database)", () => {
   test("a kitchen with no completed orders shows no tier badge", async () => {
     seed();
     await renderSignedIn();
-    expect(screen.queryByRole("button", { name: /^(Bronze|Silver|Gold|Platinum) baker$/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(Bronze|Silver|Gold|Diamond) baker$/ })).toBeNull();
   }, 20000);
 });
 
