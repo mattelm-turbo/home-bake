@@ -420,7 +420,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
                   const{ok}=await updateOrderStatus(supabase,{order:o,status:st.status,sellerId:session.user.id});
                   if(!ok){showError("Couldn't update the order — please try again");loadOrders();return;}
                   loadOrders();showToast(`Order ${st.status}`);
-                }} style={{padding:"6px 12px",borderRadius:20,fontSize:12,fontWeight:600,border:"none",cursor:"pointer",background:st.bg,color:st.fg}}>{st.label}</button>)}
+                }} style={{minHeight:44,padding:"10px 14px",borderRadius:22,fontSize:13,fontWeight:600,border:"none",cursor:"pointer",background:st.bg,color:st.fg}}>{st.label}</button>)}
               </div>
             </div>}
             {o.status==="disputed"&&<div style={{marginTop:8,padding:12,background:"#fef2f2",borderRadius:t.rs}}>
@@ -431,13 +431,13 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
                   const{ok}=await resolveDispute(supabase,{order:o,sellerId:session.user.id,outcome:"resolved"});
                   if(!ok){showError("Couldn't update the order — please try again");loadOrders();return;}
                   loadOrders();showToast("Dispute resolved");
-                }} style={{padding:"6px 12px",borderRadius:20,fontSize:12,fontWeight:600,border:"none",cursor:"pointer",background:t.okBg,color:"#166534"}}>✅ Mark Resolved</button>
+                }} style={{minHeight:44,padding:"10px 14px",borderRadius:22,fontSize:13,fontWeight:600,border:"none",cursor:"pointer",background:t.okBg,color:"#166534"}}>✅ Mark Resolved</button>
                 <button onClick={async()=>{
                   const{ok}=await resolveDispute(supabase,{order:o,sellerId:session.user.id,outcome:"refund"});
                   if(!ok){showError("Couldn't update the order — please try again");loadOrders();return;}
                   loadOrders();showToast("Refund offered");
-                }} style={{padding:"6px 12px",borderRadius:20,fontSize:12,fontWeight:600,border:"none",cursor:"pointer",background:"#dbeafe",color:"#1e40af"}}>💰 Offer Refund</button>
-                <button onClick={()=>setActiveOrder(o)} style={{padding:"6px 12px",borderRadius:20,fontSize:12,fontWeight:600,border:"none",cursor:"pointer",background:t.card,color:t.acc,boxShadow:`inset 0 0 0 1.5px ${t.bdr}`}}>💬 Message Buyer</button>
+                }} style={{minHeight:44,padding:"10px 14px",borderRadius:22,fontSize:13,fontWeight:600,border:"none",cursor:"pointer",background:"#dbeafe",color:"#1e40af"}}>💰 Offer Refund</button>
+                <button onClick={()=>setActiveOrder(o)} style={{minHeight:44,padding:"10px 14px",borderRadius:22,fontSize:13,fontWeight:600,border:"none",cursor:"pointer",background:t.card,color:t.acc,boxShadow:`inset 0 0 0 1.5px ${t.bdr}`}}>💬 Message Buyer</button>
               </div>
             </div>}
             <div style={{fontSize:10,color:t.mut,marginTop:6}}>{new Date(o.created_at).toLocaleString("en-AU",{day:"numeric",month:"short",year:"numeric",hour:"numeric",minute:"2-digit"})}</div>

@@ -316,6 +316,9 @@ describe("seller order actions (items 4, 10, 21)", () => {
     seed({ orders: [sale("pending")] });
     const u = await renderSignedIn(nearSeller);
     await openSelling(u);
+    for (const name of ["✓ Confirm", "✕ Cancel"]) {
+      expect((await screen.findByRole("button", { name })).style.minHeight).toBe("44px"); // Product P2: 44px targets
+    }
     await u.click(await screen.findByRole("button", { name: "✓ Confirm" }));
     await screen.findByText(/Order confirmed/);
     expect(fake.db.orders[0].status).toBe("confirmed");
