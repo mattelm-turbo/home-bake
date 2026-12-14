@@ -35,7 +35,7 @@ export const DELETION_ALERTS_PER_DAY = 3;
 
 export type PrefKey = "email_new_order" | "email_order_update" | "email_new_message" | "email_dispute";
 export type Order = {
-  id: string; buyer_id: string; seller_id: string; method: string; status: string; total: number;
+  id: string; buyer_id: string; seller_id: string; method: string; status: string; total: number; delivery_fee?: number;
   items: { item_name: string; quantity: number }[];
   // Order timing. The notes text never reaches this function (Security: notes stay in-app);
   // only whether there is one.
@@ -142,8 +142,8 @@ export function createHandler({
       const seller = await db.getProfile(order.seller_id);
       const lines = order.items.map(i => ({ name: i.item_name, qty: i.quantity }));
       return [
-        { key: `new_order:${order.id}:seller`, userId: order.seller_id, pref: "email_new_order", email: newOrderSellerEmail(appUrl, { lines, method: order.method, total: order.total, fulfilDate: order.fulfil_date, fulfilWindow: order.fulfil_window, hasNotes: !!order.has_notes }) },
-        { key: `new_order:${order.id}:buyer`, userId: order.buyer_id, pref: "email_order_update", email: orderReceivedBuyerEmail(appUrl, { sellerName: seller?.name || "your baker", lines, method: order.method, total: order.total, fulfilDate: order.fulfil_date, fulfilWindow: order.fulfil_window, hasNotes: !!order.has_notes }) },
+        { key: `new_order:${order.id}:seller`, userId: order.seller_id, pref: "email_new_order", email: newOrderSellerEmail(appUrl, { lines, method: order.method, deliveryFee: order.delivery_fee, total: order.total, fulfilDate: order.fulfil_date, fulfilWindow: order.fulfil_window, hasNotes: !!order.has_notes }) },
+        { key: `new_order:${order.id}:buyer`, userId: order.buyer_id, pref: "email_order_update", email: orderReceivedBuyerEmail(appUrl, { deliveryFee: order.delivery_fee, sellerName: seller?.name || "your baker", lines, method: order.method, total: order.total, fulfilDate: order.fulfil_date, fulfilWindow: order.fulfil_window, hasNotes: !!order.has_notes }) },
       ];
     },
 

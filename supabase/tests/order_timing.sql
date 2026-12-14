@@ -217,7 +217,7 @@ insert into t_checks select 'admin Stuck flags open orders whose date has passed
   and not public.admin_order_stuck('completed', now(), (now() at time zone 'Australia/Perth')::date - 1)
   and not public.admin_order_stuck('confirmed', now(), (now() at time zone 'Australia/Perth')::date);
 insert into t_checks select 'place_order is not callable signed out',
-  not has_function_privilege('anon', 'public.place_order(jsonb,text,text,uuid,jsonb)', 'execute');
+  not has_function_privilege('anon', 'public.place_order(jsonb,text,text,uuid,jsonb,jsonb)', 'execute');
 
 do $$
 declare failed text; n int;

@@ -7,7 +7,7 @@ import { vi } from "vitest";
 // Selecting "*" or a private column (email, phone, address...) is a permission error.
 export const PUBLIC_PROFILE_COLUMNS = ["id", "name", "handle", "suburb", "state", "bio", "avatar_emoji", "avatar_url",
   "delivery", "pickup", "verified", "created_at", "shop_image_url", "lat", "lng", "cuisine", "shop_hidden", "orders_paused",
-  "notice_days", "bake_days", "completed_orders"];
+  "notice_days", "bake_days", "completed_orders", "delivery_fee", "delivery_radius_km", "daily_limit"];
 // Top-level columns of a select string, ignoring embedded relations like menu_items(*).
 const topLevelColumns = sel => (sel || "*").replace(/[\w!]+\([^)]*\)/g, "").split(",").map(c => c.trim()).filter(Boolean);
 
@@ -89,16 +89,19 @@ export function createFakeSupabase(initial = {}) {
   }
 
   // Mirrors public.place_order (supabase/migrations/20261203000400_place_order.sql): names,
-  // prices and sellers come from menu_items, one order per baker, $8.50 per delivery order,
+  // prices and sellers come from menu_items, one order per baker, each kitchen's own delivery fee
+  // (20261214000400: fee, radius and daily limit),
   // all or nothing, a repeated idempotency_key returns the orders already placed, no
   // ordering from your own shop, and at most 10 orders per buyer per hour (S-1, S-2).
-  function placeOrder({ items, method, delivery_address, idempotency_key, fulfil = null }) {
+  function placeOrder({ items, method, delivery_address, idempotency_key, fulfil = null, delivery = null }) {
     if (!session) return { data: null, error: { code: "28000", message: "sign in required" } };
     const fail = message => ({ data: null, error: { code: "22023", message } });
     const summary = o => ({ order_id: o.id, seller_id: o.seller_id, total: o.total });
     if (!["pickup", "delivery"].includes(method)) return fail("method must be pickup or delivery");
     const addr = method === "delivery" ? (delivery_address || "").trim() : "";
     if (method === "delivery" && !addr) return fail("a delivery address is required");
+    if (method === "delivery" && (!delivery || typeof delivery.lat !== "number" || typeof delivery.lng !== "number"
+      || !(delivery.suburb || "").trim() || delivery.lat < -45 || delivery.lat > -9 || delivery.lng < 112 || delivery.lng > 155)) return fail("Choose your suburb for delivery");
     if (!Array.isArray(items) || !items.length) return fail("items must be a list of 1 to 100 lines");
     if (items.some(l => !Number.isInteger(l.qty) || l.qty < 1 || l.qty > 99)) return fail("each line needs a menu_item_id and a qty from 1 to 99");
     const menu = items.map(l => db.menu_items.find(m => m.id === l.menu_item_id));
@@ -123,12 +126,32 @@ export function createFakeSupabase(initial = {}) {
         if (!f || !/^\d{4}-\d{2}-\d{2}$/.test(f.date || "")) return fail(`Choose a date for ${nameOf(id)}`);
         if (!["morning", "afternoon", "evening"].includes(f.window)) return fail(`Choose a time for ${nameOf(id)}`);
         if ((f.notes || "").trim().length > 300) return fail(`Notes for ${nameOf(id)} can be up to 300 characters`);
+        const k = db.profiles.find(p => p.id === id) || {};
+        if (k.daily_limit != null && db.orders.filter(o => o.seller_id === id && o.fulfil_date === f.date && o.status !== "cancelled").length >= k.daily_limit)
+          return fail(`${nameOf(id)} is fully booked on ${f.date}. Please choose another date.`);
+      }
+    }
+    const kmOf = k => {
+      if (k.lat == null || k.lng == null) return null;
+      const r = x => x * Math.PI / 180, a = Math.sin(r(delivery.lat - k.lat) / 2) ** 2 + Math.cos(r(k.lat)) * Math.cos(r(delivery.lat)) * Math.sin(r(delivery.lng - k.lng) / 2) ** 2;
+      return Math.round(6371 * 2 * Math.asin(Math.sqrt(a)) * 10) / 10;
+    };
+    const feeFor = {}, kmFor = {};
+    if (method === "delivery") {
+      for (const id of sellers) {
+        const k = db.profiles.find(p => p.id === id) || {};
+        if (!k.delivery) return fail(`${nameOf(id)} doesn't offer delivery. Choose Pickup or remove their items.`);
+        kmFor[id] = kmOf(k);
+        const radius = k.delivery_radius_km ?? 15;
+        if (kmFor[id] != null && kmFor[id] > radius) return fail(`${nameOf(id)} doesn't deliver to ${delivery.suburb.trim()} (delivers within ${radius} km). Choose Pickup or remove their items.`);
+        feeFor[id] = Number(k.delivery_fee ?? 8.5);
       }
     }
     const placed = sellers.map(sellerId => {
       const order = { id: `id-${nextId++}`, created_at: new Date().toISOString(), buyer_id: session.user.id, seller_id: sellerId,
         method, delivery_address: addr, status: "pending", notes: (fulfil?.[sellerId]?.notes || "").trim(), idempotency_key: idempotency_key ?? null, total: 0,
-        fulfil_date: fulfil?.[sellerId]?.date ?? null, fulfil_window: fulfil?.[sellerId]?.window ?? null };
+        fulfil_date: fulfil?.[sellerId]?.date ?? null, fulfil_window: fulfil?.[sellerId]?.window ?? null,
+        delivery_fee: feeFor[sellerId] ?? 0, delivery_suburb: method === "delivery" ? delivery.suburb.trim() : null, delivery_km: kmFor[sellerId] ?? null };
       const lines = {};
       items.forEach((l, i) => {
         const m = menu[i];
@@ -137,7 +160,7 @@ export function createFakeSupabase(initial = {}) {
         lines[m.id].quantity += l.qty;
       });
       const rows = Object.values(lines);
-      order.total = Math.round((rows.reduce((t, r) => t + r.quantity * r.unit_price, 0) + (method === "delivery" ? 8.5 : 0)) * 100) / 100;
+      order.total = Math.round((rows.reduce((t, r) => t + r.quantity * r.unit_price, 0) + order.delivery_fee) * 100) / 100;
       db.orders.push(order);
       db.order_items.push(...rows);
       return order;
@@ -207,6 +230,19 @@ export function createFakeSupabase(initial = {}) {
           return { data: v, error: null };
         }
         if (name === "place_order") return placeOrder(args);
+        // 20261214000400: dates (today to +21) on which a kitchen has reached its daily limit.
+        if (name === "kitchen_full_dates") {
+          const out = {};
+          for (const id of (args?.kitchens || []).slice(0, 20)) {
+            const k = db.profiles.find(p => p.id === id);
+            if (!k || k.daily_limit == null) continue;
+            const counts = {};
+            db.orders.filter(o => o.seller_id === id && o.fulfil_date && o.status !== "cancelled").forEach(o => { counts[o.fulfil_date] = (counts[o.fulfil_date] || 0) + 1; });
+            const full = Object.keys(counts).filter(d => counts[d] >= k.daily_limit).sort();
+            if (full.length) out[id] = full;
+          }
+          return { data: out, error: null };
+        }
         if (name === "set_order_status") return setOrderStatus(args);
         if (name === "report_issue") return reportIssue(args);
         if (name === "resolve_dispute") return resolveDispute(args);

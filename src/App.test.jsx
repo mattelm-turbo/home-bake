@@ -2,6 +2,7 @@ import { describe, test, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, act, within, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createFakeSupabase } from "./test/fakeSupabase";
+import { fmtDate, validDates } from "./lib/timing.js";
 
 // App.jsx imports this module; swap in a fresh in-memory fake per test.
 let fake;
@@ -150,7 +151,8 @@ describe("ordering", () => {
     const u = await renderSignedIn();
     await addLamingtonAndOpenCart(u);
     const real = fake.client.rpc.getMockImplementation();
-    fake.client.rpc.mockImplementationOnce(async () => ({ data: null, error: { message: "network timeout" } }));
+    // Fail only the place_order call (the cart also asks for fully booked dates).
+    fake.client.rpc.mockImplementation(async (name, args) => name === "place_order" ? ({ data: null, error: { message: "network timeout" } }) : real(name, args));
     vi.spyOn(console, "error").mockImplementation(() => {});
     await pickTimes(u); await u.click(screen.getByRole("button", { name: /Place Order/ }));
     expect(await screen.findByText(/Couldn't place your order/)).toBeTruthy();
@@ -1249,6 +1251,82 @@ describe("accessibility batch (A-series)", () => {
     await u.click(await screen.findByRole("button", { name: /^\s*Profile$/ }));
     expect((await screen.findByLabelText("State")).tagName).toBe("SELECT");
   }, 20000);
+});
+
+describe("delivery fee, radius and daily limit (delivery spec)", () => {
+  test("a kitchen's own fee is charged once, and the buyer's suburb goes to place_order", async () => {
+    seed({ profiles: [buyer, { ...nearSeller, delivery_fee: 6, delivery_radius_km: 10 }, farSeller] });
+    const u = await renderSignedIn();
+    await u.click(screen.getByText("Nell's Kitchen"));
+    expect(await screen.findByText("🚗 Delivery $6.00 · within 10 km")).toBeTruthy();
+    await u.click(await screen.findByRole("button", { name: "+ Add" }));
+    await waitFor(() => expect(screen.queryByText(/Added Lamington/)).toBeNull(), { timeout: 3000 });
+    await u.click(screen.getByRole("button", { name: /Order \(1\)/ }));
+    await u.click(await screen.findByRole("button", { name: /Delivery \+\$6\.00/ }));
+    await u.type(screen.getByPlaceholderText("Delivery address..."), "9 Oven Rd");
+    await pickTimes(u); await u.click(screen.getByRole("button", { name: /Place Order · \$12\.00/ }));
+    expect(await screen.findByText("Order Placed")).toBeTruthy();
+    expect(fake.writes("rpc:place_order")[0].payload.delivery).toEqual({ suburb: "Perth", lat: PERTH.lat, lng: PERTH.lng });
+    expect(fake.db.orders[0]).toMatchObject({ total: 12, delivery_fee: 6, delivery_suburb: "Perth" });
+  }, 15000);
+
+  test("free delivery shows as Free on the shop and in the cart", async () => {
+    seed({ profiles: [buyer, { ...nearSeller, delivery_fee: 0 }, farSeller] });
+    const u = await renderSignedIn();
+    await addLamingtonAndOpenCart(u);
+    await u.click(await screen.findByRole("button", { name: /Delivery · Free/ }));
+    expect(screen.getByText("Free")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Place Order · \$6\.00/ })).toBeTruthy();
+  }, 15000);
+
+  test("a kitchen out of range is named, and Place Order stays off until it's fixed", async () => {
+    // About 9 km from Perth, with a 5 km radius.
+    seed({ profiles: [buyer, { ...nearSeller, lat: PERTH.lat + 0.08, delivery_radius_km: 5 }, farSeller] });
+    const u = await renderSignedIn();
+    await u.click(screen.getByText("Nell's Kitchen"));
+    expect(await screen.findByText("🚗 Doesn't deliver to Perth")).toBeTruthy();
+    await u.click(await screen.findByRole("button", { name: "+ Add" }));
+    await waitFor(() => expect(screen.queryByText(/Added Lamington/)).toBeNull(), { timeout: 3000 });
+    await u.click(screen.getByRole("button", { name: /Order \(1\)/ }));
+    await u.click(await screen.findByRole("button", { name: /Delivery/ }));
+    expect(screen.getByRole("alert").textContent).toContain("Nell's Kitchen doesn't deliver to Perth (delivers within 5 km). Choose Pickup or remove their items.");
+    await pickTimes(u);
+    expect(screen.getByRole("button", { name: /Place Order/ }).disabled).toBe(true);
+    await u.click(screen.getByRole("button", { name: /Pickup/ }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: /Place Order/ }).disabled).toBe(false);
+  }, 15000);
+
+  test("a date that has reached the kitchen's daily limit is not offered", async () => {
+    const k = { ...nearSeller, daily_limit: 3 };
+    const first = validDates(k)[0];
+    const booked = [1, 2, 3].map(i => ({ id: `o-${i}`, buyer_id: "someone", seller_id: k.id, status: "pending", method: "pickup", fulfil_date: first, created_at: "2026-01-01T00:00:00Z", total: 6 }));
+    seed({ profiles: [buyer, k, farSeller], orders: booked });
+    const u = await renderSignedIn();
+    await addLamingtonAndOpenCart(u);
+    const dates = await screen.findByRole("radiogroup", { name: "Date" });
+    await waitFor(() => expect(within(dates).queryByRole("radio", { name: fmtDate(first) })).toBeNull());
+    expect(within(dates).getByRole("radio", { name: fmtDate(validDates(k)[1]) })).toBeTruthy();
+  }, 15000);
+
+  test("a seller sets their fee, radius and daily limit", async () => {
+    const seller = { ...nearSeller, council_declared_at: "2026-12-01T00:00:00Z" };
+    seed({ profiles: [buyer, seller, farSeller] });
+    const u = await renderSignedIn(seller);
+    await u.click(screen.getAllByRole("button", { name: /Sell/ })[0]);
+    const fee = await screen.findByLabelText("Delivery fee");
+    expect(fee.value).toBe("8.50");
+    await u.clear(fee); await u.type(fee, "6.25"); fee.blur();
+    expect(await screen.findByText("Enter a fee from $0 to $30, in 50c steps.")).toBeTruthy();
+    expect(fake.db.profiles.find(p => p.id === seller.id).delivery_fee).toBeUndefined();
+    await u.clear(fee); await u.type(fee, "6.50{Enter}");
+    await waitFor(() => expect(fake.db.profiles.find(p => p.id === seller.id).delivery_fee).toBe(6.5));
+    await u.click(screen.getByRole("radio", { name: "10 km" }));
+    await waitFor(() => expect(fake.db.profiles.find(p => p.id === seller.id).delivery_radius_km).toBe(10));
+    await u.click(screen.getByRole("radio", { name: "5" }));
+    await waitFor(() => expect(fake.db.profiles.find(p => p.id === seller.id).daily_limit).toBe(5));
+    expect(screen.getByText("Counts orders due on the same day. Cancelled orders don't count.")).toBeTruthy();
+  }, 15000);
 });
 
 describe("tier reached (tiers spec C12-C14)", () => {
