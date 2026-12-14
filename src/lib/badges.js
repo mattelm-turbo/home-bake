@@ -17,12 +17,14 @@ export const badgeSrc = key => `/badges/badge-${key}.png`;
 export const kitchenTier = kitchen => tierFor(kitchen?.completed_orders);
 
 // Card border for a kitchen's tier (owner decision B): Bronze has none,
-// Silver a slate metallic gradient, Diamond a cooler, lighter icy gradient, Gold a solid 2px border.
+// Silver a slate metallic gradient, Gold a light-to-deep gold gradient, Diamond a blue-violet
+// gradient with a soft glow (the only tier with one).
 const metallic = stops => ({ border: "2px solid transparent",
   background: `linear-gradient(${t.card},${t.card}) padding-box, linear-gradient(135deg,${stops}) border-box` });
 export const tierCardStyle = tier => {
   if (!tier || tier.key === "bronze") return {};
   if (tier.key === "silver") return metallic("#cbd5e1,#64748b 50%,#cbd5e1");
+  if (tier.key === "gold") return metallic("#fde68a,#b8860b 50%,#fde68a");
   // Diamond is the top tier: deeper blue-violet and a soft glow (Product P2).
   if (tier.key === "diamond") return { ...metallic("#bae6fd,#3b82f6 35%,#8b5cf6 65%,#bae6fd"), boxShadow: "0 0 0 3px #ede9fe" };
   return { border: `2px solid ${tier.border}` };
