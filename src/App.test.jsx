@@ -1294,6 +1294,19 @@ describe("delivery fee, radius and daily limit (delivery spec)", () => {
     expect(fake.db.orders[0]).toMatchObject({ total: 12, delivery_fee: 6, delivery_suburb: "Perth" });
   }, 15000);
 
+  test("after Change with no area chosen, delivery can't be placed (QA)", async () => {
+    const u = await renderSignedIn();
+    await addLamingtonAndOpenCart(u);
+    await u.click(await screen.findByRole("button", { name: /Delivery \+\$8\.50/ }));
+    await u.type(screen.getByPlaceholderText("Delivery address..."), "9 Oven Rd");
+    await pickTimes(u);
+    await u.click(screen.getAllByRole("button", { name: "Change" }).at(-1));
+    expect(await screen.findByText("No delivery area chosen.")).toBeTruthy();
+    expect(screen.getByText("Choose your area for delivery (tap Change above).")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Place Order/ }).disabled).toBe(true);
+    expect(fake.writes("rpc:place_order")).toHaveLength(0);
+  }, 15000);
+
   test("free delivery shows as Free on the shop and in the cart", async () => {
     seed({ profiles: [buyer, { ...nearSeller, delivery_fee: 0 }, farSeller] });
     const u = await renderSignedIn();
