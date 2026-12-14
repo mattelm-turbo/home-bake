@@ -1,5 +1,5 @@
 -- Baker tiers, step 1: each kitchen's completed-order count, readable by shoppers so the
--- app can show the tier badge (Bronze 1 / Silver 10 / Gold 100 / Platinum 1000).
+-- app can show the tier badge (Bronze 1 / Silver 10 / Gold 100 / Diamond 1000).
 -- Clients can't write it. Keeping it up to date as orders complete comes with the tiers build;
 -- until then it is the backfilled count (and preview values on dev).
 
