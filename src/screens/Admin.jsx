@@ -254,7 +254,7 @@ function VerifyForm({ c, onClose, onDone }) {
       </div>
     </fieldset>
     <label htmlFor="verify-date" style={{ fontSize: 12, fontWeight: 600, display: "block", margin: "12px 0 4px" }}>Date seen (required)</label>
-    <input id="verify-date" type="date" style={s.inp} max={todayISO()} value={seen} onChange={e => setSeen(e.target.value)} aria-describedby="verify-date-hint" />
+    <input id="verify-date" type="date" style={{ ...s.inp, minHeight: 44 }} max={todayISO()} value={seen} onChange={e => setSeen(e.target.value)} aria-describedby="verify-date-hint" />
     <div id="verify-date-hint" aria-live="polite" style={{ fontSize: 12, color: RED, minHeight: 16, marginTop: 4 }}>{seen && !dateOk ? "Choose today or an earlier date" : ""}</div>
     <label htmlFor="verify-notes" style={{ fontSize: 12, fontWeight: 600, display: "block", margin: "8px 0 4px" }}>Notes (optional, admins only)</label>
     <textarea id="verify-notes" style={s.ta} maxLength={500} value={notes} onChange={e => setNotes(e.target.value)} />
@@ -550,7 +550,7 @@ function AccountSheet({ id, onClose, ask, openOrder, showLog, version }) {
         {p.is_seller && <Line k="Verified" v={p.verified ? (d.verification ? `Verified ${fmtDate(d.verification.seen_on)} · ${d.verification.council}` : "Verified (no details on file)") : "Not verified"} />}
         {p.verified && d.verification && <Line k="Proof seen" v={d.verification.proof} />}
         {p.verified && d.verification?.notes && <Line k="Notes" v={d.verification.notes} />}
-        {p.is_seller && <Line k="Completed orders" v={`${p.completed_orders ?? 0}${p.count_reset_at ? ` (reset ${fmtDate(p.count_reset_at)})` : ""}`} />}
+        {p.is_seller && <Line k="Completed orders" v={`${p.completed_orders ?? 0}${p.completed_buyers != null ? ` · from ${p.completed_buyers} ${p.completed_buyers === 1 ? "buyer" : "buyers"}` : ""}${p.count_reset_at ? ` (reset ${fmtDate(p.count_reset_at)})` : ""}`} />}
       </div>
       {actions.length > 0 && <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
         {actions.map(a => <button key={a.kind} type="button" onClick={() => ask(a)}

@@ -19,7 +19,8 @@ describe("tier card borders (owner decision B)", () => {
     expect(d.label).toBe("Diamond baker");
     const st = tierCardStyle(d);
     expect(st.border).toBe("2px solid transparent");
-    expect(st.background).toContain("linear-gradient(135deg,#e0f2fe,#93c5fd 35%,#c4b5fd 65%,#e0f2fe) border-box");
+    expect(st.background).toContain("linear-gradient(135deg,#bae6fd,#3b82f6 35%,#8b5cf6 65%,#bae6fd) border-box");
+    expect(st.boxShadow).toBe("0 0 0 3px #ede9fe");
     expect(st.background).not.toBe(tierCardStyle(tierFor(10)).background);
   });
 });

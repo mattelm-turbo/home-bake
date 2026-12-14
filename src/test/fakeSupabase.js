@@ -2,6 +2,7 @@
 // without a network. Every query is recorded in `calls` so tests can assert on what
 // the app tried to write.
 import { vi } from "vitest";
+import { fmtDate, stateTimezone, todayIn } from "../lib/timing.js";
 
 // Mirrors the column grants on dev/live: the browser may read only these profiles columns.
 // Selecting "*" or a private column (email, phone, address...) is a permission error.
@@ -178,6 +179,11 @@ export function createFakeSupabase(initial = {}) {
     if (!o) return rpcErr("P0002", "order not found");
     if (o.seller_id !== session.user.id) return rpcErr("42501", "only the seller can change this order's status");
     if (!(SELLER_MOVES[o.status] || []).includes(status)) return rpcErr("22023", `status change ${o.status} -> ${status} not allowed`);
+    // 20261214000500 (T-1): not completed before its due date, in the kitchen's timezone.
+    if (status === "completed" && o.fulfil_date) {
+      const k = db.profiles.find(p => p.id === o.seller_id);
+      if (o.fulfil_date > todayIn(stateTimezone(k?.state))) return rpcErr("22023", `This order is due ${fmtDate(o.fulfil_date)}. You can mark it completed from that day.`);
+    }
     o.status = status;
     return { data: { order_id, status }, error: null };
   }
