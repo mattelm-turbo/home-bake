@@ -23,6 +23,7 @@ const metallic = stops => ({ border: "2px solid transparent",
 export const tierCardStyle = tier => {
   if (!tier || tier.key === "bronze") return {};
   if (tier.key === "silver") return metallic("#cbd5e1,#64748b 50%,#cbd5e1");
-  if (tier.key === "diamond") return metallic("#e0f2fe,#93c5fd 35%,#c4b5fd 65%,#e0f2fe");
+  // Diamond is the top tier: deeper blue-violet and a soft glow (Product P2).
+  if (tier.key === "diamond") return { ...metallic("#bae6fd,#3b82f6 35%,#8b5cf6 65%,#bae6fd"), boxShadow: "0 0 0 3px #ede9fe" };
   return { border: `2px solid ${tier.border}` };
 };

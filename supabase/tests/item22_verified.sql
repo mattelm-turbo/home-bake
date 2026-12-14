@@ -4,7 +4,8 @@
 --   * A seller records council_declared_at through declare_council() (server time since
 --     20261205000100); writing the column directly is refused.
 --   * Other signed-in users can't read council_declared_at.
---   * No existing profile is marked verified.
+--   * No profile is verified unless an admin verified it (Admin → Verify keeps a
+--     kitchen_verifications record; 20261214000300).
 -- Run against homebake-dev, e.g. in the SQL editor. Uses throwaway users, rolls back,
 -- and raises an error naming every check that failed.
 -- Success ends with: item 22 verified checks passed.
@@ -17,7 +18,9 @@ insert into auth.users (id, email, raw_user_meta_data, aud, role) values
 create temp table t_checks (name text, ok boolean) on commit drop;
 grant insert, select on t_checks to authenticated;
 
-insert into t_checks select 'no existing profile is verified', not exists (select 1 from public.profiles where verified);
+insert into t_checks select 'no profile is verified without an admin verification record',
+  not exists (select 1 from public.profiles p where p.verified
+              and not exists (select 1 from public.kitchen_verifications v where v.profile_id = p.id));
 
 -- As the seller.
 select set_config('request.jwt.claims', '{"sub":"22220000-0000-4000-8000-000000000001","role":"authenticated"}', true);

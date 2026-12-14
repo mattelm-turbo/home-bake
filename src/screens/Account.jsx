@@ -2,7 +2,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { AppCtx } from "../appContext.js";
 import { notify } from "../lib/email.js";
 import { nextStatuses, reportIssue, resolveDispute, updateOrderStatus } from "../lib/orders.js";
-import { dueBadge, fulfilLine, sortSellerOrders } from "../lib/timing.js";
+import { dueBadge, fmtDate, fulfilLine, sortSellerOrders, stateTimezone, todayIn } from "../lib/timing.js";
 import { supabase } from "../supabaseClient";
 import { badgeSrc } from "../lib/badges.js";
 import { COMPLETED_PAGE_SIZE, ic, t } from "../theme.js";
@@ -441,13 +441,15 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
               <div style={{fontSize:12,fontWeight:600,marginBottom:6,color:t.mut}}>Update status</div>
               <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
                 {[{status:"confirmed",label:"✓ Confirm",bg:"#dbeafe",fg:"#1e40af"},{status:"ready",label:o.method==="pickup"?"📦 Ready for Pickup":"🚗 Out for Delivery",bg:"#fef3c7",fg:"#92400e"},{status:"completed",label:"✅ Completed",bg:t.okBg,fg:"#166534"},{status:"cancelled",label:"✕ Cancel",bg:"#fef2f2",fg:"#b91c1c"}]
-                .filter(st=>nextStatuses(o.status).includes(st.status))
+                // T-1: an order can't be marked completed before the day it's due (the server refuses too).
+                .filter(st=>nextStatuses(o.status).includes(st.status)&&!(st.status==="completed"&&o.fulfil_date&&o.fulfil_date>todayIn(stateTimezone(profile?.state))))
                 .map(st=><button key={st.status} onClick={async()=>{
-                  const{ok}=await updateOrderStatus(supabase,{order:o,status:st.status,sellerId:session.user.id});
-                  if(!ok){showError("Couldn't update the order — please try again");loadOrders();return;}
+                  const{ok,error}=await updateOrderStatus(supabase,{order:o,status:st.status,sellerId:session.user.id});
+                  if(!ok){showError(error?.code==="22023"&&/^This order is due/.test(error.message||"")?error.message:"Couldn't update the order — please try again");loadOrders();return;}
                   loadOrders();showToast(`Order ${st.status}`);
                 }} style={{minHeight:44,padding:"10px 14px",borderRadius:22,fontSize:13,fontWeight:600,border:"none",cursor:"pointer",background:st.bg,color:st.fg}}>{st.label}</button>)}
               </div>
+              {o.fulfil_date&&o.fulfil_date>todayIn(stateTimezone(profile?.state))&&<div style={{fontSize:12,color:t.mut,marginTop:6}}>You can mark it completed from {fmtDate(o.fulfil_date)}.</div>}
             </div>}
             {o.status==="disputed"&&<div style={{marginTop:8,padding:12,background:"#fef2f2",borderRadius:t.rs}}>
               <div style={{fontSize:13,fontWeight:600,color:"#b91c1c",marginBottom:8,display:"flex",alignItems:"center",gap:6}}>⚠️ Buyer reported an issue</div>

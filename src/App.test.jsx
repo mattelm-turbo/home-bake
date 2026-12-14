@@ -2,7 +2,7 @@ import { describe, test, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, act, within, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createFakeSupabase } from "./test/fakeSupabase";
-import { fmtDate, validDates } from "./lib/timing.js";
+import { addDays, fmtDate, stateTimezone, todayIn, validDates } from "./lib/timing.js";
 
 // App.jsx imports this module; swap in a fresh in-memory fake per test.
 let fake;
@@ -1251,6 +1251,27 @@ describe("accessibility batch (A-series)", () => {
     await u.click(await screen.findByRole("button", { name: /^\s*Profile$/ }));
     expect((await screen.findByLabelText("State")).tagName).toBe("SELECT");
   }, 20000);
+});
+
+describe("completion date (Security T-1)", () => {
+  test("Completed is offered only from the due date, and the server's reason is shown", async () => {
+    const seller = { ...nearSeller, council_declared_at: "2026-12-01T00:00:00Z" };
+    const today = todayIn(stateTimezone("WA"));
+    const later = addDays(today, 3);
+    const orders = [
+      { id: "o-later", buyer_id: buyer.id, seller_id: seller.id, status: "confirmed", method: "pickup", total: 6, fulfil_date: later, fulfil_window: "morning", created_at: "2026-12-01T00:00:00Z", order_items: [] },
+      { id: "o-today", buyer_id: buyer.id, seller_id: seller.id, status: "confirmed", method: "pickup", total: 6, fulfil_date: today, fulfil_window: "morning", created_at: "2026-12-01T00:00:00Z", order_items: [] },
+    ];
+    seed({ profiles: [buyer, seller, farSeller], orders });
+    const u = await renderSignedIn(seller);
+    await u.click(screen.getAllByRole("button", { name: /Account/ })[0]);
+    await u.click(await screen.findByRole("button", { name: /Selling/ }));
+    expect(await screen.findByText(`You can mark it completed from ${fmtDate(later)}.`)).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /Completed/ })).toHaveLength(1);
+    // The server refuses an early completion too (fake mirrors 20261214000500).
+    const { error } = await fake.client.rpc("set_order_status", { order_id: "o-later", status: "completed" });
+    expect(error.message).toBe(`This order is due ${fmtDate(later)}. You can mark it completed from that day.`);
+  }, 15000);
 });
 
 describe("delivery fee, radius and daily limit (delivery spec)", () => {
