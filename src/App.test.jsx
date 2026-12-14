@@ -1284,10 +1284,13 @@ describe("delivery fee, radius and daily limit (delivery spec)", () => {
     await waitFor(() => expect(screen.queryByText(/Added Lamington/)).toBeNull(), { timeout: 3000 });
     await u.click(screen.getByRole("button", { name: /Order \(1\)/ }));
     await u.click(await screen.findByRole("button", { name: /Delivery \+\$6\.00/ }));
+    expect(screen.getByText("Delivering to the Perth area.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Change" })).toBeTruthy();
     await u.type(screen.getByPlaceholderText("Delivery address..."), "9 Oven Rd");
     await pickTimes(u); await u.click(screen.getByRole("button", { name: /Place Order · \$12\.00/ }));
     expect(await screen.findByText("Order Placed")).toBeTruthy();
     expect(fake.writes("rpc:place_order")[0].payload.delivery).toEqual({ suburb: "Perth", lat: PERTH.lat, lng: PERTH.lng });
+    expect(screen.queryByText("Delivering to the Perth area.")).toBeNull(); // confirmation screen now
     expect(fake.db.orders[0]).toMatchObject({ total: 12, delivery_fee: 6, delivery_suburb: "Perth" });
   }, 15000);
 
