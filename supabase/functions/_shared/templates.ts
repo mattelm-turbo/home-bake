@@ -53,7 +53,11 @@ const whenLine = (method: string, t: Timing) => {
   return w ? `<strong>When:</strong> ${escapeHtml(w)}<br/>` : "";
 };
 
-export function newOrderSellerEmail(appUrl: string, { lines, method, total, ...timing }: { lines: Line[]; method: string; total: number } & Timing): Email {
+// Delivery orders show the fee stored on the order (20261214000400), "Free" when $0.
+const feeLine = (method: string, fee?: number) =>
+  method === "delivery" && typeof fee === "number" && Number.isFinite(fee) ? `<strong>Delivery fee:</strong> ${fee > 0 ? money(fee) : "Free"}<br/>` : "";
+
+export function newOrderSellerEmail(appUrl: string, { lines, method, total, deliveryFee, ...timing }: { lines: Line[]; method: string; total: number; deliveryFee?: number } & Timing): Email {
   const itemList = lines.map(l => `${l.qty}× ${escapeHtml(l.name)}`).join(", ");
   return {
     subject: "🛒 New order on HomeBaked!",
@@ -61,7 +65,7 @@ export function newOrderSellerEmail(appUrl: string, { lines, method, total, ...t
       `<p>Someone just ordered from your kitchen:</p>
                <p style="background:#fef3c7;padding:12px;border-radius:8px"><strong>${itemList}</strong></p>
                <p>${whenLine(method, timing)}<strong>Method:</strong> ${methodLabel(method)}<br/>
-               <strong>Total:</strong> ${money(total)}</p>
+               ${feeLine(method, deliveryFee)}<strong>Total:</strong> ${money(total)}</p>
                ${timing.hasNotes ? "<p>The buyer left a note. Open the app to read it.</p>" : ""}
                <p>Log in to confirm and manage the order.</p>
                ${ctaButton(appUrl, "View Order", 8)}`),
@@ -70,13 +74,13 @@ export function newOrderSellerEmail(appUrl: string, { lines, method, total, ...t
 
 // Email to the buyer when they place an order (item 14). The order is not confirmed yet:
 // only the seller's Confirm sends "Order confirmed" (statusEmail below).
-export function orderReceivedBuyerEmail(appUrl: string, { sellerName, lines, method, total, ...timing }: { sellerName: string; lines: Line[]; method: string; total: number } & Timing): Email {
+export function orderReceivedBuyerEmail(appUrl: string, { sellerName, lines, method, total, deliveryFee, ...timing }: { sellerName: string; lines: Line[]; method: string; total: number; deliveryFee?: number } & Timing): Email {
   return {
     subject: "🧾 Order received — HomeBaked",
     html: emailHtml(appUrl, escapeHtml(`We've sent your order to ${sellerName}`),
       `<p style="background:#fef3c7;padding:12px;border-radius:8px">${lines.map(l => `${l.qty}× ${escapeHtml(l.name)}`).join("<br/>")}</p>
              <p>${whenLine(method, timing)}<strong>Method:</strong> ${methodLabel(method)}<br/>
-             <strong>Total:</strong> ${money(total)}</p>
+             ${feeLine(method, deliveryFee)}<strong>Total:</strong> ${money(total)}</p>
              ${timing.hasNotes ? "<p>Your note to the kitchen is saved with the order. You can see it in the app.</p>" : ""}
              <p>${escapeHtml(`${sellerName} will confirm your order soon. We'll email you when they do.`)}</p>
              <p>You can message them in the app.</p>

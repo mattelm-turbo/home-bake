@@ -26,6 +26,9 @@ insert into public.menu_items (id, seller_id, name, category, price, active) val
   ('8e900000-0000-4000-8000-0000000000b1', '8e900000-0000-4000-8000-000000000002', 'I89 Brownie',   'Slices', 5.00, true),
   ('8e900000-0000-4000-8000-0000000000b2', '8e900000-0000-4000-8000-000000000002', 'I89 Retired',   'Slices', 3.00, false);
 
+-- Delivery (20261214000400): both bakers deliver, at the default fee ($8.50) and no location set.
+update public.profiles set delivery = true where id in ('8e900000-0000-4000-8000-000000000001', '8e900000-0000-4000-8000-000000000002');
+
 create temp table t_checks (name text, ok boolean) on commit drop;
 grant insert, select on t_checks to authenticated;
 
@@ -41,7 +44,8 @@ begin
   -- Item 8: two bakers, delivery. Lamington x2 = 9.00 (+8.50), Brownie x1 = 5.00 (+8.50).
   res := public.place_order('[{"menu_item_id":"8e900000-0000-4000-8000-0000000000a1","qty":2},
                               {"menu_item_id":"8e900000-0000-4000-8000-0000000000b1","qty":1}]', 'delivery', '1 Test St', null, pg_temp.fulfil_for('[{"menu_item_id":"8e900000-0000-4000-8000-0000000000a1","qty":2},
-                              {"menu_item_id":"8e900000-0000-4000-8000-0000000000b1","qty":1}]'));
+                              {"menu_item_id":"8e900000-0000-4000-8000-0000000000b1","qty":1}]'),
+                              '{"suburb":"Perth","lat":-31.95,"lng":115.86}');
   insert into t_checks values ('item 8: one order per baker', jsonb_array_length(res) = 2);
   select (e ->> 'total')::numeric into a_total from jsonb_array_elements(res) e where e ->> 'seller_id' = '8e900000-0000-4000-8000-000000000001';
   select (e ->> 'total')::numeric into b_total from jsonb_array_elements(res) e where e ->> 'seller_id' = '8e900000-0000-4000-8000-000000000002';

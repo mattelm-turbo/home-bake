@@ -151,3 +151,14 @@ describe('admin cancel email (owner decision A)', () => {
     expect(sl.html).toContain('for <strong>the buyer</strong>')
   })
 })
+
+describe("delivery fee in order emails (20261214000400)", () => {
+  const timing = { fulfilDate: "2026-12-18", fulfilWindow: "morning", hasNotes: false };
+  it("delivery shows the stored fee, or Free; pickup shows none", () => {
+    const lines = [{ name: "Tart", qty: 1 }];
+    expect(newOrderSellerEmail("https://x", { lines, method: "delivery", total: 16, deliveryFee: 6, ...timing }).html).toContain("<strong>Delivery fee:</strong> $6.00");
+    expect(orderReceivedBuyerEmail("https://x", { sellerName: "K", lines, method: "delivery", total: 10, deliveryFee: 0, ...timing }).html).toContain("<strong>Delivery fee:</strong> Free");
+    expect(newOrderSellerEmail("https://x", { lines, method: "pickup", total: 10, deliveryFee: 0, ...timing }).html).not.toContain("Delivery fee");
+  });
+});
+
