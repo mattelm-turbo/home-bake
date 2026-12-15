@@ -107,11 +107,24 @@ describe("browse", () => {
   });
 
   test("sellers with no active menu items are hidden", async () => {
-    seed({ menu_items: [{ ...lamington, active: false }, scones] });
+    seed({ menu_items: [{ ...lamington, active: false }, { ...scones, active: false }] });
     fake.signIn({ id: buyer.id, email: buyer.email, user_metadata: {} });
     render(<App />);
     expect(await screen.findByText("No bakers found nearby")).toBeTruthy();
   });
+
+  test("with no bakers in range, it says how far the nearest is and jumps the slider there (Product P2)", async () => {
+    seed({ menu_items: [{ ...lamington, active: false }, scones] });
+    fake.signIn({ id: buyer.id, email: buyer.email, user_metadata: {} });
+    const u = userEvent.setup();
+    render(<App />);
+    const msg = await screen.findByText(/^The nearest baker is [\d.]+ km away\.$/);
+    const km = Math.ceil(Number(msg.textContent.match(/([\d.]+) km/)[1]));
+    expect(screen.queryByText("No bakers found nearby")).toBeNull();
+    await u.click(screen.getByRole("button", { name: `Show within ${km} km` }));
+    expect(await screen.findByText("Faraway Bakes")).toBeTruthy();
+    expect(screen.getByRole("slider", { name: `Within ${km} km` })).toBeTruthy();
+  }, 15000);
 });
 
 async function addLamingtonAndOpenCart(u) {
