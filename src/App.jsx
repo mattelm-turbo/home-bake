@@ -192,10 +192,13 @@ export default function App(){
   const cartN=cart.reduce((a,c)=>a+c.qty,0);
   const go=v=>setView(v);const back=()=>setView(null);
 
-  const sellersWithDist=sellers.map(sv=>{
+  const sellersAllDist=sellers.map(sv=>{
     const dist=(chosenSuburb&&sv.lat&&sv.lng)?Math.round(getDistance(chosenSuburb.lat,chosenSuburb.lng,sv.lat,sv.lng)*10)/10:-1;
     return{...sv,dist};
-  }).filter(sv=>sv.dist===-1||sv.dist<=radius);
+  });
+  const sellersWithDist=sellersAllDist.filter(sv=>sv.dist===-1||sv.dist<=radius);
+  // Kitchens just beyond the slider, so Browse can say how far the next one is (Product P2).
+  const sellersBeyond=sellersAllDist.filter(sv=>sv.dist>radius);
   const handleNavClick=id=>{if((id==="sell"||id==="account"||id==="cart")&&!session){requireAuth(id);return;}setTab(id);setView(null);};
 
   // ━━━ 🫖 ERROR 418 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -338,7 +341,7 @@ export default function App(){
 
   // ─── Context for the screens (item 16) ───────────────────────────────────
   const changeLocation=()=>{setChosenSuburb(null);setAddressSearch("");};
-  const ctx={addCart,addMenuItem,back,bp,cart,catF,changeLocation,chosenSuburb,geocodeSuburb,go,handleLogout,handleNavClick,loadMyMenu,loadProfile,loadSellers,mobileHeader,money,navItems,onboardStep,openLightbox,order,placeOrder,profile,radius,rmCart,s,saveProfile,sellForm,sellersLoading,sellersWithDist,session,setCart,setCatF,setOnboardStep,setOrder,setSellForm,setRadius,setShowAuth,setSort,setTab,setView,showError,showToast,sort,tab,toast,updQty,view};
+  const ctx={addCart,addMenuItem,back,bp,cart,catF,changeLocation,chosenSuburb,geocodeSuburb,go,handleLogout,handleNavClick,loadMyMenu,loadProfile,loadSellers,mobileHeader,money,navItems,onboardStep,openLightbox,order,placeOrder,profile,radius,rmCart,s,saveProfile,sellForm,sellersBeyond,sellersLoading,sellersWithDist,session,setCart,setCatF,setOnboardStep,setOrder,setSellForm,setRadius,setShowAuth,setSort,setTab,setView,showError,showToast,sort,tab,toast,updQty,view};
 
   // ━━━ COMPLETE PROFILE ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   // (After the landing page check: that one needs no session, this one needs a session.)
