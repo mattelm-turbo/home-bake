@@ -113,6 +113,15 @@ describe("browse", () => {
     expect(await screen.findByText("No bakers found nearby")).toBeTruthy();
   });
 
+  // QA (d351b5c): the slider stops at 50 km, so a jump to "50 km" can't reach a baker who is further.
+  test.fails("KNOWN BUG (d351b5c): with the nearest baker beyond 50 km, Browse offers no jump that can't reach them", async () => {
+    seed({ profiles: [buyer, nearSeller, { ...farSeller, lat: -35.02, lng: 117.88 }], menu_items: [{ ...lamington, active: false }, scones] }); // Albany, ~400 km
+    fake.signIn({ id: buyer.id, email: buyer.email, user_metadata: {} });
+    render(<App />);
+    expect(await screen.findByText(/^The nearest baker is [\d.]+ km away\.$/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Show within 50 km/ })).toBeNull();
+  }, 15000);
+
   test("with no bakers in range, it says how far the nearest is and jumps the slider there (Product P2)", async () => {
     seed({ menu_items: [{ ...lamington, active: false }, scones] });
     fake.signIn({ id: buyer.id, email: buyer.email, user_metadata: {} });
