@@ -12,7 +12,11 @@ export const Browse=()=>{const {catF,go,radius,s,sellersLoading,sellersWithDist,
     return<>
       <div className="hb-noscroll" style={{padding:`0 ${s.px}px`,display:"flex",gap:6,overflowX:"auto"}}>{["All",...CATS].map(c=><button key={c} onClick={()=>setCatF(c)} style={{...s.btnS(catF===c),whiteSpace:"nowrap",flexShrink:0}}>{c}</button>)}</div>
       <div style={{padding:`8px ${s.px}px 4px`,display:"flex",gap:6,alignItems:"center"}}><span style={{fontSize:11,color:t.mut}}>Sort:</span>{[["distance","Nearest"],["rating","Top Rated"]].map(([k,l])=><button key={k} onClick={()=>setSort(k)} style={{...s.btnS(sort===k),padding:"3px 10px",fontSize:11}}>{l}</button>)}</div>
-      <div style={{padding:`4px ${s.px}px 4px`,display:"flex",gap:6,alignItems:"center",flexWrap:"wrap"}}><span style={{fontSize:11,color:t.mut}}>Within:</span>{[5,10,20,50].map(r=><button key={r} onClick={()=>setRadius(r)} style={{...s.btnS(radius===r),padding:"3px 10px",fontSize:11}}>{r}km</button>)}<span style={{fontSize:11,color:t.mut,marginLeft:"auto"}}>{list.length} baker{list.length===1?"":"s"}</span></div>
+      <div style={{padding:`4px ${s.px}px 4px`,display:"flex",gap:10,alignItems:"center"}}>{/* Distance slider (owner request): 1-50 km, filters as it moves. */}
+        <label htmlFor="browse-radius" style={{fontSize:13,fontWeight:600,whiteSpace:"nowrap",minWidth:92}}>Within {radius} km</label>
+        <input id="browse-radius" type="range" min={1} max={50} step={1} value={radius} onChange={e=>setRadius(Number(e.target.value))} aria-valuetext={`${radius} km`}
+          style={{flex:"1 1 140px",minWidth:120,height:44,margin:0,accentColor:t.pri,cursor:"pointer",background:"transparent"}}/>
+        <span style={{fontSize:12,color:t.mut,whiteSpace:"nowrap"}}>{list.length} baker{list.length===1?"":"s"}</span></div>
       <div style={{...s.sec,marginTop:8}}>
         {sellersLoading&&<div style={s.grid}>{[0,1,2,3].map(i=><SellerCardSkeleton key={i}/>)}</div>}
         {!sellersLoading&&list.length===0&&<div style={{textAlign:"center",padding:40,color:t.mut}}><div style={{fontSize:44,marginBottom:8}}>🍰</div><div style={{fontWeight:600}}>No bakers found nearby</div><div style={{fontSize:13,marginTop:4}}>Try a different suburb or be the first to sell!</div></div>}
