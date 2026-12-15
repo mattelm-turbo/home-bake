@@ -2,8 +2,10 @@
 // Functions take the Supabase client as their first argument; UI concerns
 // (toasts, reloading lists) stay in App.jsx.
 import { notify } from "./email.js";
+import { PLATFORM_FEE, feeOf } from "./delivery.js";
 
-export const DELIVERY_FEE = 8.5;
+// The fee every kitchen starts with; each kitchen can set its own (delivery.js).
+export const DELIVERY_FEE = PLATFORM_FEE;
 export const STATUS_FLOW = ["pending", "confirmed", "ready", "completed"];
 
 // Cart lines -> { [sellerId]: { seller, items: [{ item, qty }] } }, in first-seen order.
@@ -16,14 +18,14 @@ export function groupCartBySeller(items) {
   return grouped;
 }
 
-// What the cart shows. Delivery is $8.50 per baker: each baker gets their own order and
-// delivers it separately. The database applies the same rule when it stores the totals
+// What the cart shows. Delivery is charged once per baker, at that baker's own fee: each
+// baker gets their own order and delivers it separately. The database applies the same rule when it stores the totals
 // (order_items_recalc_total), so keep the two in step.
 // Returns { bakers: [{ seller, lines, subtotal, fee, total }], subtotal, fee, total, splits }.
 export function cartSummary(items, method) {
   const bakers = Object.values(groupCartBySeller(items)).map(({ seller, items: lines }) => {
     const subtotal = lines.reduce((s, l) => s + l.item.price * l.qty, 0);
-    const fee = method === "delivery" ? DELIVERY_FEE : 0;
+    const fee = method === "delivery" ? feeOf(seller) : 0;
     return { seller, lines, subtotal, fee, total: subtotal + fee };
   });
   const sum = k => bakers.reduce((s, b) => s + b[k], 0);
@@ -37,8 +39,8 @@ export function cartTotals(items, method) {
 }
 
 // Total stored on one seller's order row.
-export function sellerOrderTotal(lines, method) {
-  return lines.reduce((s, i) => s + i.item.price * i.qty, 0) + (method === "delivery" ? DELIVERY_FEE : 0);
+export function sellerOrderTotal(lines, method, seller = null) {
+  return lines.reduce((s, i) => s + i.item.price * i.qty, 0) + (method === "delivery" ? feeOf(seller) : 0);
 }
 
 // What to tell the buyer when place_order refuses a checkout. Its own checks (bad cart,
@@ -59,7 +61,7 @@ export function checkoutErrorMessage(error) {
 // tap, or a retry after a lost response) returns the orders already placed.
 // Returns { ok: true, placed: [{ orderId, total, g }] } or { ok: false, placed: [], error }.
 // fulfil: { [sellerId]: { date: "YYYY-MM-DD", window, notes } } (order timing).
-export async function createOrders(supabase, { items, method, addr, fulfil = null, idempotencyKey = null }) {
+export async function createOrders(supabase, { items, method, addr, fulfil = null, delivery = null, idempotencyKey = null }) {
   const lines = items.map(i => ({ menu_item_id: i.item.id, qty: i.qty }));
   const args = {
     items: lines,
@@ -68,6 +70,8 @@ export async function createOrders(supabase, { items, method, addr, fulfil = nul
     idempotency_key: idempotencyKey,
   };
   if (fulfil) args.fulfil = fulfil;
+  // The buyer's suburb, so the database can check each kitchen's delivery radius.
+  if (method === "delivery" && delivery) args.delivery = delivery;
   const { data, error } = await supabase.rpc("place_order", args);
   if (error || !Array.isArray(data)) {
     console.error("place_order failed:", error);

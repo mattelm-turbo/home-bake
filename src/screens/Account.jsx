@@ -2,13 +2,16 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { AppCtx } from "../appContext.js";
 import { notify } from "../lib/email.js";
 import { nextStatuses, reportIssue, resolveDispute, updateOrderStatus } from "../lib/orders.js";
-import { dueBadge, fulfilLine, sortSellerOrders } from "../lib/timing.js";
+import { dueBadge, fmtDate, fulfilLine, sortSellerOrders, stateTimezone, todayIn } from "../lib/timing.js";
 import { supabase } from "../supabaseClient";
+import { badgeSrc } from "../lib/badges.js";
 import { COMPLETED_PAGE_SIZE, ic, t } from "../theme.js";
 import { I, OrderCardSkeleton } from "../ui.jsx";
 
 // Batch 2, 3(d): orders, messages and disputes outlive a deleted account, with the user link null.
 const DELETED="Deleted user";
+// Tier-reached messages from HomeBaked show the tier medal (tiers spec C12).
+const tierInMessage=body=>(/You've reached (Bronze|Silver|Gold|Diamond) baker/.exec(body||"")||[])[1];
 const partyName=(o,role)=>o[`${role}_id`]?(o[role]?.name||(role==="seller"?"Seller":"Buyer")):DELETED;
 const DELETION_CONFIRM="Request account deletion? We'll delete your account and your data within 30 days.\n\nYour shop is hidden straight away. You can still finish your open orders until then; any still open are cancelled when we delete your account. Past orders stay with the other person, shown as \"Deleted user\".";
 
@@ -57,7 +60,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
     const requestDeletion=async()=>{if(!window.confirm(DELETION_CONFIRM))return;setDelBusy(true);const{data,error}=await supabase.rpc("request_account_deletion");setDelBusy(false);if(error){showError(error.code==="54000"?"Too many requests today — please try again tomorrow":"Couldn't send your request — please try again");return;}setDelReq(data||new Date().toISOString());notify(supabase,"account_deletion",{});showToast("Request received — we'll delete your account within 30 days");};
     const cancelDeletion=async()=>{if(!window.confirm("Cancel your account deletion request? Your account will stay open."))return;setDelBusy(true);const{error}=await supabase.rpc("cancel_account_deletion");setDelBusy(false);if(error){showError("Couldn't cancel your request — please try again");return;}setDelReq(null);notify(supabase,"account_deletion_cancelled",{});showToast("Deletion request cancelled");};
     // eslint-disable-next-line react-hooks/immutability, react-hooks/exhaustive-deps -- unchanged since before item 16; the linter only sees it now that this is a module-level component. Effects run after render, when the loaders exist.
-    useEffect(()=>{loadOrders();loadUnread();loadNotifPrefs();loadDelReq();},[]);
+    useEffect(()=>{loadOrders();loadUnread();loadNotifPrefs();loadDelReq();loadTeam();},[]);
     // eslint-disable-next-line react-hooks/immutability, react-hooks/exhaustive-deps -- unchanged since before item 16; the linter only sees it now that this is a module-level component. Effects run after render, when the loaders exist.
     useEffect(()=>{if(activeOrder)loadMessages(activeOrder.id);},[activeOrder]);
     useEffect(()=>{msgEndRef.current?.scrollIntoView({behavior:"smooth"});},[messages]);
@@ -82,6 +85,10 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
       await supabase.from("messages").update({read:true}).eq("order_id",orderId).eq("receiver_id",session.user.id).eq("read",false);
       loadUnread();
     };
+    // Messages from HomeBaked that belong to no order (e.g. "You've reached Silver baker").
+    const[teamMsgs,setTeamMsgs]=useState([]);const[teamOpen,setTeamOpen]=useState(false);
+    const loadTeam=async()=>{const{data}=await supabase.from("messages").select("*").is("order_id",null).eq("receiver_id",session.user.id).order("created_at",{ascending:true});setTeamMsgs(data||[]);};
+    const openTeam=async()=>{setTeamOpen(true);if(teamMsgs.some(m=>!m.read)){await supabase.from("messages").update({read:true}).is("order_id",null).eq("receiver_id",session.user.id).eq("read",false);setTeamMsgs(ms=>ms.map(m=>({...m,read:true})));loadUnread();}};
     const loadUnread=async()=>{
       const{count}=await supabase.from("messages").select("*",{count:"exact",head:true}).eq("receiver_id",session.user.id).eq("read",false);
       setUnreadCount(count||0);
@@ -176,6 +183,20 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
     }
 
     // ─── Message Thread View ────────────────────────────────────────────
+    if(teamOpen){
+      return<>{mobileHeader}<div style={s.hdr}><button aria-label="Back" style={s.bck} onClick={()=>setTeamOpen(false)}><I d={ic.back}/></button><span style={s.hdrT}>Messages from HomeBaked</span></div>
+        <div style={{...s.sec,maxWidth:600,margin:"0 auto"}}>
+          {teamMsgs.map(m=>{const tier=tierInMessage(m.body);return<div key={m.id} style={{padding:"12px 14px",borderRadius:16,borderBottomLeftRadius:4,background:"#fef3c7",border:"1px solid #f59e0b",color:t.txt,fontSize:14,lineHeight:1.5,marginBottom:10,maxWidth:480}}>
+            <div style={{fontSize:12,fontWeight:700,marginBottom:4,color:"#92400e"}}>HomeBaked</div>
+            {tier&&<div style={{position:"relative",width:"100%",maxWidth:360,aspectRatio:"2 / 1",margin:"0 auto 8px",background:"url(/badges/tier-reached-banner.png) center / contain no-repeat"}}>
+              <img src={badgeSrc(tier.toLowerCase())} alt={`${tier} baker medal`} width={96} height={96} style={{position:"absolute",left:"50%",top:"48%",transform:"translate(-50%,-50%)"}}/>
+            </div>}
+            <div style={{overflowWrap:"anywhere"}}>{m.body}</div>
+            <div style={{fontSize:10,marginTop:4,opacity:0.7}}>{new Date(m.created_at).toLocaleString("en-AU",{hour:"numeric",minute:"2-digit",day:"numeric",month:"short"})}</div>
+          </div>;})}
+          <div style={{fontSize:12,color:t.mut,marginTop:4}}>You can't reply here.</div>
+        </div></>;
+    }
     if(activeOrder){
       const isBuyer=activeOrder.buyer_id===session.user.id;
       const otherParty=isBuyer?activeOrder.seller:activeOrder.buyer;
@@ -309,6 +330,11 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
           </div>
         </div>
 
+        {teamMsgs.length>0&&(()=>{const unread=teamMsgs.filter(m=>!m.read).length;return<button onClick={openTeam} style={{...s.card,width:"100%",padding:"12px 16px",marginBottom:16,minHeight:44,display:"flex",alignItems:"center",gap:10,border:"1px solid #f59e0b",background:"#fffbeb",cursor:"pointer",font:"inherit",textAlign:"left",color:t.txt}}>
+          <span style={{fontSize:20}} aria-hidden="true">🎉</span><span style={{flex:1,fontWeight:600,fontSize:14}}>Messages from HomeBaked</span>
+          {unread>0&&<span style={s.badge("#b91c1c","#fff")}>{unread} new</span>}
+        </button>;})()}
+
         {/* Admin entry (PM: its own row near the top, only for listed admins) */}
         {amAdmin&&<button type="button" onClick={()=>setView({type:"admin"})} style={{...s.card,width:"100%",minHeight:52,padding:"12px 16px",marginBottom:16,display:"flex",alignItems:"center",gap:10,cursor:"pointer",border:`1px solid ${t.bdr}`,textAlign:"left",font:"inherit",color:t.txt}}>
           <I d={ic.shield} s={18}/><span style={{flex:1}}><span style={{display:"block",fontWeight:700,fontSize:14}}>Admin</span><span style={{display:"block",fontSize:12,color:"#57534e"}}>Accounts, orders, moderation and deletions</span></span><span aria-hidden="true" style={{fontSize:18,color:"#57534e"}}>›</span>
@@ -401,7 +427,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
           {openSales.length===0&&(mySales.length?<div style={{textAlign:"center",padding:40,color:t.mut}}><div style={{fontSize:40,marginBottom:8}}>✅</div><div style={{fontWeight:600}}>No open orders</div><div style={{fontSize:13,marginTop:4}}>Your completed sales are on the Overview tab.</div></div>:<div style={{textAlign:"center",padding:40,color:t.mut}}><div style={{fontSize:40,marginBottom:8}}>🏪</div><div style={{fontWeight:600}}>No sales yet</div><div style={{fontSize:13,marginTop:4}}>Once customers order from your kitchen, they'll appear here.</div></div>)}
           {openSales.map(o=><div key={o.id} style={{...s.card,padding:16,marginBottom:10}}>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
-              <div><div style={{fontWeight:600,fontSize:14}}>Order from {partyName(o,"buyer")}</div><div style={{fontSize:11,color:t.mut}}>{o.buyer?.suburb}</div></div>
+              <div><div style={{fontWeight:600,fontSize:14}}>Order from {partyName(o,"buyer")}</div><div style={{fontSize:11,color:t.mut}}>{o.method==="delivery"&&o.delivery_suburb?`${o.delivery_suburb}${o.delivery_km!=null?` · ${Number(o.delivery_km)} km`:""}`:o.buyer?.suburb}</div></div>
               <div style={{textAlign:"right"}}><div style={{fontWeight:700,color:"#15803d"}}>{money(o.total)}</div><div style={{fontSize:11,color:t.mut}}>{o.method==="pickup"?"📦":"🚗"} {o.method}</div></div>
             </div>
             {fulfilLine(o)&&<div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",fontSize:13,fontWeight:600,marginBottom:4}}><span>{fulfilLine(o)}</span>{dueBadge(o,profile?.state)&&<span style={s.badge("#fef3c7","#92400e")}>{dueBadge(o,profile?.state)}</span>}</div>}
@@ -415,13 +441,15 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
               <div style={{fontSize:12,fontWeight:600,marginBottom:6,color:t.mut}}>Update status</div>
               <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
                 {[{status:"confirmed",label:"✓ Confirm",bg:"#dbeafe",fg:"#1e40af"},{status:"ready",label:o.method==="pickup"?"📦 Ready for Pickup":"🚗 Out for Delivery",bg:"#fef3c7",fg:"#92400e"},{status:"completed",label:"✅ Completed",bg:t.okBg,fg:"#166534"},{status:"cancelled",label:"✕ Cancel",bg:"#fef2f2",fg:"#b91c1c"}]
-                .filter(st=>nextStatuses(o.status).includes(st.status))
+                // T-1: an order can't be marked completed before the day it's due (the server refuses too).
+                .filter(st=>nextStatuses(o.status).includes(st.status)&&!(st.status==="completed"&&o.fulfil_date&&o.fulfil_date>todayIn(stateTimezone(profile?.state))))
                 .map(st=><button key={st.status} onClick={async()=>{
-                  const{ok}=await updateOrderStatus(supabase,{order:o,status:st.status,sellerId:session.user.id});
-                  if(!ok){showError("Couldn't update the order — please try again");loadOrders();return;}
+                  const{ok,error}=await updateOrderStatus(supabase,{order:o,status:st.status,sellerId:session.user.id});
+                  if(!ok){showError(error?.code==="22023"&&/^This order is due/.test(error.message||"")?error.message:"Couldn't update the order — please try again");loadOrders();return;}
                   loadOrders();showToast(`Order ${st.status}`);
-                }} style={{padding:"6px 12px",borderRadius:20,fontSize:12,fontWeight:600,border:"none",cursor:"pointer",background:st.bg,color:st.fg}}>{st.label}</button>)}
+                }} style={{minHeight:44,padding:"10px 14px",borderRadius:22,fontSize:13,fontWeight:600,border:"none",cursor:"pointer",background:st.bg,color:st.fg}}>{st.label}</button>)}
               </div>
+              {o.fulfil_date&&o.fulfil_date>todayIn(stateTimezone(profile?.state))&&<div style={{fontSize:12,color:t.mut,marginTop:6}}>You can mark it completed from {fmtDate(o.fulfil_date)}.</div>}
             </div>}
             {o.status==="disputed"&&<div style={{marginTop:8,padding:12,background:"#fef2f2",borderRadius:t.rs}}>
               <div style={{fontSize:13,fontWeight:600,color:"#b91c1c",marginBottom:8,display:"flex",alignItems:"center",gap:6}}>⚠️ Buyer reported an issue</div>
@@ -431,13 +459,13 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
                   const{ok}=await resolveDispute(supabase,{order:o,sellerId:session.user.id,outcome:"resolved"});
                   if(!ok){showError("Couldn't update the order — please try again");loadOrders();return;}
                   loadOrders();showToast("Dispute resolved");
-                }} style={{padding:"6px 12px",borderRadius:20,fontSize:12,fontWeight:600,border:"none",cursor:"pointer",background:t.okBg,color:"#166534"}}>✅ Mark Resolved</button>
+                }} style={{minHeight:44,padding:"10px 14px",borderRadius:22,fontSize:13,fontWeight:600,border:"none",cursor:"pointer",background:t.okBg,color:"#166534"}}>✅ Mark Resolved</button>
                 <button onClick={async()=>{
                   const{ok}=await resolveDispute(supabase,{order:o,sellerId:session.user.id,outcome:"refund"});
                   if(!ok){showError("Couldn't update the order — please try again");loadOrders();return;}
                   loadOrders();showToast("Refund offered");
-                }} style={{padding:"6px 12px",borderRadius:20,fontSize:12,fontWeight:600,border:"none",cursor:"pointer",background:"#dbeafe",color:"#1e40af"}}>💰 Offer Refund</button>
-                <button onClick={()=>setActiveOrder(o)} style={{padding:"6px 12px",borderRadius:20,fontSize:12,fontWeight:600,border:"none",cursor:"pointer",background:t.card,color:t.acc,boxShadow:`inset 0 0 0 1.5px ${t.bdr}`}}>💬 Message Buyer</button>
+                }} style={{minHeight:44,padding:"10px 14px",borderRadius:22,fontSize:13,fontWeight:600,border:"none",cursor:"pointer",background:"#dbeafe",color:"#1e40af"}}>💰 Offer Refund</button>
+                <button onClick={()=>setActiveOrder(o)} style={{minHeight:44,padding:"10px 14px",borderRadius:22,fontSize:13,fontWeight:600,border:"none",cursor:"pointer",background:t.card,color:t.acc,boxShadow:`inset 0 0 0 1.5px ${t.bdr}`}}>💬 Message Buyer</button>
               </div>
             </div>}
             <div style={{fontSize:10,color:t.mut,marginTop:6}}>{new Date(o.created_at).toLocaleString("en-AU",{day:"numeric",month:"short",year:"numeric",hour:"numeric",minute:"2-digit"})}</div>

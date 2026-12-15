@@ -16,12 +16,12 @@ function check<T>({ data, error }: { data: T; error: { message: string } | null 
 const db: Db = {
   async getOrder(id) {
     const order = check(await admin.from("orders")
-      .select("id,buyer_id,seller_id,method,status,total,fulfil_date,fulfil_window,notes,order_items(item_name,quantity)")
+      .select("id,buyer_id,seller_id,method,status,total,delivery_fee,fulfil_date,fulfil_window,notes,order_items(item_name,quantity)")
       .eq("id", id).maybeSingle());
     if (!order) return null;
     // Notes stay in the app (Security): pass on only whether there is one, never the text.
     const { order_items, notes, ...rest } = order as typeof order & { notes: string | null; order_items: { item_name: string; quantity: number }[] };
-    return { ...rest, total: Number(rest.total), items: order_items || [], has_notes: !!(notes || "").trim() };
+    return { ...rest, total: Number(rest.total), delivery_fee: Number(rest.delivery_fee || 0), items: order_items || [], has_notes: !!(notes || "").trim() };
   },
   async getProfile(id) {
     return check(await admin.from("profiles").select("email,first_name,name").eq("id", id).maybeSingle());

@@ -1,7 +1,8 @@
 import { describe, test, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, act, within } from "@testing-library/react";
+import { render, screen, waitFor, act, within, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createFakeSupabase } from "./test/fakeSupabase";
+import { addDays, fmtDate, stateTimezone, todayIn, validDates } from "./lib/timing.js";
 
 // App.jsx imports this module; swap in a fresh in-memory fake per test.
 let fake;
@@ -83,14 +84,22 @@ describe("browse", () => {
   test("lists only sellers within the selected radius, nearest first", async () => {
     await renderSignedIn();
     expect(screen.getByText("Nell's Kitchen")).toBeTruthy();
-    expect(screen.queryByText("Faraway Bakes")).toBeNull(); // ~34km away, default radius 20km
+    expect(screen.queryByText("Faraway Bakes")).toBeNull(); // ~34km away, default radius 25km
     expect(screen.getByText("1 baker")).toBeTruthy();
   });
 
   test("widening the radius brings in further sellers", async () => {
-    const u = await renderSignedIn();
-    await u.click(screen.getByRole("button", { name: "50km" }));
+    await renderSignedIn();
+    // Snaps to 5, 10, 25, 50 km (owner request); the slider's value is the stop index.
+    const slider = screen.getByRole("slider", { name: /Within 25 km/ });
+    expect(slider.getAttribute("aria-valuetext")).toBe("25 km");
+    expect([slider.min, slider.max, slider.value]).toEqual(["0", "3", "2"]);
+    fireEvent.change(slider, { target: { value: "3" } });
     expect(await screen.findByText("Faraway Bakes")).toBeTruthy();
+    expect(screen.getByRole("slider", { name: /Within 50 km/ })).toBeTruthy();
+    fireEvent.change(screen.getByRole("slider"), { target: { value: "0" } });
+    expect(screen.getByRole("slider", { name: /Within 5 km/ })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText("Faraway Bakes")).toBeNull());
   });
 
   test("loads sellers without asking for private profile columns", async () => {
@@ -101,11 +110,34 @@ describe("browse", () => {
   });
 
   test("sellers with no active menu items are hidden", async () => {
-    seed({ menu_items: [{ ...lamington, active: false }, scones] });
+    seed({ menu_items: [{ ...lamington, active: false }, { ...scones, active: false }] });
     fake.signIn({ id: buyer.id, email: buyer.email, user_metadata: {} });
     render(<App />);
     expect(await screen.findByText("No bakers found nearby")).toBeTruthy();
   });
+
+  test("a nearest baker beyond 50 km is named but not offered as a jump (QA)", async () => {
+    // Faraway Bakes moved to Albany, about 400 km from Perth; Nell's items inactive.
+    seed({ profiles: [buyer, nearSeller, { ...farSeller, lat: -35.02, lng: 117.88 }], menu_items: [{ ...lamington, active: false }, scones] });
+    fake.signIn({ id: buyer.id, email: buyer.email, user_metadata: {} });
+    render(<App />);
+    expect(await screen.findByText(/^The nearest baker is [\d.]+ km away\.$/)).toBeTruthy();
+    expect(screen.getByText("That's further than 50 km. Try a different suburb or be the first to sell!")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Show within/ })).toBeNull();
+  }, 15000);
+
+  test("with no bakers in range, it says how far the nearest is and jumps the slider there (Product P2)", async () => {
+    seed({ menu_items: [{ ...lamington, active: false }, scones] });
+    fake.signIn({ id: buyer.id, email: buyer.email, user_metadata: {} });
+    const u = userEvent.setup();
+    render(<App />);
+    const msg = await screen.findByText(/^The nearest baker is [\d.]+ km away\.$/);
+    const km = [5, 10, 25, 50].find(k => k >= Number(msg.textContent.match(/([\d.]+) km/)[1]));
+    expect(screen.queryByText("No bakers found nearby")).toBeNull();
+    await u.click(screen.getByRole("button", { name: `Show within ${km} km` }));
+    expect(await screen.findByText("Faraway Bakes")).toBeTruthy();
+    expect(screen.getByRole("slider", { name: `Within ${km} km` })).toBeTruthy();
+  }, 15000);
 });
 
 async function addLamingtonAndOpenCart(u) {
@@ -150,7 +182,8 @@ describe("ordering", () => {
     const u = await renderSignedIn();
     await addLamingtonAndOpenCart(u);
     const real = fake.client.rpc.getMockImplementation();
-    fake.client.rpc.mockImplementationOnce(async () => ({ data: null, error: { message: "network timeout" } }));
+    // Fail only the place_order call (the cart also asks for fully booked dates).
+    fake.client.rpc.mockImplementation(async (name, args) => name === "place_order" ? ({ data: null, error: { message: "network timeout" } }) : real(name, args));
     vi.spyOn(console, "error").mockImplementation(() => {});
     await pickTimes(u); await u.click(screen.getByRole("button", { name: /Place Order/ }));
     expect(await screen.findByText(/Couldn't place your order/)).toBeTruthy();
@@ -316,6 +349,9 @@ describe("seller order actions (items 4, 10, 21)", () => {
     seed({ orders: [sale("pending")] });
     const u = await renderSignedIn(nearSeller);
     await openSelling(u);
+    for (const name of ["✓ Confirm", "✕ Cancel"]) {
+      expect((await screen.findByRole("button", { name })).style.minHeight).toBe("44px"); // Product P2: 44px targets
+    }
     await u.click(await screen.findByRole("button", { name: "✓ Confirm" }));
     await screen.findByText(/Order confirmed/);
     expect(fake.db.orders[0].status).toBe("confirmed");
@@ -1183,9 +1219,12 @@ describe("baker badges (preview from the database)", () => {
   test("a kitchen's tier and Verified badge show on its Browse card and shop page", async () => {
     seed({ profiles: [buyer, { ...nearSeller, completed_orders: 120, verified: true }, farSeller] });
     const u = await renderSignedIn();
-    expect(await screen.findByText("Gold baker")).toBeTruthy();
-    expect(screen.getByText("Verified")).toBeTruthy();
+    // Browse: icons only, named for screen readers.
+    expect(await screen.findByRole("button", { name: "Gold baker" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Verified" })).toBeTruthy();
+    expect(screen.queryByText("Gold baker")).toBeNull();
     await u.click(screen.getByText("Nell's Kitchen"));
+    // Shop page: full text pills.
     expect(await screen.findAllByText("Gold baker")).toHaveLength(1);
     expect(screen.getByText("Verified")).toBeTruthy();
   }, 20000);
@@ -1200,7 +1239,7 @@ describe("baker badges (preview from the database)", () => {
     expect(screen.getByText("This kitchen has completed 100+ orders on HomeBaked.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull(); // still on Browse
     await u.click(screen.getByRole("button", { name: "Verified" }));
-    expect(screen.getByText("HomeBaked has seen this kitchen's council registration.")).toBeTruthy();
+    expect(screen.getByText("HomeBaked has seen this baker's council registration or notification. We don't inspect kitchens.")).toBeTruthy();
     expect(screen.queryByText(/completed 100\+ orders/)).toBeNull();
     await u.keyboard("{Escape}");
     expect(screen.queryByText(/council registration/)).toBeNull();
@@ -1209,7 +1248,7 @@ describe("baker badges (preview from the database)", () => {
   test("a kitchen with no completed orders shows no tier badge", async () => {
     seed();
     await renderSignedIn();
-    expect(screen.queryByText(/^(Bronze|Silver|Gold|Platinum) baker$/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(Bronze|Silver|Gold|Diamond) baker$/ })).toBeNull();
   }, 20000);
 });
 
@@ -1242,6 +1281,147 @@ describe("accessibility batch (A-series)", () => {
     await u.click(screen.getByRole("button", { name: "Back" })); // the named back button works
     await u.click(await screen.findByRole("button", { name: /^\s*Profile$/ }));
     expect((await screen.findByLabelText("State")).tagName).toBe("SELECT");
+  }, 20000);
+});
+
+describe("completion date (Security T-1)", () => {
+  test("Completed is offered only from the due date, and the server's reason is shown", async () => {
+    const seller = { ...nearSeller, council_declared_at: "2026-12-01T00:00:00Z" };
+    const today = todayIn(stateTimezone("WA"));
+    const later = addDays(today, 3);
+    const orders = [
+      { id: "o-later", buyer_id: buyer.id, seller_id: seller.id, status: "confirmed", method: "pickup", total: 6, fulfil_date: later, fulfil_window: "morning", created_at: "2026-12-01T00:00:00Z", order_items: [] },
+      { id: "o-today", buyer_id: buyer.id, seller_id: seller.id, status: "confirmed", method: "pickup", total: 6, fulfil_date: today, fulfil_window: "morning", created_at: "2026-12-01T00:00:00Z", order_items: [] },
+    ];
+    seed({ profiles: [buyer, seller, farSeller], orders });
+    const u = await renderSignedIn(seller);
+    await u.click(screen.getAllByRole("button", { name: /Account/ })[0]);
+    await u.click(await screen.findByRole("button", { name: /Selling/ }));
+    expect(await screen.findByText(`You can mark it completed from ${fmtDate(later)}.`)).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /Completed/ })).toHaveLength(1);
+    // The server refuses an early completion too (fake mirrors 20261214000500).
+    const { error } = await fake.client.rpc("set_order_status", { order_id: "o-later", status: "completed" });
+    expect(error.message).toBe(`This order is due ${fmtDate(later)}. You can mark it completed from that day.`);
+  }, 15000);
+});
+
+describe("delivery fee, radius and daily limit (delivery spec)", () => {
+  test("a kitchen's own fee is charged once, and the buyer's suburb goes to place_order", async () => {
+    seed({ profiles: [buyer, { ...nearSeller, delivery_fee: 6, delivery_radius_km: 10 }, farSeller] });
+    const u = await renderSignedIn();
+    await u.click(screen.getByText("Nell's Kitchen"));
+    expect(await screen.findByText("🚗 Delivery $6.00 · within 10 km")).toBeTruthy();
+    await u.click(await screen.findByRole("button", { name: "+ Add" }));
+    await waitFor(() => expect(screen.queryByText(/Added Lamington/)).toBeNull(), { timeout: 3000 });
+    await u.click(screen.getByRole("button", { name: /Order \(1\)/ }));
+    await u.click(await screen.findByRole("button", { name: /Delivery \+\$6\.00/ }));
+    expect(screen.getByText("Delivering to the Perth area.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Change" })).toBeTruthy();
+    await u.type(screen.getByPlaceholderText("Delivery address..."), "9 Oven Rd");
+    await pickTimes(u); await u.click(screen.getByRole("button", { name: /Place Order · \$12\.00/ }));
+    expect(await screen.findByText("Order Placed")).toBeTruthy();
+    expect(fake.writes("rpc:place_order")[0].payload.delivery).toEqual({ suburb: "Perth", lat: PERTH.lat, lng: PERTH.lng });
+    expect(screen.queryByText("Delivering to the Perth area.")).toBeNull(); // confirmation screen now
+    expect(fake.db.orders[0]).toMatchObject({ total: 12, delivery_fee: 6, delivery_suburb: "Perth" });
+  }, 15000);
+
+  test("after Change with no area chosen, delivery can't be placed (QA)", async () => {
+    const u = await renderSignedIn();
+    await addLamingtonAndOpenCart(u);
+    await u.click(await screen.findByRole("button", { name: /Delivery \+\$8\.50/ }));
+    await u.type(screen.getByPlaceholderText("Delivery address..."), "9 Oven Rd");
+    await pickTimes(u);
+    await u.click(screen.getAllByRole("button", { name: "Change" }).at(-1));
+    expect(await screen.findByText("No delivery area chosen.")).toBeTruthy();
+    expect(screen.getByText("Choose your area for delivery (tap Change above).")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Place Order/ }).disabled).toBe(true);
+    expect(fake.writes("rpc:place_order")).toHaveLength(0);
+  }, 15000);
+
+  test("free delivery shows as Free on the shop and in the cart", async () => {
+    seed({ profiles: [buyer, { ...nearSeller, delivery_fee: 0 }, farSeller] });
+    const u = await renderSignedIn();
+    await addLamingtonAndOpenCart(u);
+    await u.click(await screen.findByRole("button", { name: /Delivery · Free/ }));
+    expect(screen.getByText("Free")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Place Order · \$6\.00/ })).toBeTruthy();
+  }, 15000);
+
+  test("a kitchen out of range is named, and Place Order stays off until it's fixed", async () => {
+    // About 9 km from Perth, with a 5 km radius.
+    seed({ profiles: [buyer, { ...nearSeller, lat: PERTH.lat + 0.08, delivery_radius_km: 5 }, farSeller] });
+    const u = await renderSignedIn();
+    await u.click(screen.getByText("Nell's Kitchen"));
+    expect(await screen.findByText("🚗 Doesn't deliver to Perth")).toBeTruthy();
+    await u.click(await screen.findByRole("button", { name: "+ Add" }));
+    await waitFor(() => expect(screen.queryByText(/Added Lamington/)).toBeNull(), { timeout: 3000 });
+    await u.click(screen.getByRole("button", { name: /Order \(1\)/ }));
+    await u.click(await screen.findByRole("button", { name: /Delivery/ }));
+    expect(screen.getByRole("alert").textContent).toContain("Nell's Kitchen doesn't deliver to Perth (delivers within 5 km). Choose Pickup or remove their items.");
+    await pickTimes(u);
+    expect(screen.getByRole("button", { name: /Place Order/ }).disabled).toBe(true);
+    await u.click(screen.getByRole("button", { name: /Pickup/ }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: /Place Order/ }).disabled).toBe(false);
+  }, 15000);
+
+  test("a date that has reached the kitchen's daily limit is not offered", async () => {
+    const k = { ...nearSeller, daily_limit: 3 };
+    const first = validDates(k)[0];
+    const booked = [1, 2, 3].map(i => ({ id: `o-${i}`, buyer_id: "someone", seller_id: k.id, status: "pending", method: "pickup", fulfil_date: first, created_at: "2026-01-01T00:00:00Z", total: 6 }));
+    seed({ profiles: [buyer, k, farSeller], orders: booked });
+    const u = await renderSignedIn();
+    await addLamingtonAndOpenCart(u);
+    const dates = await screen.findByRole("radiogroup", { name: "Date" });
+    await waitFor(() => expect(within(dates).queryByRole("radio", { name: fmtDate(first) })).toBeNull());
+    expect(within(dates).getByRole("radio", { name: fmtDate(validDates(k)[1]) })).toBeTruthy();
+  }, 15000);
+
+  test("a seller sets their fee, radius and daily limit", async () => {
+    const seller = { ...nearSeller, council_declared_at: "2026-12-01T00:00:00Z" };
+    seed({ profiles: [buyer, seller, farSeller] });
+    const u = await renderSignedIn(seller);
+    await u.click(screen.getAllByRole("button", { name: /Sell/ })[0]);
+    const fee = await screen.findByLabelText("Delivery fee");
+    expect(fee.value).toBe("8.50");
+    await u.clear(fee); await u.type(fee, "6.25"); fee.blur();
+    expect(await screen.findByText("Enter a fee from $0 to $30, in 50c steps.")).toBeTruthy();
+    expect(fake.db.profiles.find(p => p.id === seller.id).delivery_fee).toBeUndefined();
+    await u.clear(fee); await u.type(fee, "6.50{Enter}");
+    await waitFor(() => expect(fake.db.profiles.find(p => p.id === seller.id).delivery_fee).toBe(6.5));
+    await u.click(screen.getByRole("radio", { name: "10 km" }));
+    await waitFor(() => expect(fake.db.profiles.find(p => p.id === seller.id).delivery_radius_km).toBe(10));
+    await u.click(screen.getByRole("radio", { name: "5" }));
+    await waitFor(() => expect(fake.db.profiles.find(p => p.id === seller.id).daily_limit).toBe(5));
+    expect(screen.getByText("Counts orders due on the same day. Cancelled orders don't count.")).toBeTruthy();
+  }, 15000);
+});
+
+describe("tier reached (tiers spec C12-C14)", () => {
+  const TIER_MSG = "🎉 You've reached Silver baker: 10 completed orders. Your Silver badge now shows on your shop and on Browse. Thanks for baking with HomeBaked!";
+  test("the HomeBaked message shows on Account with the medal, and opening it marks it read", async () => {
+    seed({ messages: [{ id: "m-tier", order_id: null, sender_id: null, receiver_id: buyer.id, body: TIER_MSG, from_admin: true, read: false, created_at: "2026-12-14T05:00:00Z" }] });
+    const u = await renderSignedIn();
+    await u.click(screen.getAllByRole("button", { name: /Account/ })[0]);
+    const card = await screen.findByRole("button", { name: /Messages from HomeBaked/ });
+    expect(card.textContent).toMatch(/1 new/);
+    await u.click(card);
+    expect(await screen.findByText(TIER_MSG)).toBeTruthy();
+    expect(screen.getByAltText("Silver baker medal").getAttribute("width")).toBe("96");
+    expect(screen.getByText("You can't reply here.")).toBeTruthy();
+    await waitFor(() => expect(fake.db.messages[0].read).toBe(true));
+  }, 20000);
+
+  test("the tier toast shows once, then never again", async () => {
+    seed();
+    fake.db.profiles.find(p => p.id === buyer.id).tier_toast = 2;
+    const u = await renderSignedIn();
+    expect(screen.queryByText(/You're now a Silver baker/)).toBeNull(); // only on Your Kitchen
+    await u.click(screen.getAllByRole("button", { name: /Sell/ })[0]);
+    await waitFor(() => expect(fake.calls.some(c => c.table === "rpc:take_tier_toast")).toBe(true));
+    expect(await screen.findByText(/You're now a Silver baker/)).toBeTruthy();
+    expect(fake.calls.filter(c => c.table === "rpc:take_tier_toast").length).toBeGreaterThanOrEqual(1);
+    expect(fake.db.profiles.find(p => p.id === buyer.id).tier_toast).toBeNull();
   }, 20000);
 });
 
@@ -1385,6 +1565,58 @@ describe("admin dashboard (owner request)", () => {
     await u.click(await screen.findByRole("button", { name: "Undo" }));
     await waitFor(() => expect(fake.client.functions.invoke).toHaveBeenLastCalledWith("admin-account", { body: { action: "unsuspend", user_id: "seller-near", reason: "Undo: Repeated complaints" } }));
   }, 20000);
+
+  test("Verify needs council, proof and a past date; Unverify needs a listed reason; Reset needs a reason", async () => {
+    makeAdmin({ aal: "aal2" });
+    let acct = { ...ACCOUNT, profile: { ...ACCOUNT.profile, verified: false, completed_orders: 12 }, verification: null };
+    fake.adminRpc.admin_get_account = () => acct;
+    fake.adminRpc.admin_verify = vi.fn(a => {
+      acct = { ...acct, profile: { ...acct.profile, verified: true }, verification: { council: a.council, proof: a.proof, seen_on: a.seen_on, notes: a.notes } };
+      return { changed: true, reason: `Council registration seen: ${a.council} · ${a.proof} · 12 Dec 2026` };
+    });
+    fake.adminRpc.admin_unverify = vi.fn(() => { acct = { ...acct, profile: { ...acct.profile, verified: false }, verification: null }; return { changed: true }; });
+    fake.adminRpc.admin_reset_order_count = vi.fn(() => ({ changed: true, was: 12 }));
+    const u = await renderSignedIn();
+    await openAccountTab(u);
+    await u.click(await screen.findByRole("button", { name: /^Admin\b/ }));
+    await u.click(await screen.findByRole("button", { name: "Accounts" }));
+    expect(screen.getByRole("button", { name: "Verified 12+ months ago" })).toBeTruthy();
+    await u.click(await screen.findByRole("button", { name: "Nell's Kitchen, Seller, open details" }));
+    expect(await screen.findByText("Not verified")).toBeTruthy();
+    expect(screen.getByText("12")).toBeTruthy();
+
+    await u.click(screen.getByRole("button", { name: "Verify" }));
+    const dialog = await screen.findByRole("dialog", { name: "Verify Nell's Kitchen?" });
+    const go = within(dialog).getByRole("button", { name: "Verify" });
+    expect(go.disabled).toBe(true);
+    await u.type(within(dialog).getByLabelText("Council (required)"), "City of Subiaco");
+    expect(go.disabled).toBe(true); // proof still missing
+    await u.click(within(dialog).getByRole("button", { name: "Notification receipt" }));
+    const date = within(dialog).getByLabelText("Date seen (required)");
+    expect(date.getAttribute("max")).toBe(date.value); // defaults to today, nothing later
+    fireEvent.change(date, { target: { value: "2099-01-01" } });
+    expect(go.disabled).toBe(true);
+    expect(within(dialog).getByText("Choose today or an earlier date")).toBeTruthy();
+    fireEvent.change(date, { target: { value: "2026-12-12" } });
+    await u.click(go);
+    expect(fake.adminRpc.admin_verify).toHaveBeenCalledWith({ target: "seller-near", council: "City of Subiaco", proof: "Notification receipt", seen_on: "2026-12-12", notes: null });
+    expect(await screen.findByText(/Verified 12 Dec 2026 · City of Subiaco/)).toBeTruthy();
+
+    await u.click(screen.getByRole("button", { name: "Unverify" }));
+    const un = await screen.findByRole("dialog", { name: "Remove Nell's Kitchen's Verified badge?" });
+    expect(within(un).queryByLabelText("Details (optional)")).toBeNull();
+    await u.click(within(un).getByRole("button", { name: "Proof expired" }));
+    await u.click(within(un).getByRole("button", { name: "Unverify" }));
+    expect(fake.adminRpc.admin_unverify).toHaveBeenCalledWith({ target: "seller-near", reason: "Proof expired" });
+
+    await u.click(await screen.findByRole("button", { name: "Reset order count" }));
+    const rs = await screen.findByRole("dialog", { name: "Reset Nell's Kitchen's order count?" });
+    const rgo = within(rs).getByRole("button", { name: "Reset order count" });
+    expect(rgo.disabled).toBe(true);
+    await u.click(within(rs).getByRole("button", { name: "Fake or self-placed orders" }));
+    await u.click(rgo);
+    expect(fake.adminRpc.admin_reset_order_count).toHaveBeenCalledWith({ target: "seller-near", reason: "Fake or self-placed orders" });
+  }, 30000);
 
   test("deleting an account needs the name typed", async () => {
     makeAdmin({ aal: "aal2" });

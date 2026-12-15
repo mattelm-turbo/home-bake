@@ -53,7 +53,7 @@ export default function App(){
   const[cart,setCart]=useState([]);
   const[catF,setCatF]=useState("All");
   const[sort,setSort]=useState("distance");
-  const[radius,setRadius]=useState(20);
+  const[radius,setRadius]=useState(25);// Browse slider stops: 5, 10, 25, 50 km
   const[profile,setProfile]=useState(null);
   const[profileIncomplete,setProfileIncomplete]=useState(false);
   const[sellers,setSellers]=useState([]);
@@ -157,9 +157,10 @@ export default function App(){
     // One key per checkout attempt: a double tap or a retry of the same cart reuses it,
     // so the database returns the orders already placed instead of placing them twice.
     // A different cart or method gets a new key.
-    const attempt=JSON.stringify([items.map(i=>[i.item.id,i.qty]),method,method==="delivery"?addr.trim():"",fulfil]);
+    const delivery=method==="delivery"&&chosenSuburb?{suburb:String(chosenSuburb.name||"").slice(0,100),lat:chosenSuburb.lat,lng:chosenSuburb.lng}:null;
+    const attempt=JSON.stringify([items.map(i=>[i.item.id,i.qty]),method,method==="delivery"?addr.trim():"",fulfil,delivery]);
     if(checkoutKey.current?.attempt!==attempt)checkoutKey.current={attempt,key:crypto.randomUUID()};
-    const{ok,placed,message}=await createOrders(supabase,{items,method,addr,fulfil,idempotencyKey:checkoutKey.current.key});
+    const{ok,placed,message}=await createOrders(supabase,{items,method,addr,fulfil,delivery,idempotencyKey:checkoutKey.current.key});
     if(!ok){showError(message);return null;}
     checkoutKey.current=null;
     // Fire notification emails in the background — the buyer doesn't wait on Resend.
@@ -191,10 +192,13 @@ export default function App(){
   const cartN=cart.reduce((a,c)=>a+c.qty,0);
   const go=v=>setView(v);const back=()=>setView(null);
 
-  const sellersWithDist=sellers.map(sv=>{
+  const sellersAllDist=sellers.map(sv=>{
     const dist=(chosenSuburb&&sv.lat&&sv.lng)?Math.round(getDistance(chosenSuburb.lat,chosenSuburb.lng,sv.lat,sv.lng)*10)/10:-1;
     return{...sv,dist};
-  }).filter(sv=>sv.dist===-1||sv.dist<=radius);
+  });
+  const sellersWithDist=sellersAllDist.filter(sv=>sv.dist===-1||sv.dist<=radius);
+  // Kitchens just beyond the slider, so Browse can say how far the next one is (Product P2).
+  const sellersBeyond=sellersAllDist.filter(sv=>sv.dist>radius);
   const handleNavClick=id=>{if((id==="sell"||id==="account"||id==="cart")&&!session){requireAuth(id);return;}setTab(id);setView(null);};
 
   // ━━━ 🫖 ERROR 418 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -336,7 +340,8 @@ export default function App(){
   // ─── Menu Item Form ───────────────────────────────────────────────────────
 
   // ─── Context for the screens (item 16) ───────────────────────────────────
-  const ctx={addCart,addMenuItem,back,bp,cart,catF,geocodeSuburb,go,handleLogout,handleNavClick,loadMyMenu,loadProfile,loadSellers,mobileHeader,money,navItems,onboardStep,openLightbox,order,placeOrder,profile,radius,rmCart,s,saveProfile,sellForm,sellersLoading,sellersWithDist,session,setCart,setCatF,setOnboardStep,setOrder,setSellForm,setRadius,setShowAuth,setSort,setTab,setView,showError,showToast,sort,tab,toast,updQty,view};
+  const changeLocation=()=>{setChosenSuburb(null);setAddressSearch("");};
+  const ctx={addCart,addMenuItem,back,bp,cart,catF,changeLocation,chosenSuburb,geocodeSuburb,go,handleLogout,handleNavClick,loadMyMenu,loadProfile,loadSellers,mobileHeader,money,navItems,onboardStep,openLightbox,order,placeOrder,profile,radius,rmCart,s,saveProfile,sellForm,sellersBeyond,sellersLoading,sellersWithDist,session,setCart,setCatF,setOnboardStep,setOrder,setSellForm,setRadius,setShowAuth,setSort,setTab,setView,showError,showToast,sort,tab,toast,updQty,view};
 
   // ━━━ COMPLETE PROFILE ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   // (After the landing page check: that one needs no session, this one needs a session.)
