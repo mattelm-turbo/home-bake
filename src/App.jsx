@@ -1,4 +1,6 @@
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import { SuburbPicker } from "./screens/SuburbPicker.jsx";
+import { PERTH, currentPosition, loadSuburbs, matchSuburb, nearestSuburb, rememberSuburb, savedSuburb, suburbLabel } from "./lib/suburbs.js";
 import { createOrders, sendOrderEmails } from "./lib/orders.js";
 import { PUBLIC_PROFILE_COLUMNS, loadMyProfile } from "./lib/profiles.js";
 import { AppCtx } from "./appContext.js";
@@ -43,14 +45,12 @@ export default function App(){
   const[authErr,setAuthErr]=useState("");
   const[authLoading,setAuthLoading]=useState(false);
   const[initialLoading,setInitialLoading]=useState(true);
-  const[chosenSuburb,setChosenSuburb]=useState(null);
-  const[addressSearch,setAddressSearch]=useState("");
-  const[placeSuggestions,setPlaceSuggestions]=useState([]);
-  const[showDropdown,setShowDropdown]=useState(false);
+  // The buyer's suburb, from the built-in list (or "Near X" from their location). Remembered on this device.
+  const[chosenSuburb,setChosenSuburb]=useState(()=>savedSuburb());
+  useEffect(()=>{rememberSuburb(chosenSuburb);},[chosenSuburb]);
   // Change location (owner, 15 Dec): opens the search bar with "Use current location" instead of
   // clearing the place, which left signed-in users with nothing to pick from.
   const[locOpen,setLocOpen]=useState(false);const locFrom=useRef(null);const[placeErr,setPlaceErr]=useState("");const searchRef=useRef(null);
-  const[,setPlacesLoaded]=useState(false);
   const[tab,setTab]=useState("browse");
   const[view,setView]=useState(null);
   const[cart,setCart]=useState([]);
@@ -75,11 +75,9 @@ export default function App(){
   const showAuthRef=useRef(false);
   const[teapotMode,setTeapotMode]=useState(false);
   const[lightbox,setLightbox]=useState(null);
-  const debounceRef=useRef(null);
   const checkoutKey=useRef(null);
 
   // Google Places
-  useEffect(()=>{const key=import.meta.env.VITE_GOOGLE_PLACES_KEY;if(!key||document.getElementById("gp-script"))return;const sc=document.createElement("script");sc.id="gp-script";sc.src=`https://maps.googleapis.com/maps/api/js?key=${key}&libraries=places`;sc.async=true;sc.onload=()=>{const ck=()=>{if(window.google?.maps?.places)setPlacesLoaded(true);else setTimeout(ck,100);};ck();};document.head.appendChild(sc);},[]);
 
   // Auth
   useEffect(()=>{showAuthRef.current=showAuth;},[showAuth]);
@@ -109,7 +107,7 @@ export default function App(){
   },[]);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps -- unchanged since before item 16; the linter only sees it now that this is a module-level component. Effects run after render, when the loaders exist.
-  useEffect(()=>{if(session?.user){loadProfile(session.user.id);if(!chosenSuburb)setChosenSuburb({name:"Perth",lat:-31.9505,lng:115.8605,fullAddress:"Perth, WA"});}else{setProfile(null);}loadSellers();},[session]);
+  useEffect(()=>{if(session?.user){loadProfile(session.user.id);if(!chosenSuburb)setChosenSuburb({...PERTH,fullAddress:suburbLabel(PERTH)});}else{setProfile(null);}loadSellers();},[session]);
 
   // Reset scroll to top when switching tabs or opening/closing the seller page
   useEffect(()=>{window.scrollTo(0,0);},[tab,view]);
@@ -133,17 +131,11 @@ export default function App(){
     }));
     setSellersLoading(false);
   }
-  async function geocodeSuburb(suburb,state){
-    if(!window.google?.maps)return null;
-    try{
-      const geocoder=new google.maps.Geocoder();
-      const result=await new Promise((resolve,reject)=>{geocoder.geocode({address:`${suburb}, ${state}, Australia`},(results,status)=>{if(status==="OK"&&results[0])resolve(results[0]);else reject(status);});});
-      return{lat:result.geometry.location.lat(),lng:result.geometry.location.lng()};
-    }catch{return null;}
-  }
+  // A seller's suburb from the built-in list: {lat, lng}, or null if it isn't on it.
+  async function suburbCoords(suburb,state){try{const m=matchSuburb(await loadSuburbs(),suburb,state);return m?{lat:m.lat,lng:m.lng}:null;}catch{return null;}}
 
   async function saveProfile(d){const h="@"+d.name.toLowerCase().replace(/[^a-z0-9]/g,"");
-    const coords=await geocodeSuburb(d.suburb,d.state);
+    const coords=await suburbCoords(d.suburb,d.state);if(!coords){showError("Pick your suburb from the list");return false;}
     const fields={name:d.name,handle:h,suburb:d.suburb,state:d.state,bio:d.bio,avatar_emoji:d.avatar_emoji||"🍰",delivery:d.delivery,pickup:d.pickup,lat:coords?.lat||null,lng:coords?.lng||null};
     // Item 23: update, not upsert. Sign-up always creates the profile row, and an upsert
     // also writes id, which the column grants refuse, so Go Live used to fail silently.
@@ -160,7 +152,7 @@ export default function App(){
     // One key per checkout attempt: a double tap or a retry of the same cart reuses it,
     // so the database returns the orders already placed instead of placing them twice.
     // A different cart or method gets a new key.
-    const delivery=method==="delivery"&&chosenSuburb?{suburb:String(chosenSuburb.name||"").slice(0,100),lat:chosenSuburb.lat,lng:chosenSuburb.lng}:null;
+    const delivery=method==="delivery"&&chosenSuburb?(chosenSuburb.id?{suburb_id:chosenSuburb.id}:{suburb:String(chosenSuburb.name||"").slice(0,100),lat:chosenSuburb.lat,lng:chosenSuburb.lng}):null;
     const attempt=JSON.stringify([items.map(i=>[i.item.id,i.qty]),method,method==="delivery"?addr.trim():"",fulfil,delivery]);
     if(checkoutKey.current?.attempt!==attempt)checkoutKey.current={attempt,key:crypto.randomUUID()};
     const{ok,placed,message}=await createOrders(supabase,{items,method,addr,fulfil,delivery,idempotencyKey:checkoutKey.current.key});
@@ -171,13 +163,16 @@ export default function App(){
     return true;
   }
   // ─── Places Search ────────────────────────────────────────────────────────
-  const searchPlaces=async(input)=>{if(!input||input.length<3||!window.google?.maps?.places){setPlaceSuggestions([]);return;}try{const{suggestions}=await google.maps.places.AutocompleteSuggestion.fetchAutocompleteSuggestions({input,includedRegionCodes:["au"],includedPrimaryTypes:["geocode"]});if(suggestions?.length){setPlaceSuggestions(suggestions.map(s=>({description:s.placePrediction.text.text,place_id:s.placePrediction.placeId})));setShowDropdown(true);}else setPlaceSuggestions([]);setPlaceErr("");}catch(e){console.error("Places error:",e);setPlaceSuggestions([]);setPlaceErr("Suburb search isn't working right now. Use current location instead.");}};
 
-  const selectPlace=async(placeId,desc)=>{setAddressSearch(desc);setShowDropdown(false);try{const{Place}=google.maps.places;const place=new Place({id:placeId});await place.fetchFields({fields:["location","addressComponents"]});const loc=place.location;const comp=place.addressComponents||[];const sub=comp.find(c=>c.types.includes("locality"))||comp.find(c=>c.types.includes("sublocality"));setChosenSuburb({name:sub?.longText||desc.split(",")[0],lat:loc.lat(),lng:loc.lng(),fullAddress:desc});closeLoc();}catch{setChosenSuburb({name:desc.split(",")[0],lat:-31.9505,lng:115.8605,fullAddress:desc});}};
 
   // Done, or choosing a place, returns to the screen Change was tapped on (e.g. the cart).
   const closeLoc=()=>{setLocOpen(false);setPlaceErr("");const from=locFrom.current;locFrom.current=null;if(from&&from!=="browse")setTab(from);};
-  const useMyLocation=()=>{setPlaceErr("");if(!navigator.geolocation){setPlaceErr("Your browser can't share your location. Search for your suburb instead.");return;}navigator.geolocation.getCurrentPosition(pos=>{setChosenSuburb({name:"Current location",lat:pos.coords.latitude,lng:pos.coords.longitude,fullAddress:"Current location"});const away=locFrom.current&&locFrom.current!=="browse";closeLoc();showToast(away?"Location updated":"Showing bakers near you");},()=>setPlaceErr("We couldn't get your location. Check your browser's location setting, or search for your suburb."));};
+  const pickSuburb=sub=>{setChosenSuburb({id:sub.id,name:sub.name,state:sub.state,lat:sub.lat,lng:sub.lng,fullAddress:suburbLabel(sub)});closeLoc();};
+  // The nearest listed suburb to the browser's location; Perth, WA when it's denied, unavailable or takes over 8 s.
+  const useMyLocation=async()=>{setPlaceErr("");const pos=await currentPosition();let sub=null;if(pos){try{sub=nearestSuburb(await loadSuburbs(),pos.lat,pos.lng);}catch{sub=null;}}
+    const away=locFrom.current&&locFrom.current!=="browse";
+    if(sub)setChosenSuburb({id:sub.id,name:sub.name,state:sub.state,lat:sub.lat,lng:sub.lng,near:true,fullAddress:`Near ${suburbLabel(sub)}`});else setChosenSuburb({...PERTH,fullAddress:suburbLabel(PERTH)});
+    closeLoc();showToast(sub?(away?"Location updated":`Showing bakers near ${sub.name}`):"Showing bakers near Perth, WA");};
 
   // ─── Auth Handlers ────────────────────────────────────────────────────────
   const handleLogin=async()=>{setAuthErr("");setAuthLoading(true);const{error}=await supabase.auth.signInWithPassword({email:authEmail,password:authPass});if(error)setAuthErr(error.message);else{setAuthEmail("");setAuthPass("");}setAuthLoading(false);};
@@ -277,20 +272,14 @@ export default function App(){
 
   // ━━━ LANDING PAGE ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   if(!chosenSuburb&&!session){
-    const doSearch=(val)=>{setAddressSearch(val);if(val.length<3){setPlaceSuggestions([]);setShowDropdown(false);return;}clearTimeout(debounceRef.current);debounceRef.current=setTimeout(()=>{if(window.google?.maps?.places)searchPlaces(val);else{setPlaceSuggestions([]);setShowDropdown(false);}},300);};
     return<div style={{...s.page,display:"flex",alignItems:"center",justifyContent:"center",padding:20,minHeight:"100vh"}}>
       <div style={{width:"100%",maxWidth:500,textAlign:"center"}}>
         <img src="/logo-full.png" alt="HomeBaked" style={{maxWidth:280,width:"100%",height:"auto",margin:"0 auto 16px"}} onError={e=>{e.target.style.display="none"}}/>
-        <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400;1,500;1,600&display=swap" rel="stylesheet"/>
         <div style={{fontSize:20,color:t.txt,lineHeight:1.6,marginBottom:28,padding:"0 10px",fontWeight:500,fontFamily:"'Playfair Display',Georgia,serif",fontStyle:"italic"}}>Discover homemade <span style={{color:t.pri,fontWeight:600}}>cakes</span>, <span style={{color:t.pri,fontWeight:600}}>biscuits</span>, <span style={{color:t.pri,fontWeight:600}}>preserves</span> and <span style={{color:t.pri,fontWeight:600}}>sweets</span> from bakers in your neighbourhood.</div>
-        <div style={{position:"relative",maxWidth:400,margin:"0 auto"}}>
-          <div style={{position:"relative"}}>
-            <input style={{...s.inp,paddingLeft:40,fontSize:16,padding:"16px 16px 16px 44px",borderRadius:14,boxShadow:"0 2px 8px rgba(0,0,0,0.08)"}} placeholder="Enter your address or suburb..." value={addressSearch} onChange={e=>doSearch(e.target.value)} onFocus={()=>{if(placeSuggestions.length)setShowDropdown(true);}}/>
-            <span style={{position:"absolute",left:14,top:"50%",transform:"translateY(-50%)",color:t.acc}}><I d={ic.loc} s={20}/></span>
-            {addressSearch&&<button onClick={()=>{setAddressSearch("");setPlaceSuggestions([]);setShowDropdown(false);}} style={{position:"absolute",right:12,top:"50%",transform:"translateY(-50%)",background:"none",border:"none",cursor:"pointer",color:t.mut,padding:4}}><I d={ic.x} s={16}/></button>}
-          </div>
-          {showDropdown&&placeSuggestions.length>0&&<div style={{position:"absolute",top:"100%",left:0,right:0,marginTop:4,background:t.card,borderRadius:t.rs,boxShadow:"0 8px 24px rgba(0,0,0,0.12)",border:`1px solid ${t.bdr}`,zIndex:10,maxHeight:300,overflowY:"auto"}}>{placeSuggestions.map((p,i)=><button key={p.place_id||i} onClick={()=>{if(p._sub){setChosenSuburb(p._sub);setAddressSearch(p.description);setShowDropdown(false);}else selectPlace(p.place_id,p.description);}} style={{display:"flex",alignItems:"center",gap:10,width:"100%",padding:"12px 16px",border:"none",background:"none",cursor:"pointer",fontSize:14,color:t.txt,textAlign:"left",borderBottom:`1px solid ${t.bdr}`}} onMouseEnter={e=>e.currentTarget.style.background=t.bg} onMouseLeave={e=>e.currentTarget.style.background="none"}><I d={ic.loc} s={16} c={t.lit}/><span style={{flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.description}</span></button>)}</div>}
-          <button onClick={()=>{navigator.geolocation?.getCurrentPosition(pos=>{setChosenSuburb({name:"Current location",lat:pos.coords.latitude,lng:pos.coords.longitude,fullAddress:"Current location"});setAddressSearch("Current location");},()=>showError("Couldn't get your location — please allow location access"));}} style={{display:"flex",alignItems:"center",gap:8,margin:"12px auto 0",background:"none",border:"none",cursor:"pointer",color:t.acc,fontSize:14,fontWeight:500,padding:4}}>
+        <div style={{position:"relative",maxWidth:400,margin:"0 auto",textAlign:"left"}}>
+          <SuburbPicker label="Your suburb" hideLabel placeholder="Enter your suburb..." onPick={pickSuburb} icon={<I d={ic.loc} s={20} c={t.acc}/>}
+            inputStyle={{...s.inp,fontSize:16,padding:"16px 16px 16px 44px",borderRadius:14,boxShadow:"0 2px 8px rgba(0,0,0,0.08)",minHeight:52}}/>
+          <button onClick={useMyLocation} style={{display:"flex",alignItems:"center",gap:8,margin:"12px auto 0",background:"none",border:"none",cursor:"pointer",color:t.acc,fontSize:14,fontWeight:500,padding:4,minHeight:44}}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/></svg>
             Use current location
           </button>
@@ -311,11 +300,9 @@ export default function App(){
 
 
   // ─── Browse Search ─────────────────────────────────────────────────────────
-  const browseSearchBar=<div style={{padding:`0 ${s.px}px`,marginBottom:10}}><div style={{position:"relative"}}>
-    <input style={{...s.inp,paddingLeft:38}} placeholder="Search address or suburb..." aria-label="Search address or suburb" onFocus={()=>setLocOpen(true)} ref={el=>{searchRef.current=el;if(el&&!el._hb){el._hb=true;let tm=null;el.addEventListener("input",ev=>{const v=ev.target.value;clearTimeout(tm);tm=setTimeout(()=>{setAddressSearch(v);if(v.length<3){setPlaceSuggestions([]);setShowDropdown(false);return;}if(window.google?.maps?.places)searchPlaces(v);else{setPlaceSuggestions([]);setShowDropdown(false);setPlaceErr("Suburb search isn't available right now. Use current location instead.");}},300);});}}}/>
-    <span style={{position:"absolute",left:12,top:"50%",transform:"translateY(-50%)",color:t.mut,pointerEvents:"none"}}><I d={ic.loc} s={16}/></span>
-    {showDropdown&&placeSuggestions.length>0&&<div style={{position:"absolute",top:"100%",left:0,right:0,marginTop:4,background:t.card,borderRadius:t.rs,boxShadow:"0 8px 24px rgba(0,0,0,0.12)",border:`1px solid ${t.bdr}`,zIndex:10,maxHeight:300,overflowY:"auto"}}>{placeSuggestions.map((p,i)=><button key={p.place_id||i} onClick={()=>selectPlace(p.place_id,p.description)} style={{display:"flex",alignItems:"center",gap:10,width:"100%",padding:"12px 16px",border:"none",background:"none",cursor:"pointer",fontSize:14,color:t.txt,textAlign:"left",borderBottom:`1px solid ${t.bdr}`}} onMouseEnter={e=>e.currentTarget.style.background=t.bg} onMouseLeave={e=>e.currentTarget.style.background="none"}><I d={ic.loc} s={16} c={t.lit}/><span style={{flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.description}</span></button>)}</div>}
-  </div>
+  const browseSearchBar=<div style={{padding:`0 ${s.px}px`,marginBottom:10}}>
+    <SuburbPicker label="Search suburb" hideLabel placeholder="Search suburb..." onPick={pickSuburb} inputRef={searchRef} onFocus={()=>setLocOpen(true)}
+      near={chosenSuburb} state={chosenSuburb?.state||null} icon={<I d={ic.loc} s={16}/>} inputStyle={{...s.inp,paddingLeft:38,minHeight:44}}/>
   {locOpen&&<div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",marginTop:8}}><button type="button" onClick={useMyLocation} style={{...s.btnS(false),minHeight:44,display:"flex",alignItems:"center",gap:6}}><I d={ic.loc} s={14} c={t.acc}/> Use current location</button><button type="button" onClick={closeLoc} style={{...s.btnS(false),minHeight:44}}>Done</button></div>}
   {placeErr&&<div role="alert" style={{fontSize:12,color:"#b91c1c",marginTop:6}}>{placeErr}</div>}
   </div>;
@@ -327,7 +314,7 @@ export default function App(){
   const lbNext=()=>setLightbox(p=>p?{...p,index:(p.index+1)%p.images.length}:null);
   const lbGo=(i)=>setLightbox(p=>p?{...p,index:i}:null);
 
-  const mobileHeader=bp.mobile?<div style={{padding:"12px 16px 8px"}}><div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}><div style={{display:"flex",alignItems:"center",gap:10}}><img src="/logo-hb.png" alt="HB" style={{height:32,width:"auto"}} onError={e=>{e.target.style.display="none"}}/><div><div style={{fontSize:18,fontWeight:800}}><span style={{color:t.pri}}>Home</span>Baked</div><button onClick={()=>changeLocation()} style={{fontSize:11,color:t.acc,background:"none",border:"none",cursor:"pointer",padding:0,display:"flex",alignItems:"center",gap:4}}><I d={ic.loc} s={12} c={t.acc}/> {chosenSuburb?.name||"Perth"} · {radius}km <span style={{color:"#57534e",textDecoration:"underline",marginLeft:2}}>Change</span></button></div></div>
+  const mobileHeader=bp.mobile?<div style={{padding:"12px 16px 8px"}}><div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}><div style={{display:"flex",alignItems:"center",gap:10}}><img src="/logo-hb.png" alt="HB" style={{height:32,width:"auto"}} onError={e=>{e.target.style.display="none"}}/><div><div style={{fontSize:18,fontWeight:800}}><span style={{color:t.pri}}>Home</span>Baked</div><button onClick={()=>changeLocation()} style={{fontSize:11,color:t.acc,background:"none",border:"none",cursor:"pointer",padding:0,display:"flex",alignItems:"center",gap:4}}><I d={ic.loc} s={12} c={t.acc}/> {chosenSuburb?(chosenSuburb.near?`Near ${chosenSuburb.name}`:chosenSuburb.name):"Perth"} · {radius}km <span style={{color:"#57534e",textDecoration:"underline",marginLeft:2}}>Change</span></button></div></div>
     {session?<div style={{width:32,height:32,borderRadius:10,background:t.priL,display:"flex",alignItems:"center",justifyContent:"center",fontSize:14,cursor:"pointer"}} onClick={()=>{setTab("account");setView(null);}}>{profile?.first_name?.[0]||"?"}</div>:<button onClick={()=>setShowAuth(true)} style={{...s.btnS(true),fontSize:11}}>Sign in</button>}
   </div></div>:null;
 
@@ -351,7 +338,7 @@ export default function App(){
 
   // ─── Context for the screens (item 16) ───────────────────────────────────
   const changeLocation=()=>{if(!session&&!chosenSuburb)return;locFrom.current=tab;setTab("browse");setView(null);setLocOpen(true);setTimeout(()=>{searchRef.current?.focus();searchRef.current?.scrollIntoView?.({block:"center"});},50);};
-  const ctx={addCart,addMenuItem,back,bp,cart,catF,changeLocation,chosenSuburb,geocodeSuburb,go,handleLogout,handleNavClick,loadMyMenu,loadProfile,loadSellers,mobileHeader,money,navItems,onboardStep,openLightbox,order,placeOrder,profile,radius,rmCart,s,saveProfile,sellForm,sellersBeyond,sellersLoading,sellersWithDist,session,setCart,setCatF,setOnboardStep,setOrder,setSellForm,setRadius,setShowAuth,setSort,setTab,setView,showError,showToast,sort,tab,toast,updQty,view};
+  const ctx={addCart,addMenuItem,back,bp,cart,catF,changeLocation,chosenSuburb,suburbCoords,go,handleLogout,handleNavClick,loadMyMenu,loadProfile,loadSellers,mobileHeader,money,navItems,onboardStep,openLightbox,order,placeOrder,profile,radius,rmCart,s,saveProfile,sellForm,sellersBeyond,sellersLoading,sellersWithDist,session,setCart,setCatF,setOnboardStep,setOrder,setSellForm,setRadius,setShowAuth,setSort,setTab,setView,showError,showToast,sort,tab,toast,updQty,view};
 
   // ━━━ COMPLETE PROFILE ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   // (After the landing page check: that one needs no session, this one needs a session.)

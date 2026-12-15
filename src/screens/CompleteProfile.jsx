@@ -2,9 +2,10 @@ import { useContext, useState } from "react";
 import { AppCtx } from "../appContext.js";
 import { supabase } from "../supabaseClient";
 import { t } from "../theme.js";
+import { SuburbPicker } from "./SuburbPicker.jsx";
 import { Toast } from "../ui.jsx";
 
-export const CompleteProfile=()=>{const {geocodeSuburb,handleLogout,loadProfile,profile,s,session,showToast,toast}=useContext(AppCtx);
+export const CompleteProfile=()=>{const {suburbCoords,handleLogout,loadProfile,profile,s,session,showToast,toast}=useContext(AppCtx);
     const meta=session.user.user_metadata||{};const fn=meta.full_name||meta.name||"";
     const[cpF,setCpF]=useState(profile?.first_name||meta.first_name||fn.split(" ")[0]||"");
     const[cpL,setCpL]=useState(profile?.last_name||meta.last_name||fn.split(" ").slice(1).join(" ")||"");
@@ -19,10 +20,10 @@ export const CompleteProfile=()=>{const {geocodeSuburb,handleLogout,loadProfile,
         <div style={{marginBottom:12}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Email</label><input style={{...s.inp,background:t.bg,color:t.mut}} value={session.user.email} disabled/></div>
         <div style={{marginBottom:12}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Phone *</label><input style={s.inp} type="tel" placeholder="0412 345 678" value={cpPh} onChange={e=>setCpPh(e.target.value)}/></div>
         <div style={{marginBottom:12}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Street address *</label><input style={s.inp} placeholder="123 Baker Street" value={cpAd} onChange={e=>setCpAd(e.target.value)}/></div>
-        <div style={{display:"flex",gap:8,marginBottom:16}}><div style={{flex:2}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Suburb *</label><input style={s.inp} placeholder="Subiaco" value={cpSb} onChange={e=>setCpSb(e.target.value)}/></div><div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}} htmlFor="cp-state">State</label><select id="cp-state" style={s.sel} value={cpSt} onChange={e=>setCpSt(e.target.value)}>{["WA","NSW","VIC","QLD","SA","TAS","NT","ACT"].map(x=><option key={x}>{x}</option>)}</select></div><div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Postcode *</label><input style={s.inp} placeholder="6008" value={cpPc} onChange={e=>setCpPc(e.target.value)}/></div></div>
+        <div style={{display:"flex",gap:8,marginBottom:16}}><div style={{flex:1}}><SuburbPicker label="Suburb *" placeholder="Start typing, e.g. Subiaco" initial={cpSb?`${cpSb}, ${cpSt}`:""} onPick={x=>{setCpSb(x.name);setCpSt(x.state);}} inputStyle={{...s.inp,minHeight:44}}/></div><div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Postcode *</label><input style={s.inp} placeholder="6008" value={cpPc} onChange={e=>setCpPc(e.target.value)}/></div></div>
         {cpErr&&<div style={{padding:"10px 14px",background:"#fef2f2",borderRadius:t.rs,color:t.no,fontSize:13,marginBottom:12}}>{cpErr}</div>}
         <button style={{...s.btn(true),opacity:(ok&&!cpSaving)?1:0.5}} disabled={!ok||cpSaving} onClick={async()=>{setCpSaving(true);
-          const coords=await geocodeSuburb(cpSb,cpSt);
+          const coords=await suburbCoords(cpSb,cpSt);
           const{error}=await supabase.from("profiles").update({name:`${cpF} ${cpL}`,first_name:cpF,last_name:cpL,phone:cpPh,address:`${cpAd}, ${cpSb} ${cpSt} ${cpPc}`,suburb:cpSb,state:cpSt,postcode:cpPc,handle:"@"+cpF.toLowerCase().replace(/[^a-z0-9]/g,""),lat:coords?.lat||null,lng:coords?.lng||null}).eq("id",session.user.id);
           if(error){setCpErr("Something went wrong.");setCpSaving(false);return;}await loadProfile(session.user.id);setCpSaving(false);showToast("Profile complete! 🎉");}}>{cpSaving?"Saving...":"Continue"}</button>
       </div>

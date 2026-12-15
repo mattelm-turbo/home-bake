@@ -9,6 +9,7 @@ import { useCallback, useContext, useEffect, useState } from "react";
 import { AppCtx } from "../appContext.js";
 import { supabase } from "../supabaseClient";
 import { t } from "../theme.js";
+import { loadSuburbs, matchSuburb } from "../lib/suburbs.js";
 
 const TABS = [["overview", "Overview"], ["accounts", "Accounts"], ["orders", "Orders"], ["moderation", "Moderation"], ["deletions", "Deletions"], ["log", "Log"]];
 const ACCOUNT_CHIPS = [["all", "All"], ["sellers", "Sellers"], ["buyers", "Buyers"], ["suspended", "Suspended"], ["hidden", "Shop hidden"], ["paused", "Paused"], ["verified", "Verified"], ["verified_old", "Verified 12+ months ago"]];
@@ -284,6 +285,12 @@ function Row({ onClick, children, label: aria }) {
   return <button type="button" onClick={onClick} aria-label={aria}
     style={{ ...s.card, ...tap, display: "block", width: "100%", textAlign: "left", padding: 12, marginBottom: 8, border: "none", cursor: "pointer", font: "inherit", color: t.txt }}>{children}</button>;
 }
+// Spec item 10: an existing seller whose saved suburb isn't on the built-in list.
+function SuburbCheck({ suburb, state }) {
+  const [matched, setMatched] = useState(null);
+  useEffect(() => { let on = true; loadSuburbs().then(list => { if (on) setMatched(!!matchSuburb(list, suburb, state)); }, () => {}); return () => { on = false; }; }, [suburb, state]);
+  return matched === false ? <Line k="Suburb" v={<span style={{ color: "#b45309", fontWeight: 600 }}>Suburb not matched: "{suburb}, {state || "?"}" isn't on the suburb list</span>} /> : null;
+}
 const Line = ({ k, v }) => <div style={{ display: "flex", gap: 8, fontSize: 13, padding: "4px 0", borderBottom: `1px solid ${t.bdr}` }}>
   <div style={{ color: t.mut, width: 110, flexShrink: 0 }}>{k}</div><div style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{v}</div></div>;
 const H = ({ children }) => <h3 style={{ fontSize: 14, margin: "16px 0 6px" }}>{children}</h3>;
@@ -545,6 +552,7 @@ function AccountSheet({ id, onClose, ask, openOrder, showLog, version }) {
         <Line k="Email" v={p.email ? <a href={`mailto:${p.email}`} style={{ color: t.acc }}>{p.email}</a> : "—"} />
         <Line k="Phone" v={p.phone ? <a href={`tel:${p.phone.replace(/[^\d+]/g, "")}`} style={{ color: t.acc }}>{p.phone}</a> : "—"} />
         <Line k="Address" v={[p.address, p.suburb, p.state, p.postcode].filter(Boolean).join(", ") || "—"} />
+        {p.suburb && <SuburbCheck suburb={p.suburb} state={p.state} />}
         <Line k="Joined" v={fmtDate(p.created_at)} />
         <Line k="Council rules" v={p.council_declared_at ? `Declared ${fmtDate(p.council_declared_at)}` : "Not declared"} />
         {p.is_seller && <Line k="Verified" v={p.verified ? (d.verification ? `Verified ${fmtDate(d.verification.seen_on)} · ${d.verification.council}` : "Verified (no details on file)") : "Not verified"} />}
