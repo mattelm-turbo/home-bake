@@ -89,9 +89,14 @@ describe("browse", () => {
   });
 
   test("widening the radius brings in further sellers", async () => {
-    const u = await renderSignedIn();
-    await u.click(screen.getByRole("button", { name: "50km" }));
+    await renderSignedIn();
+    const slider = screen.getByRole("slider", { name: /Within 20 km/ });
+    expect(slider.getAttribute("aria-valuetext")).toBe("20 km");
+    fireEvent.change(slider, { target: { value: "50" } });
     expect(await screen.findByText("Faraway Bakes")).toBeTruthy();
+    expect(screen.getByRole("slider", { name: /Within 50 km/ })).toBeTruthy();
+    fireEvent.change(screen.getByRole("slider"), { target: { value: "1" } });
+    await waitFor(() => expect(screen.queryByText("Faraway Bakes")).toBeNull());
   });
 
   test("loads sellers without asking for private profile columns", async () => {
