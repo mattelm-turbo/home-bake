@@ -84,18 +84,21 @@ describe("browse", () => {
   test("lists only sellers within the selected radius, nearest first", async () => {
     await renderSignedIn();
     expect(screen.getByText("Nell's Kitchen")).toBeTruthy();
-    expect(screen.queryByText("Faraway Bakes")).toBeNull(); // ~34km away, default radius 20km
+    expect(screen.queryByText("Faraway Bakes")).toBeNull(); // ~34km away, default radius 25km
     expect(screen.getByText("1 baker")).toBeTruthy();
   });
 
   test("widening the radius brings in further sellers", async () => {
     await renderSignedIn();
-    const slider = screen.getByRole("slider", { name: /Within 20 km/ });
-    expect(slider.getAttribute("aria-valuetext")).toBe("20 km");
-    fireEvent.change(slider, { target: { value: "50" } });
+    // Snaps to 5, 10, 25, 50 km (owner request); the slider's value is the stop index.
+    const slider = screen.getByRole("slider", { name: /Within 25 km/ });
+    expect(slider.getAttribute("aria-valuetext")).toBe("25 km");
+    expect([slider.min, slider.max, slider.value]).toEqual(["0", "3", "2"]);
+    fireEvent.change(slider, { target: { value: "3" } });
     expect(await screen.findByText("Faraway Bakes")).toBeTruthy();
     expect(screen.getByRole("slider", { name: /Within 50 km/ })).toBeTruthy();
-    fireEvent.change(screen.getByRole("slider"), { target: { value: "1" } });
+    fireEvent.change(screen.getByRole("slider"), { target: { value: "0" } });
+    expect(screen.getByRole("slider", { name: /Within 5 km/ })).toBeTruthy();
     await waitFor(() => expect(screen.queryByText("Faraway Bakes")).toBeNull());
   });
 
@@ -129,7 +132,7 @@ describe("browse", () => {
     const u = userEvent.setup();
     render(<App />);
     const msg = await screen.findByText(/^The nearest baker is [\d.]+ km away\.$/);
-    const km = Math.ceil(Number(msg.textContent.match(/([\d.]+) km/)[1]));
+    const km = [5, 10, 25, 50].find(k => k >= Number(msg.textContent.match(/([\d.]+) km/)[1]));
     expect(screen.queryByText("No bakers found nearby")).toBeNull();
     await u.click(screen.getByRole("button", { name: `Show within ${km} km` }));
     expect(await screen.findByText("Faraway Bakes")).toBeTruthy();

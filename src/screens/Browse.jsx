@@ -6,20 +6,26 @@ import { useKitchenBadges } from "../lib/useKitchenBadges.js";
 import { BadgeAbout, BadgeIcons } from "./BadgeRow.jsx";
 import { SellerCardSkeleton, Stars } from "../ui.jsx";
 
+const RADIUS_STOPS = [5, 10, 25, 50];
+
 export const Browse=()=>{const {bp,catF,go,radius,s,sellersLoading,sellersBeyond,sellersWithDist,setCatF,setRadius,setSort,sort}=useContext(AppCtx);
     let list=sellersWithDist.filter(x=>{const mc=catF==="All"||x.menu.some(m=>m.category===catF);return mc;});
-    // The nearest kitchen beyond the slider (same category filter), rounded up to a whole km, max 50.
-    // Only offered as a jump when it's within the slider's 50 km; further away we just say how far (QA).
-    const nextKm=(()=>{const d=sellersBeyond.filter(x=>catF==="All"||x.menu.some(m=>m.category===catF)).map(x=>x.dist).sort((a,b)=>a-b)[0];return d==null?null:{dist:d,km:Math.ceil(d),reach:Math.ceil(d)<=50};})();
+    // The nearest kitchen beyond the slider (same category filter), and the slider stop that reaches it.
+    // Only offered as a jump when a stop reaches it (50 km max); further away we just say how far (QA).
+    const nextKm=(()=>{const d=sellersBeyond.filter(x=>catF==="All"||x.menu.some(m=>m.category===catF)).map(x=>x.dist).sort((a,b)=>a-b)[0];if(d==null)return null;const stop=RADIUS_STOPS.find(k=>k>=d);return{dist:d,km:stop??50,reach:stop!=null};})();
+    const stopIdx=Math.max(0,RADIUS_STOPS.findIndex(k=>k>=radius));
     if(sort==="distance")list.sort((a,b)=>a.dist-b.dist);else list.sort((a,b)=>b.rating-a.rating);list.sort((a,b)=>(a.orders_paused?1:0)-(b.orders_paused?1:0));// paused kitchens last (Product P2)
     return<>
       <div className="hb-noscroll" style={{padding:`0 ${s.px}px`,display:"flex",gap:6,overflowX:"auto"}}>{["All",...CATS].map(c=><button key={c} onClick={()=>setCatF(c)} style={{...s.btnS(catF===c),whiteSpace:"nowrap",flexShrink:0}}>{c}</button>)}</div>
       <div style={{padding:`8px ${s.px}px 4px`,display:"flex",gap:6,alignItems:"center"}}><span style={{fontSize:11,color:t.mut}}>Sort:</span>{[["distance","Nearest"],["rating","Top Rated"]].map(([k,l])=><button key={k} onClick={()=>setSort(k)} style={{...s.btnS(sort===k),padding:"3px 10px",fontSize:11}}>{l}</button>)}</div>
-      <div style={{padding:`4px ${s.px}px 4px`,display:"flex",flexWrap:"wrap",columnGap:10,rowGap:0,alignItems:"center"}}>{/* Distance slider (owner request): 1-50 km, filters as it moves. On phones it gets
-        its own full-width row so each km is easier to hit (QA). */}
+      <div style={{padding:`4px ${s.px}px 4px`,display:"flex",flexWrap:"wrap",columnGap:10,rowGap:0,alignItems:"center"}}>{/* Distance slider (owner request): snaps to 5, 10, 25 and 50 km. On phones it gets its
+        own full-width row (QA). */}
         <label htmlFor="browse-radius" style={{fontSize:13,fontWeight:600,whiteSpace:"nowrap",minWidth:92}}>Within {radius} km</label>
-        <input id="browse-radius" type="range" min={1} max={50} step={1} value={radius} onChange={e=>setRadius(Number(e.target.value))} aria-valuetext={`${radius} km`}
-          style={{flex:bp.mobile?"1 1 100%":"1 1 200px",order:bp.mobile?3:1,height:44,margin:0,accentColor:t.pri,cursor:"pointer",background:"transparent"}}/>
+        <div style={{flex:bp.mobile?"1 1 100%":"1 1 200px",order:bp.mobile?3:1,paddingBottom:4}}>
+          <input id="browse-radius" type="range" min={0} max={RADIUS_STOPS.length-1} step={1} value={stopIdx} onChange={e=>setRadius(RADIUS_STOPS[Number(e.target.value)])} aria-valuetext={`${radius} km`}
+            style={{width:"100%",height:36,margin:0,accentColor:t.pri,cursor:"pointer",background:"transparent",display:"block"}}/>
+          <div aria-hidden="true" style={{display:"flex",justifyContent:"space-between",fontSize:11,color:t.mut,padding:"0 2px"}}>{RADIUS_STOPS.map(k=><span key={k} style={{fontWeight:k===radius?700:400,color:k===radius?t.txt:t.mut}}>{k}</span>)}</div>
+        </div>
         <span style={{fontSize:12,color:t.mut,whiteSpace:"nowrap",order:2,marginLeft:bp.mobile?"auto":0}}>{list.length} baker{list.length===1?"":"s"}</span></div>
       <div style={{...s.sec,marginTop:8}}>
         {sellersLoading&&<div style={s.grid}>{[0,1,2,3].map(i=><SellerCardSkeleton key={i}/>)}</div>}
