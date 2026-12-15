@@ -23,7 +23,7 @@ export const Browse=()=>{const {bp,catF,go,radius,s,sellersLoading,sellersBeyond
         <label htmlFor="browse-radius" style={{fontSize:13,fontWeight:600,whiteSpace:"nowrap",minWidth:92}}>Within {radius} km</label>
         <div style={{flex:bp.mobile?"1 1 100%":"1 1 200px",order:bp.mobile?3:1,paddingBottom:4}}>
           <input id="browse-radius" type="range" min={0} max={RADIUS_STOPS.length-1} step={1} value={stopIdx} onChange={e=>setRadius(RADIUS_STOPS[Number(e.target.value)])} aria-valuetext={`${radius} km`}
-            style={{width:"100%",height:36,margin:0,accentColor:t.pri,cursor:"pointer",background:"transparent",display:"block"}}/>
+            style={{width:"100%",height:44,margin:0,accentColor:t.pri,cursor:"pointer",background:"transparent",display:"block"}}/>
           <div aria-hidden="true" style={{display:"flex",justifyContent:"space-between",fontSize:11,color:t.mut,padding:"0 2px"}}>{RADIUS_STOPS.map(k=><span key={k} style={{fontWeight:k===radius?700:400,color:k===radius?t.txt:t.mut}}>{k}</span>)}</div>
         </div>
         <span style={{fontSize:12,color:t.mut,whiteSpace:"nowrap",order:2,marginLeft:bp.mobile?"auto":0}}>{list.length} baker{list.length===1?"":"s"}</span></div>
