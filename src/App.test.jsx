@@ -113,6 +113,16 @@ describe("browse", () => {
     expect(await screen.findByText("No bakers found nearby")).toBeTruthy();
   });
 
+  test("a nearest baker beyond 50 km is named but not offered as a jump (QA)", async () => {
+    // Faraway Bakes moved to Albany, about 400 km from Perth; Nell's items inactive.
+    seed({ profiles: [buyer, nearSeller, { ...farSeller, lat: -35.02, lng: 117.88 }], menu_items: [{ ...lamington, active: false }, scones] });
+    fake.signIn({ id: buyer.id, email: buyer.email, user_metadata: {} });
+    render(<App />);
+    expect(await screen.findByText(/^The nearest baker is [\d.]+ km away\.$/)).toBeTruthy();
+    expect(screen.getByText("That's further than 50 km. Try a different suburb or be the first to sell!")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Show within/ })).toBeNull();
+  }, 15000);
+
   test("with no bakers in range, it says how far the nearest is and jumps the slider there (Product P2)", async () => {
     seed({ menu_items: [{ ...lamington, active: false }, scones] });
     fake.signIn({ id: buyer.id, email: buyer.email, user_metadata: {} });
