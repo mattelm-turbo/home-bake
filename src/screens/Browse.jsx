@@ -18,15 +18,12 @@ export const Browse=()=>{const {bp,catF,go,radius,s,sellersLoading,sellersBeyond
     return<>
       <div className="hb-noscroll" style={{padding:`0 ${s.px}px`,display:"flex",gap:6,overflowX:"auto"}}>{["All",...CATS].map(c=><button key={c} onClick={()=>setCatF(c)} style={{...s.btnS(catF===c),whiteSpace:"nowrap",flexShrink:0}}>{c}</button>)}</div>
       <div style={{padding:`8px ${s.px}px 4px`,display:"flex",gap:6,alignItems:"center"}}><span style={{fontSize:11,color:t.mut}}>Sort:</span>{[["distance","Nearest"],["rating","Top Rated"]].map(([k,l])=><button key={k} onClick={()=>setSort(k)} style={{...s.btnS(sort===k),padding:"3px 10px",fontSize:11}}>{l}</button>)}</div>
-      <div style={{padding:`4px ${s.px}px 4px`,display:"flex",flexWrap:"wrap",columnGap:10,rowGap:0,alignItems:"center"}}>{/* Distance slider (owner request): snaps to 5, 10, 25 and 50 km. On phones it gets its
-        own full-width row (QA). */}
-        <label htmlFor="browse-radius" style={{fontSize:13,fontWeight:600,whiteSpace:"nowrap",minWidth:92}}>Within {radius} km</label>
-        <div style={{flex:bp.mobile?"1 1 100%":"1 1 200px",order:bp.mobile?3:1,paddingBottom:4}}>
-          <input id="browse-radius" type="range" min={0} max={RADIUS_STOPS.length-1} step={1} value={stopIdx} onChange={e=>setRadius(RADIUS_STOPS[Number(e.target.value)])} aria-valuetext={`${radius} km`}
-            style={{width:"100%",height:44,margin:0,accentColor:t.pri,cursor:"pointer",background:"transparent",display:"block"}}/>
-          <div aria-hidden="true" style={{display:"flex",justifyContent:"space-between",fontSize:11,color:t.mut,padding:"0 2px"}}>{RADIUS_STOPS.map(k=><span key={k} style={{fontWeight:k===radius?700:400,color:k===radius?t.txt:t.mut}}>{k}</span>)}</div>
-        </div>
-        <span style={{fontSize:12,color:t.mut,whiteSpace:"nowrap",order:2,marginLeft:bp.mobile?"auto":0}}>{list.length} baker{list.length===1?"":"s"}</span></div>
+      <div style={{padding:`4px ${s.px}px 4px`,display:"flex",columnGap:10,alignItems:"center"}}>{/* Distance slider (owner request): snaps to 5, 10, 25 and 50 km,
+        all on one line (owner, 15 Dec). */}
+        <label htmlFor="browse-radius" style={{fontSize:13,fontWeight:600,whiteSpace:"nowrap",minWidth:bp.mobile?84:92}}>Within {radius} km</label>
+        <input id="browse-radius" type="range" min={0} max={RADIUS_STOPS.length-1} step={1} value={stopIdx} onChange={e=>setRadius(RADIUS_STOPS[Number(e.target.value)])} aria-valuetext={`${radius} km`}
+          style={{flex:"1 1 auto",minWidth:0,height:44,margin:0,accentColor:t.pri,cursor:"pointer",background:"transparent",display:"block"}}/>
+        <span style={{fontSize:12,color:t.mut,whiteSpace:"nowrap"}}>{list.length} baker{list.length===1?"":"s"}</span></div>
       <div style={{...s.sec,marginTop:8}}>
         {sellersLoading&&<div style={s.grid}>{[0,1,2,3].map(i=><SellerCardSkeleton key={i}/>)}</div>}
         {!sellersLoading&&list.length===0&&<div style={{textAlign:"center",padding:40,color:t.mut}}><div style={{fontSize:44,marginBottom:8}}>🍰</div>{nextKm&&nextKm.km>radius?<><div style={{fontWeight:600}}>The nearest baker is {nextKm.dist} km away.</div>{nextKm.reach?<button onClick={()=>setRadius(nextKm.km)} style={{...s.btnS(true),minHeight:44,marginTop:12}}>Show within {nextKm.km} km</button>:<div style={{fontSize:13,marginTop:4}}>That's further than 50 km. Try a different suburb or be the first to sell!</div>}</>:<><div style={{fontWeight:600}}>No bakers found nearby</div><div style={{fontSize:13,marginTop:4}}>Try a different suburb or be the first to sell!</div></>}</div>}
