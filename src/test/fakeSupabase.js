@@ -8,7 +8,7 @@ import { fmtDate, stateTimezone, todayIn } from "../lib/timing.js";
 // Selecting "*" or a private column (email, phone, address...) is a permission error.
 export const PUBLIC_PROFILE_COLUMNS = ["id", "name", "handle", "suburb", "state", "bio", "avatar_emoji", "avatar_url",
   "delivery", "pickup", "verified", "created_at", "shop_image_url", "lat", "lng", "cuisine", "shop_hidden", "orders_paused",
-  "notice_days", "bake_days", "completed_orders", "delivery_fee", "delivery_radius_km", "daily_limit"];
+  "notice_days", "bake_days", "completed_orders", "delivery_fee", "delivery_radius_km", "delivery_fees", "daily_limit"];
 // Top-level columns of a select string, ignoring embedded relations like menu_items(*).
 const topLevelColumns = sel => (sel || "*").replace(/[\w!]+\([^)]*\)/g, "").split(",").map(c => c.trim()).filter(Boolean);
 
@@ -143,9 +143,13 @@ export function createFakeSupabase(initial = {}) {
         const k = db.profiles.find(p => p.id === id) || {};
         if (!k.delivery) return fail(`${nameOf(id)} doesn't offer delivery. Choose Pickup or remove their items.`);
         kmFor[id] = kmOf(k);
-        const radius = k.delivery_radius_km ?? 15;
-        if (kmFor[id] != null && kmFor[id] > radius) return fail(`${nameOf(id)} doesn't deliver to ${delivery.suburb.trim()} (delivers within ${radius} km). Choose Pickup or remove their items.`);
-        feeFor[id] = Number(k.delivery_fee ?? 8.5);
+        // Per-distance prices (20261215000100): the smallest priced distance covering the buyer.
+        const bands = Object.entries(k.delivery_fees || { [k.delivery_radius_km ?? 15]: k.delivery_fee ?? 8.5 })
+          .map(([km, fee]) => [Number(km), Number(fee)]).sort((a, b) => a[0] - b[0]);
+        const far = bands[bands.length - 1];
+        const band = kmFor[id] == null ? far : bands.find(([km]) => km >= kmFor[id]);
+        if (!band) return fail(`${nameOf(id)} doesn't deliver to ${delivery.suburb.trim()} (delivers within ${far[0]} km). Choose Pickup or remove their items.`);
+        feeFor[id] = band[1];
       }
     }
     const placed = sellers.map(sellerId => {

@@ -15,7 +15,7 @@ export const Cart=()=>{const {cart,changeLocation,chosenSuburb,mobileHeader,mone
     // Order timing: the kitchens' current notice and baking days are read with the paused flag,
     // so a change made after the shop page loaded still applies here.
     const[liveK,setLiveK]=useState({});
-    const fetchPaused=async key=>{const ids=key?key.split(","):[];if(!ids.length)return{paused:[],live:{}};const{data,error}=await supabase.from("profiles").select("id,orders_paused,notice_days,bake_days,state,delivery,delivery_fee,delivery_radius_km,daily_limit,lat,lng").in("id",ids);if(error||!data)return null;
+    const fetchPaused=async key=>{const ids=key?key.split(","):[];if(!ids.length)return{paused:[],live:{}};const{data,error}=await supabase.from("profiles").select("id,orders_paused,notice_days,bake_days,state,delivery,delivery_fee,delivery_radius_km,delivery_fees,daily_limit,lat,lng").in("id",ids);if(error||!data)return null;
       // Delivery spec: dates on which a kitchen has reached its daily limit are not offered.
       const full=await supabase.rpc("kitchen_full_dates",{kitchens:ids});
       return{paused:data.filter(r=>r.orders_paused).map(r=>r.id),live:Object.fromEntries(data.map(r=>[r.id,r])),full:full.error?null:(full.data||{})};};
@@ -28,7 +28,7 @@ export const Cart=()=>{const {cart,changeLocation,chosenSuburb,mobileHeader,mone
     const[moreDates,setMoreDates]=useState({});
     const setW=(id,patch)=>setWhen(p=>({...p,[id]:{...p[id],...patch}}));
     const kitchenOf=sl=>({...sl,...(liveK[sl.id]||{})});
-    const sum=cartSummary(cart.map(c=>({...c,seller:kitchenOf(c.seller)})),method);
+    const sum=cartSummary(cart.map(c=>({...c,seller:kitchenOf(c.seller)})),method,chosenSuburb);
     const canDel=cart.length>0&&cart.every(c=>kitchenOf(c.seller).delivery);
     // Kitchens in the cart that don't deliver to the buyer's suburb (radius, delivery spec).
     const outKitchens=method==="delivery"?sum.bakers.map(b=>b.seller).filter(k=>!pausedIds.includes(k.id)&&!inRange(k,chosenSuburb)):[];

@@ -18,14 +18,14 @@ export function groupCartBySeller(items) {
   return grouped;
 }
 
-// What the cart shows. Delivery is charged once per baker, at that baker's own fee: each
+// What the cart shows. Delivery is charged once per baker, at that baker's price for the buyer's distance: each
 // baker gets their own order and delivers it separately. The database applies the same rule when it stores the totals
 // (order_items_recalc_total), so keep the two in step.
 // Returns { bakers: [{ seller, lines, subtotal, fee, total }], subtotal, fee, total, splits }.
-export function cartSummary(items, method) {
+export function cartSummary(items, method, place = null) {
   const bakers = Object.values(groupCartBySeller(items)).map(({ seller, items: lines }) => {
     const subtotal = lines.reduce((s, l) => s + l.item.price * l.qty, 0);
-    const fee = method === "delivery" ? feeOf(seller) : 0;
+    const fee = method === "delivery" ? feeOf(seller, place) : 0;
     return { seller, lines, subtotal, fee, total: subtotal + fee };
   });
   const sum = k => bakers.reduce((s, b) => s + b[k], 0);
@@ -39,8 +39,8 @@ export function cartTotals(items, method) {
 }
 
 // Total stored on one seller's order row.
-export function sellerOrderTotal(lines, method, seller = null) {
-  return lines.reduce((s, i) => s + i.item.price * i.qty, 0) + (method === "delivery" ? feeOf(seller) : 0);
+export function sellerOrderTotal(lines, method, seller = null, place = null) {
+  return lines.reduce((s, i) => s + i.item.price * i.qty, 0) + (method === "delivery" ? feeOf(seller, place) : 0);
 }
 
 // What to tell the buyer when place_order refuses a checkout. Its own checks (bad cart,
