@@ -49,7 +49,7 @@ export default function App(){
   const[showDropdown,setShowDropdown]=useState(false);
   // Change location (owner, 15 Dec): opens the search bar with "Use current location" instead of
   // clearing the place, which left signed-in users with nothing to pick from.
-  const[locOpen,setLocOpen]=useState(false);const[placeErr,setPlaceErr]=useState("");const searchRef=useRef(null);
+  const[locOpen,setLocOpen]=useState(false);const locFrom=useRef(null);const[placeErr,setPlaceErr]=useState("");const searchRef=useRef(null);
   const[,setPlacesLoaded]=useState(false);
   const[tab,setTab]=useState("browse");
   const[view,setView]=useState(null);
@@ -173,9 +173,11 @@ export default function App(){
   // ─── Places Search ────────────────────────────────────────────────────────
   const searchPlaces=async(input)=>{if(!input||input.length<3||!window.google?.maps?.places){setPlaceSuggestions([]);return;}try{const{suggestions}=await google.maps.places.AutocompleteSuggestion.fetchAutocompleteSuggestions({input,includedRegionCodes:["au"],includedPrimaryTypes:["geocode"]});if(suggestions?.length){setPlaceSuggestions(suggestions.map(s=>({description:s.placePrediction.text.text,place_id:s.placePrediction.placeId})));setShowDropdown(true);}else setPlaceSuggestions([]);setPlaceErr("");}catch(e){console.error("Places error:",e);setPlaceSuggestions([]);setPlaceErr("Suburb search isn't working right now. Use current location instead.");}};
 
-  const selectPlace=async(placeId,desc)=>{setAddressSearch(desc);setShowDropdown(false);try{const{Place}=google.maps.places;const place=new Place({id:placeId});await place.fetchFields({fields:["location","addressComponents"]});const loc=place.location;const comp=place.addressComponents||[];const sub=comp.find(c=>c.types.includes("locality"))||comp.find(c=>c.types.includes("sublocality"));setChosenSuburb({name:sub?.longText||desc.split(",")[0],lat:loc.lat(),lng:loc.lng(),fullAddress:desc});setLocOpen(false);}catch{setChosenSuburb({name:desc.split(",")[0],lat:-31.9505,lng:115.8605,fullAddress:desc});}};
+  const selectPlace=async(placeId,desc)=>{setAddressSearch(desc);setShowDropdown(false);try{const{Place}=google.maps.places;const place=new Place({id:placeId});await place.fetchFields({fields:["location","addressComponents"]});const loc=place.location;const comp=place.addressComponents||[];const sub=comp.find(c=>c.types.includes("locality"))||comp.find(c=>c.types.includes("sublocality"));setChosenSuburb({name:sub?.longText||desc.split(",")[0],lat:loc.lat(),lng:loc.lng(),fullAddress:desc});closeLoc();}catch{setChosenSuburb({name:desc.split(",")[0],lat:-31.9505,lng:115.8605,fullAddress:desc});}};
 
-  const useMyLocation=()=>{setPlaceErr("");if(!navigator.geolocation){setPlaceErr("Your browser can't share your location. Search for your suburb instead.");return;}navigator.geolocation.getCurrentPosition(pos=>{setChosenSuburb({name:"Current location",lat:pos.coords.latitude,lng:pos.coords.longitude,fullAddress:"Current location"});setLocOpen(false);showToast("Showing bakers near you");},()=>setPlaceErr("We couldn't get your location. Check your browser's location setting, or search for your suburb."));};
+  // Done, or choosing a place, returns to the screen Change was tapped on (e.g. the cart).
+  const closeLoc=()=>{setLocOpen(false);setPlaceErr("");const from=locFrom.current;locFrom.current=null;if(from&&from!=="browse")setTab(from);};
+  const useMyLocation=()=>{setPlaceErr("");if(!navigator.geolocation){setPlaceErr("Your browser can't share your location. Search for your suburb instead.");return;}navigator.geolocation.getCurrentPosition(pos=>{setChosenSuburb({name:"Current location",lat:pos.coords.latitude,lng:pos.coords.longitude,fullAddress:"Current location"});const away=locFrom.current&&locFrom.current!=="browse";closeLoc();showToast(away?"Location updated":"Showing bakers near you");},()=>setPlaceErr("We couldn't get your location. Check your browser's location setting, or search for your suburb."));};
 
   // ─── Auth Handlers ────────────────────────────────────────────────────────
   const handleLogin=async()=>{setAuthErr("");setAuthLoading(true);const{error}=await supabase.auth.signInWithPassword({email:authEmail,password:authPass});if(error)setAuthErr(error.message);else{setAuthEmail("");setAuthPass("");}setAuthLoading(false);};
@@ -314,7 +316,7 @@ export default function App(){
     <span style={{position:"absolute",left:12,top:"50%",transform:"translateY(-50%)",color:t.mut,pointerEvents:"none"}}><I d={ic.loc} s={16}/></span>
     {showDropdown&&placeSuggestions.length>0&&<div style={{position:"absolute",top:"100%",left:0,right:0,marginTop:4,background:t.card,borderRadius:t.rs,boxShadow:"0 8px 24px rgba(0,0,0,0.12)",border:`1px solid ${t.bdr}`,zIndex:10,maxHeight:300,overflowY:"auto"}}>{placeSuggestions.map((p,i)=><button key={p.place_id||i} onClick={()=>selectPlace(p.place_id,p.description)} style={{display:"flex",alignItems:"center",gap:10,width:"100%",padding:"12px 16px",border:"none",background:"none",cursor:"pointer",fontSize:14,color:t.txt,textAlign:"left",borderBottom:`1px solid ${t.bdr}`}} onMouseEnter={e=>e.currentTarget.style.background=t.bg} onMouseLeave={e=>e.currentTarget.style.background="none"}><I d={ic.loc} s={16} c={t.lit}/><span style={{flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.description}</span></button>)}</div>}
   </div>
-  {locOpen&&<div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",marginTop:8}}><button type="button" onClick={useMyLocation} style={{...s.btnS(false),minHeight:44,display:"flex",alignItems:"center",gap:6}}><I d={ic.loc} s={14} c={t.acc}/> Use current location</button><button type="button" onClick={()=>{setLocOpen(false);setPlaceErr("");}} style={{...s.btnS(false),minHeight:44}}>Done</button></div>}
+  {locOpen&&<div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",marginTop:8}}><button type="button" onClick={useMyLocation} style={{...s.btnS(false),minHeight:44,display:"flex",alignItems:"center",gap:6}}><I d={ic.loc} s={14} c={t.acc}/> Use current location</button><button type="button" onClick={closeLoc} style={{...s.btnS(false),minHeight:44}}>Done</button></div>}
   {placeErr&&<div role="alert" style={{fontSize:12,color:"#b91c1c",marginTop:6}}>{placeErr}</div>}
   </div>;
 
@@ -348,7 +350,7 @@ export default function App(){
   // ─── Menu Item Form ───────────────────────────────────────────────────────
 
   // ─── Context for the screens (item 16) ───────────────────────────────────
-  const changeLocation=()=>{if(!session&&!chosenSuburb)return;setTab("browse");setView(null);setLocOpen(true);setTimeout(()=>{searchRef.current?.focus();searchRef.current?.scrollIntoView?.({block:"center"});},50);};
+  const changeLocation=()=>{if(!session&&!chosenSuburb)return;locFrom.current=tab;setTab("browse");setView(null);setLocOpen(true);setTimeout(()=>{searchRef.current?.focus();searchRef.current?.scrollIntoView?.({block:"center"});},50);};
   const ctx={addCart,addMenuItem,back,bp,cart,catF,changeLocation,chosenSuburb,geocodeSuburb,go,handleLogout,handleNavClick,loadMyMenu,loadProfile,loadSellers,mobileHeader,money,navItems,onboardStep,openLightbox,order,placeOrder,profile,radius,rmCart,s,saveProfile,sellForm,sellersBeyond,sellersLoading,sellersWithDist,session,setCart,setCatF,setOnboardStep,setOrder,setSellForm,setRadius,setShowAuth,setSort,setTab,setView,showError,showToast,sort,tab,toast,updQty,view};
 
   // ━━━ COMPLETE PROFILE ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

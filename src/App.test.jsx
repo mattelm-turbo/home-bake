@@ -1387,7 +1387,7 @@ describe("delivery fee, radius and daily limit (delivery spec)", () => {
     expect(fee.value).toBe("8.50");
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
     // Tapping a distance only shows its price; nothing saves.
-    await u.click(screen.getByRole("radio", { name: "5 km, not delivered" }));
+    await u.click(screen.getByRole("radio", { name: "5 km, same as 15 km" }));
     const five = screen.getByLabelText("Price within 5 km");
     expect(five.value).toBe("");
     expect(row().delivery_fees).toEqual({ 15: 8.5 });
@@ -1438,6 +1438,47 @@ describe("change location (owner, 15 Dec)", () => {
     Object.defineProperty(navigator, "geolocation", { value: { getCurrentPosition: (ok, no) => no(new Error("denied")) }, configurable: true });
     await u.click(screen.getByRole("button", { name: "Use current location" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/couldn't get your location/);
+  }, 15000);
+});
+
+describe("per-distance prices, Product fixes (15 Dec)", () => {
+  const banded = { ...nearSeller, council_declared_at: "2026-12-01T00:00:00Z", delivery_fees: { 5: 4, 20: 10 } };
+
+  test("the cart's Delivery button shows the buyer's band price, same as the summary", async () => {
+    seed({ profiles: [buyer, banded, farSeller] });
+    const u = await renderSignedIn();
+    await addLamingtonAndOpenCart(u);
+    await u.click(await screen.findByRole("button", { name: /Delivery \+\$4\.00/ }));
+    expect(screen.getByRole("button", { name: /Place Order · \$10\.00/ })).toBeTruthy();
+  }, 15000);
+
+  test("a gap between priced distances reads 'Same as', and Off only beyond the furthest", async () => {
+    seed({ profiles: [buyer, banded, farSeller] });
+    const u = await renderSignedIn(banded);
+    await u.click(screen.getAllByRole("button", { name: /Sell/ })[0]);
+    await u.click(await screen.findByRole("radio", { name: "10 km, same as 20 km" }));
+    expect(screen.getByText("Buyers up to 10 km pay your 20 km price ($10.00). Set a price to charge less.")).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "30 km, not delivered" })).toBeTruthy();
+  }, 15000);
+
+  test("a further distance can't be saved cheaper than a nearer one", async () => {
+    seed({ profiles: [buyer, banded, farSeller] });
+    const u = await renderSignedIn(banded);
+    await u.click(screen.getAllByRole("button", { name: /Sell/ })[0]);
+    await u.click(await screen.findByRole("radio", { name: "30 km, not delivered" }));
+    await u.type(screen.getByLabelText("Price within 30 km"), "3");
+    await u.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/Further distances can't cost less than nearer ones/)).toBeTruthy();
+    expect(fake.db.profiles.find(p => p.id === banded.id).delivery_fees).toEqual({ 5: 4, 20: 10 });
+  }, 15000);
+
+  test("Done after Change in the cart returns to the cart", async () => {
+    const u = await renderSignedIn();
+    await addLamingtonAndOpenCart(u);
+    await u.click(await screen.findByRole("button", { name: /Delivery \+/ }));
+    await u.click(screen.getAllByRole("button", { name: "Change" }).at(-1));
+    await u.click(await screen.findByRole("button", { name: "Done" }));
+    expect(await screen.findByRole("button", { name: /Place Order/ })).toBeTruthy();
   }, 15000);
 });
 

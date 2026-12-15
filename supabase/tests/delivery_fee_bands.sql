@@ -48,7 +48,7 @@ insert into t_checks select 'saved bands; old columns follow the furthest band (
 select pg_temp.as_user('de100000-0000-4000-8000-00000000000a'::text);
 set local role authenticated;
 do $$ declare bad jsonb; begin
-  foreach bad in array array['{}'::jsonb, '{"12": 5}', '{"5": 8.25}', '{"5": 31}', '{"5": -1}', '{"5": "4"}', '[5]', 'null'] loop
+  foreach bad in array array['{}'::jsonb, '{"12": 5}', '{"5": 8.25}', '{"5": 31}', '{"5": -1}', '{"5": "4"}', '[5]', 'null', '{"5": 10, "20": 4}'] loop
     begin
       update public.profiles set delivery_fees = bad where id = 'de100000-0000-4000-8000-00000000000a';
       insert into t_checks values ('refused bad bands ' || bad::text, false);
@@ -125,7 +125,7 @@ begin
   select count(*) into n from t_checks;
   select string_agg(name, '; ') into bad from t_checks where not ok;
   if bad is not null then raise exception 'delivery fee band checks FAILED: %', bad; end if;
-  if n <> 20 then raise exception 'delivery fee band checks FAILED: expected 20 checks, ran %', n; end if;
+  if n <> 21 then raise exception 'delivery fee band checks FAILED: expected 21 checks, ran %', n; end if;
   create temp table _result on commit drop as select 'delivery fee band checks passed' as result, n as checks;
 end $$;
 select * from _result;

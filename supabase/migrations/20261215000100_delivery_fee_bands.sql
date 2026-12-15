@@ -1,6 +1,6 @@
 -- Per-distance delivery prices (owner request 15 Dec).
 -- * A kitchen sets a price for each distance it delivers to: any of 5, 10, 15, 20 and 30 km,
---   $0-$30 in 50c steps, at least one. Stored as profiles.delivery_fees, e.g. {"5": 4, "10": 6}.
+--   $0-$30 in 50c steps, at least one. A further distance can't cost less than a nearer one. Stored as profiles.delivery_fees, e.g. {"5": 4, "10": 6}.
 -- * The buyer pays the price of the smallest priced distance that covers them. The furthest
 --   priced distance is how far the kitchen delivers. A kitchen with no location charges the
 --   furthest distance's price.
@@ -21,7 +21,11 @@ as $fn$
         where e.key not in ('5', '10', '15', '20', '30')
            or jsonb_typeof(e.value) <> 'number'
            or (e.value)::numeric not between 0 and 30
-           or (e.value)::numeric * 2 <> floor((e.value)::numeric * 2));
+           or (e.value)::numeric * 2 <> floor((e.value)::numeric * 2))
+     -- A further distance never costs less than a nearer one (Product P2).
+     and not exists (
+       select 1 from jsonb_each(f) a, jsonb_each(f) b
+        where (a.key)::int < (b.key)::int and (a.value)::numeric > (b.value)::numeric);
 $fn$;
 revoke all on function public.delivery_fees_valid(jsonb) from public;
 -- The check constraint runs it as the writing user, so clients need it (it only reads its argument).
