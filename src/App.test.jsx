@@ -588,6 +588,7 @@ describe("known bugs (fix, then change test.fails → test)", () => {
     await screen.findByText(/You're live/);
     const saved = fake.db.profiles.find(p => p.id === fresh.id);
     expect(saved).toMatchObject({ name: "Fred", suburb: "Perth", bio: "Sourdough and scones", delivery: false, pickup: true });
+    expect(saved).toMatchObject({ lat: -31.949, lng: 115.861 }); // from the built-in suburb list, not Google
   }, 20000);
 
   test("About You: Save and add items later saves step 1, lands on the empty shop, and the shop stays out of Browse", async () => {
