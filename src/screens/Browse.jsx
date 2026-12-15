@@ -6,7 +6,7 @@ import { useKitchenBadges } from "../lib/useKitchenBadges.js";
 import { BadgeAbout, BadgeIcons } from "./BadgeRow.jsx";
 import { SellerCardSkeleton, Stars } from "../ui.jsx";
 
-export const Browse=()=>{const {catF,go,radius,s,sellersLoading,sellersBeyond,sellersWithDist,setCatF,setRadius,setSort,sort}=useContext(AppCtx);
+export const Browse=()=>{const {bp,catF,go,radius,s,sellersLoading,sellersBeyond,sellersWithDist,setCatF,setRadius,setSort,sort}=useContext(AppCtx);
     let list=sellersWithDist.filter(x=>{const mc=catF==="All"||x.menu.some(m=>m.category===catF);return mc;});
     // The nearest kitchen beyond the slider (same category filter), rounded up to a whole km, max 50.
     const nextKm=(()=>{const d=sellersBeyond.filter(x=>catF==="All"||x.menu.some(m=>m.category===catF)).map(x=>x.dist).sort((a,b)=>a-b)[0];return d==null?null:{dist:d,km:Math.min(50,Math.ceil(d))};})();
@@ -14,11 +14,12 @@ export const Browse=()=>{const {catF,go,radius,s,sellersLoading,sellersBeyond,se
     return<>
       <div className="hb-noscroll" style={{padding:`0 ${s.px}px`,display:"flex",gap:6,overflowX:"auto"}}>{["All",...CATS].map(c=><button key={c} onClick={()=>setCatF(c)} style={{...s.btnS(catF===c),whiteSpace:"nowrap",flexShrink:0}}>{c}</button>)}</div>
       <div style={{padding:`8px ${s.px}px 4px`,display:"flex",gap:6,alignItems:"center"}}><span style={{fontSize:11,color:t.mut}}>Sort:</span>{[["distance","Nearest"],["rating","Top Rated"]].map(([k,l])=><button key={k} onClick={()=>setSort(k)} style={{...s.btnS(sort===k),padding:"3px 10px",fontSize:11}}>{l}</button>)}</div>
-      <div style={{padding:`4px ${s.px}px 4px`,display:"flex",gap:10,alignItems:"center"}}>{/* Distance slider (owner request): 1-50 km, filters as it moves. */}
+      <div style={{padding:`4px ${s.px}px 4px`,display:"flex",flexWrap:"wrap",columnGap:10,rowGap:0,alignItems:"center"}}>{/* Distance slider (owner request): 1-50 km, filters as it moves. On phones it gets
+        its own full-width row so each km is easier to hit (QA). */}
         <label htmlFor="browse-radius" style={{fontSize:13,fontWeight:600,whiteSpace:"nowrap",minWidth:92}}>Within {radius} km</label>
         <input id="browse-radius" type="range" min={1} max={50} step={1} value={radius} onChange={e=>setRadius(Number(e.target.value))} aria-valuetext={`${radius} km`}
-          style={{flex:"1 1 140px",minWidth:120,height:44,margin:0,accentColor:t.pri,cursor:"pointer",background:"transparent"}}/>
-        <span style={{fontSize:12,color:t.mut,whiteSpace:"nowrap"}}>{list.length} baker{list.length===1?"":"s"}</span></div>
+          style={{flex:bp.mobile?"1 1 100%":"1 1 200px",order:bp.mobile?3:1,height:44,margin:0,accentColor:t.pri,cursor:"pointer",background:"transparent"}}/>
+        <span style={{fontSize:12,color:t.mut,whiteSpace:"nowrap",order:2,marginLeft:bp.mobile?"auto":0}}>{list.length} baker{list.length===1?"":"s"}</span></div>
       <div style={{...s.sec,marginTop:8}}>
         {sellersLoading&&<div style={s.grid}>{[0,1,2,3].map(i=><SellerCardSkeleton key={i}/>)}</div>}
         {!sellersLoading&&list.length===0&&<div style={{textAlign:"center",padding:40,color:t.mut}}><div style={{fontSize:44,marginBottom:8}}>🍰</div>{nextKm&&nextKm.km>radius?<><div style={{fontWeight:600}}>The nearest baker is {nextKm.dist} km away.</div><button onClick={()=>setRadius(nextKm.km)} style={{...s.btnS(true),minHeight:44,marginTop:12}}>Show within {nextKm.km} km</button></>:<><div style={{fontWeight:600}}>No bakers found nearby</div><div style={{fontSize:13,marginTop:4}}>Try a different suburb or be the first to sell!</div></>}</div>}
