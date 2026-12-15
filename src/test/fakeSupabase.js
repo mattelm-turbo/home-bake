@@ -3,6 +3,9 @@
 // the app tried to write.
 import { vi } from "vitest";
 import { fmtDate, stateTimezone, todayIn } from "../lib/timing.js";
+import { decodeSuburbs } from "../lib/suburbs.js";
+import { SUBURBS_FIXTURE } from "./suburbsFixture.js";
+const FAKE_SUBURBS = decodeSuburbs(SUBURBS_FIXTURE);
 
 // Mirrors the column grants on dev/live: the browser may read only these profiles columns.
 // Selecting "*" or a private column (email, phone, address...) is a permission error.
@@ -101,6 +104,12 @@ export function createFakeSupabase(initial = {}) {
     if (!["pickup", "delivery"].includes(method)) return fail("method must be pickup or delivery");
     const addr = method === "delivery" ? (delivery_address || "").trim() : "";
     if (method === "delivery" && !addr) return fail("a delivery address is required");
+    // From 20261216000100: {suburb_id} is looked up in the suburb list; the old shape still works.
+    if (method === "delivery" && delivery && "suburb_id" in delivery) {
+      const sub = typeof delivery.suburb_id === "number" ? FAKE_SUBURBS.find(x => x.id === delivery.suburb_id) : null;
+      if (!sub) return fail("Choose your suburb for delivery");
+      delivery = { suburb: sub.name, lat: sub.lat, lng: sub.lng };
+    }
     if (method === "delivery" && (!delivery || typeof delivery.lat !== "number" || typeof delivery.lng !== "number"
       || !(delivery.suburb || "").trim() || delivery.lat < -45 || delivery.lat > -9 || delivery.lng < 112 || delivery.lng > 155)) return fail("Choose your suburb for delivery");
     if (!Array.isArray(items) || !items.length) return fail("items must be a list of 1 to 100 lines");

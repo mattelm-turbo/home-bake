@@ -6,6 +6,7 @@ import { dueBadge, fmtDate, fulfilLine, sortSellerOrders, stateTimezone, todayIn
 import { supabase } from "../supabaseClient";
 import { badgeSrc } from "../lib/badges.js";
 import { COMPLETED_PAGE_SIZE, ic, t } from "../theme.js";
+import { ATTRIBUTION } from "../lib/suburbs.js";
 import { I, OrderCardSkeleton } from "../ui.jsx";
 
 // Batch 2, 3(d): orders, messages and disputes outlive a deleted account, with the user link null.
@@ -388,6 +389,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
           <div style={{...s.card,padding:16}}>
             <div style={{fontSize:12,color:t.mut,marginBottom:4}}>App version</div>
             <div style={{fontWeight:600,fontSize:14}}>HomeBaked v0.3.0</div>
+            <div style={{fontSize:12,color:t.mut,marginTop:8}}>{ATTRIBUTION}.</div>
           </div>
         </>}
 

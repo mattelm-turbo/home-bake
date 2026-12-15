@@ -61,7 +61,7 @@ describe("smoke", () => {
   test("logged-out visitor sees the landing page and can open sign-in", async () => {
     const u = userEvent.setup();
     render(<App />);
-    expect(await screen.findByPlaceholderText("Enter your address or suburb...")).toBeTruthy();
+    expect(await screen.findByPlaceholderText("Enter your suburb...")).toBeTruthy();
     await u.click(screen.getByRole("button", { name: "Sign in" }));
     expect(screen.getByText("Sign in", { selector: "div" })).toBeTruthy();
   });
@@ -498,11 +498,11 @@ describe("known bugs (fix, then change test.fails → test)", () => {
 
   test("the browse search box keeps focus while the app updates (item 16)", async () => {
     const u = await renderSignedIn();
-    const box = screen.getByPlaceholderText("Search address or suburb...");
+    const box = screen.getByPlaceholderText("Search suburb...");
     await u.click(box);
     await u.type(box, "Subi");
     await new Promise(r => setTimeout(r, 400)); // past the 300ms debounce, which re-renders App
-    expect(document.activeElement).toBe(screen.getByPlaceholderText("Search address or suburb..."));
+    expect(document.activeElement).toBe(screen.getByPlaceholderText("Search suburb..."));
   }, 10000);
 
 
@@ -588,6 +588,7 @@ describe("known bugs (fix, then change test.fails → test)", () => {
     await screen.findByText(/You're live/);
     const saved = fake.db.profiles.find(p => p.id === fresh.id);
     expect(saved).toMatchObject({ name: "Fred", suburb: "Perth", bio: "Sourdough and scones", delivery: false, pickup: true });
+    expect(saved).toMatchObject({ lat: -31.949, lng: 115.861 }); // from the built-in suburb list, not Google
   }, 20000);
 
   test("About You: Save and add items later saves step 1, lands on the empty shop, and the shop stays out of Browse", async () => {
@@ -718,7 +719,7 @@ describe("sign out (QA)", () => {
     await u.click(screen.getAllByText("Account")[0]);
     await u.click(await screen.findByRole("button", { name: /Settings/ }));
     await u.click(await screen.findByRole("button", { name: /Sign Out/ }));
-    expect(await screen.findByPlaceholderText("Enter your address or suburb...")).toBeTruthy();
+    expect(await screen.findByPlaceholderText("Enter your suburb...")).toBeTruthy();
   }, 15000);
 
   // Was KNOWN BUG (QA), fixed on dev: App leaves account screens when the session ends.
@@ -1321,7 +1322,7 @@ describe("delivery fee, radius and daily limit (delivery spec)", () => {
     await u.type(screen.getByPlaceholderText("Delivery address..."), "9 Oven Rd");
     await pickTimes(u); await u.click(screen.getByRole("button", { name: /Place Order · \$12\.00/ }));
     expect(await screen.findByText("Order Placed")).toBeTruthy();
-    expect(fake.writes("rpc:place_order")[0].payload.delivery).toEqual({ suburb: "Perth", lat: PERTH.lat, lng: PERTH.lng });
+    expect(fake.writes("rpc:place_order")[0].payload.delivery).toEqual({ suburb_id: 51230 }); // the server looks up Perth, WA
     expect(screen.queryByText("Delivering to the Perth area.")).toBeNull(); // confirmation screen now
     expect(fake.db.orders[0]).toMatchObject({ total: 12, delivery_fee: 6, delivery_suburb: "Perth" });
   }, 15000);
@@ -1331,7 +1332,7 @@ describe("delivery fee, radius and daily limit (delivery spec)", () => {
     await addLamingtonAndOpenCart(u);
     await u.click(await screen.findByRole("button", { name: /Delivery \+\$8\.50/ }));
     await u.click(screen.getAllByRole("button", { name: "Change" }).at(-1));
-    const search = await screen.findByRole("textbox", { name: "Search address or suburb" });
+    const search = await screen.findByRole("combobox", { name: "Search suburb" });
     await waitFor(() => expect(document.activeElement).toBe(search));
     expect(screen.getByRole("button", { name: "Use current location" })).toBeTruthy();
     expect(screen.getAllByRole("button", { name: /Order \(1\)/ }).length).toBeGreaterThan(0);
@@ -1420,24 +1421,26 @@ describe("change location (owner, 15 Dec)", () => {
     seed();
     const u = await renderSignedIn();
     await u.click(screen.getAllByRole("button", { name: /Change/ })[0]);
-    const search = screen.getByRole("textbox", { name: "Search address or suburb" });
+    const search = screen.getByRole("combobox", { name: "Search suburb" });
     await waitFor(() => expect(document.activeElement).toBe(search));
     expect(screen.getByRole("slider")).toBeTruthy(); // still on Browse, place kept
     const pos = { coords: { latitude: -31.95, longitude: 115.82 } };
     const geo = { getCurrentPosition: vi.fn(ok => ok(pos)) };
     Object.defineProperty(navigator, "geolocation", { value: geo, configurable: true });
     await u.click(screen.getByRole("button", { name: "Use current location" }));
-    expect(await screen.findByText(/Showing bakers near you/)).toBeTruthy();
+    expect(await screen.findByText(/Showing bakers near Subiaco/)).toBeTruthy(); // nearest listed suburb
+    expect(screen.getAllByText(/Near Subiaco/).length).toBeGreaterThan(0);
     await waitFor(() => expect(screen.queryByRole("button", { name: "Use current location" })).toBeNull());
   }, 15000);
 
-  test("a location refusal says what to do", async () => {
+  test("a location refusal falls back to Perth, WA with no error", async () => {
     seed();
     const u = await renderSignedIn();
     await u.click(screen.getAllByRole("button", { name: /Change/ })[0]);
     Object.defineProperty(navigator, "geolocation", { value: { getCurrentPosition: (ok, no) => no(new Error("denied")) }, configurable: true });
     await u.click(screen.getByRole("button", { name: "Use current location" }));
-    expect((await screen.findByRole("alert")).textContent).toMatch(/couldn't get your location/);
+    expect(await screen.findByText(/Showing bakers near Perth, WA/)).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
   }, 15000);
 });
 
@@ -1479,6 +1482,35 @@ describe("per-distance prices, Product fixes (15 Dec)", () => {
     await u.click(screen.getAllByRole("button", { name: "Change" }).at(-1));
     await u.click(await screen.findByRole("button", { name: "Done" }));
     expect(await screen.findByRole("button", { name: /Place Order/ })).toBeTruthy();
+  }, 15000);
+});
+
+describe("suburb search (built-in list)", () => {
+  test("typing shows 'Name, STATE' options; arrow keys and Enter pick one; no match says so", async () => {
+    seed();
+    const u = await renderSignedIn();
+    const box = screen.getByRole("combobox", { name: "Search suburb" });
+    await u.type(box, "richmond");
+    const options = await screen.findAllByRole("option");
+    expect(options.map(o => o.textContent)).toContain("Richmond, VIC");
+    expect(screen.getByText("4 suburbs found")).toBeTruthy();
+    await u.keyboard("{ArrowDown}{Enter}");
+    await waitFor(() => expect(screen.queryByRole("option")).toBeNull());
+    expect(box.value).toMatch(/^Richmond, /);
+    expect(document.activeElement).not.toBe(box); // keyboard closes on phones
+    await u.clear(box); await u.type(box, "zzqx");
+    expect(await screen.findByText("No suburb called 'zzqx'. Check the spelling, or pick a nearby suburb.")).toBeTruthy();
+    expect(fetch.mock.calls.filter(c => String(c[0]).includes("googleapis")).length).toBe(0);
+  }, 15000);
+
+  test("picking a suburb is remembered on this device", async () => {
+    seed();
+    const u = await renderSignedIn();
+    await u.type(screen.getByRole("combobox", { name: "Search suburb" }), "fremantle");
+    const opts = await screen.findAllByRole("option");
+    await u.click(opts.find(o => o.textContent === "Fremantle, WA"));
+    expect(document.activeElement).not.toBe(screen.getByRole("combobox", { name: "Search suburb" }));
+    await waitFor(() => expect(JSON.parse(localStorage.getItem("hb.suburb"))).toMatchObject({ id: 50580, name: "Fremantle", state: "WA" }));
   }, 15000);
 });
 
