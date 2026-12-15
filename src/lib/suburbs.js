@@ -31,12 +31,12 @@ export function loadSuburbs(fetcher = globalThis.fetch) {
 }
 export const _resetSuburbCache = () => { cache = null; };
 
-// Up to `limit` matches for `text` (2+ letters): names starting with it, then names containing
-// it; within each, the current state first, then the nearest to `near`.
+// Up to `limit` matches for `text` (2+ letters): the exact name, then names starting with it,
+// then names containing it; within each, the current state first, then the nearest to `near`.
 export function searchSuburbs(list, text, { state = null, near = null, limit = 8 } = {}) {
   const q = norm(text);
   if (q.length < 2) return [];
-  const rank = s => (s.key.startsWith(q) ? 0 : s.key.includes(q) ? 1 : -1);
+  const rank = s => (s.key === q ? 0 : s.key.startsWith(q) ? 1 : s.key.includes(q) ? 2 : -1);
   const km = s => (near ? getDistance(near.lat, near.lng, s.lat, s.lng) : 0);
   return list.map(s => ({ s, r: rank(s) })).filter(x => x.r >= 0)
     .map(x => ({ ...x, st: x.s.state === state ? 0 : 1, km: km(x.s) }))

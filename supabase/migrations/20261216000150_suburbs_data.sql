@@ -9912,7 +9912,7 @@ insert into public.suburbs (id, name, state, lat, lng) values
 (32422,'Rhydding','QLD',-24.755,149.514),
 (32423,'Richlands','QLD',-27.589,152.951),
 (32424,'Richmond (Mackay)','QLD',-21.086,149.137),
-(32425,'Richmond (Richmond)','QLD',-20.753,143.266),
+(32425,'Richmond','QLD',-20.753,143.266),
 (32426,'Richmond Hill','QLD',-20.064,146.271),
 (32427,'Ridgelands','QLD',-23.277,150.257),
 (32428,'Ridgewood','QLD',-26.466,152.83),

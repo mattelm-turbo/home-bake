@@ -30,7 +30,9 @@ for (let offset = 0; ; offset += 2000) {
     const state = STATES[Number(a.state_code_2021)];
     // Skip "No usual address" / "Migratory" codes and anything without a point.
     if (!pt || !state || state === "OT" || /No usual address|Migratory/i.test(a.sal_name_2021)) continue;
-    const name = a.sal_name_2021.replace(STATE_TAG, "").replace(STATE_SUFFIX, ")").trim();
+    // "Richmond (Richmond - Qld)" -> "Richmond (Richmond)" -> "Richmond": a tag repeating the name adds nothing.
+    const name = a.sal_name_2021.replace(STATE_TAG, "").replace(STATE_SUFFIX, ")").trim()
+      .replace(/^(.+) \((.+)\)$/, (m, base, tag) => (base === tag ? base : m));
     rows.push([Number(a.sal_code_2021), name, state, Math.round(pt[1] * 1e3), Math.round(pt[0] * 1e3)]);
   }
   if (!page.exceededTransferLimit && page.features.length < 2000) break;
