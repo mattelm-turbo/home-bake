@@ -1,3 +1,4 @@
+import { feeOf, radiusOf } from "./lib/delivery.js";
 import { describe, test, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, act, within, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -1325,16 +1326,15 @@ describe("delivery fee, radius and daily limit (delivery spec)", () => {
     expect(fake.db.orders[0]).toMatchObject({ total: 12, delivery_fee: 6, delivery_suburb: "Perth" });
   }, 15000);
 
-  test("after Change with no area chosen, delivery can't be placed (QA)", async () => {
+  test("Change in the cart opens the suburb search and keeps the cart and area", async () => {
     const u = await renderSignedIn();
     await addLamingtonAndOpenCart(u);
     await u.click(await screen.findByRole("button", { name: /Delivery \+\$8\.50/ }));
-    await u.type(screen.getByPlaceholderText("Delivery address..."), "9 Oven Rd");
-    await pickTimes(u);
     await u.click(screen.getAllByRole("button", { name: "Change" }).at(-1));
-    expect(await screen.findByText("No delivery area chosen.")).toBeTruthy();
-    expect(screen.getByText("Choose your area for delivery (tap Change above).")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Place Order/ }).disabled).toBe(true);
+    const search = await screen.findByRole("textbox", { name: "Search address or suburb" });
+    await waitFor(() => expect(document.activeElement).toBe(search));
+    expect(screen.getByRole("button", { name: "Use current location" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /Order \(1\)/ }).length).toBeGreaterThan(0);
     expect(fake.writes("rpc:place_order")).toHaveLength(0);
   }, 15000);
 
@@ -1377,23 +1377,67 @@ describe("delivery fee, radius and daily limit (delivery spec)", () => {
     expect(within(dates).getByRole("radio", { name: fmtDate(validDates(k)[1]) })).toBeTruthy();
   }, 15000);
 
-  test("a seller sets their fee, radius and daily limit", async () => {
-    const seller = { ...nearSeller, council_declared_at: "2026-12-01T00:00:00Z" };
+  test("a seller sets a price per distance: tap a distance, edit, Save", async () => {
+    const seller = { ...nearSeller, council_declared_at: "2026-12-01T00:00:00Z", delivery_fees: { 15: 8.5 } };
     seed({ profiles: [buyer, seller, farSeller] });
     const u = await renderSignedIn(seller);
+    const row = () => fake.db.profiles.find(p => p.id === seller.id);
     await u.click(screen.getAllByRole("button", { name: /Sell/ })[0]);
-    const fee = await screen.findByLabelText("Delivery fee");
+    const fee = await screen.findByLabelText("Price within 15 km");
     expect(fee.value).toBe("8.50");
-    await u.clear(fee); await u.type(fee, "6.25"); fee.blur();
-    expect(await screen.findByText("Enter a fee from $0 to $30, in 50c steps.")).toBeTruthy();
-    expect(fake.db.profiles.find(p => p.id === seller.id).delivery_fee).toBeUndefined();
-    await u.clear(fee); await u.type(fee, "6.50{Enter}");
-    await waitFor(() => expect(fake.db.profiles.find(p => p.id === seller.id).delivery_fee).toBe(6.5));
-    await u.click(screen.getByRole("radio", { name: "10 km" }));
-    await waitFor(() => expect(fake.db.profiles.find(p => p.id === seller.id).delivery_radius_km).toBe(10));
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    // Tapping a distance only shows its price; nothing saves.
+    await u.click(screen.getByRole("radio", { name: "5 km, not delivered" }));
+    const five = screen.getByLabelText("Price within 5 km");
+    expect(five.value).toBe("");
+    expect(row().delivery_fees).toEqual({ 15: 8.5 });
+    await u.type(five, "4.25");
+    await u.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Enter a price from $0 to $30, in 50c steps.")).toBeTruthy();
+    expect(row().delivery_fees).toEqual({ 15: 8.5 });
+    await u.clear(five); await u.type(five, "4");
+    await u.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(row().delivery_fees).toEqual({ 5: 4, 15: 8.5 }));
+    expect(await screen.findByRole("radio", { name: "5 km, $4.00" })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Save" })).toBeNull());
+    // Remove a distance.
+    await u.click(screen.getByRole("radio", { name: "15 km, $8.50" }));
+    await u.click(screen.getByRole("button", { name: "Stop delivering 15 km" }));
+    await waitFor(() => expect(row().delivery_fees).toEqual({ 5: 4 }));
     await u.click(screen.getByRole("radio", { name: "5" }));
-    await waitFor(() => expect(fake.db.profiles.find(p => p.id === seller.id).daily_limit).toBe(5));
-    expect(screen.getByText("Counts orders due on the same day. Cancelled orders don't count.")).toBeTruthy();
+    await waitFor(() => expect(row().daily_limit).toBe(5));
+  }, 20000);
+
+  test("the buyer pays the price for their distance band", () => {
+    const k = { ...nearSeller, delivery_fees: { 5: 4, 20: 9.5 } };
+    expect(feeOf(k, null)).toBe(9.5);
+    expect(radiusOf(k)).toBe(20);
+  });
+});
+
+describe("change location (owner, 15 Dec)", () => {
+  test("signed in, Change opens the search with Use current location and keeps the current place", async () => {
+    seed();
+    const u = await renderSignedIn();
+    await u.click(screen.getAllByRole("button", { name: /Change/ })[0]);
+    const search = screen.getByRole("textbox", { name: "Search address or suburb" });
+    await waitFor(() => expect(document.activeElement).toBe(search));
+    expect(screen.getByRole("slider")).toBeTruthy(); // still on Browse, place kept
+    const pos = { coords: { latitude: -31.95, longitude: 115.82 } };
+    const geo = { getCurrentPosition: vi.fn(ok => ok(pos)) };
+    Object.defineProperty(navigator, "geolocation", { value: geo, configurable: true });
+    await u.click(screen.getByRole("button", { name: "Use current location" }));
+    expect(await screen.findByText(/Showing bakers near you/)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Use current location" })).toBeNull());
+  }, 15000);
+
+  test("a location refusal says what to do", async () => {
+    seed();
+    const u = await renderSignedIn();
+    await u.click(screen.getAllByRole("button", { name: /Change/ })[0]);
+    Object.defineProperty(navigator, "geolocation", { value: { getCurrentPosition: (ok, no) => no(new Error("denied")) }, configurable: true });
+    await u.click(screen.getByRole("button", { name: "Use current location" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/couldn't get your location/);
   }, 15000);
 });
 
