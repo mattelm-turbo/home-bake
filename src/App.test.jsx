@@ -1497,6 +1497,7 @@ describe("suburb search (built-in list)", () => {
     await u.keyboard("{ArrowDown}{Enter}");
     await waitFor(() => expect(screen.queryByRole("option")).toBeNull());
     expect(box.value).toMatch(/^Richmond, /);
+    expect(document.activeElement).not.toBe(box); // keyboard closes on phones
     await u.clear(box); await u.type(box, "zzqx");
     expect(await screen.findByText("No suburb called 'zzqx'. Check the spelling, or pick a nearby suburb.")).toBeTruthy();
     expect(fetch.mock.calls.filter(c => String(c[0]).includes("googleapis")).length).toBe(0);
@@ -1508,6 +1509,7 @@ describe("suburb search (built-in list)", () => {
     await u.type(screen.getByRole("combobox", { name: "Search suburb" }), "fremantle");
     const opts = await screen.findAllByRole("option");
     await u.click(opts.find(o => o.textContent === "Fremantle, WA"));
+    expect(document.activeElement).not.toBe(screen.getByRole("combobox", { name: "Search suburb" }));
     await waitFor(() => expect(JSON.parse(localStorage.getItem("hb.suburb"))).toMatchObject({ id: 50580, name: "Fremantle", state: "WA" }));
   }, 15000);
 });

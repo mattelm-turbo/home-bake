@@ -18,11 +18,12 @@ export function SuburbPicker({ label, hideLabel = false, placeholder = "Search s
   const ensure = () => { if (!list) loadSuburbs().then(setList, () => setLoadErr(true)); };
   const results = list && open ? searchSuburbs(list, text, { state, near }) : [];
   const typed = text.trim().length >= 2;
-  const pick = s => { setText(suburbLabel(s)); setOpen(false); setActive(-1); onPick?.(s); };
+  // Blurring the box closes the phone keyboard once a suburb is chosen (owner, 15 Dec).
+  const pick = s => { setText(suburbLabel(s)); setOpen(false); setActive(-1); ref.current?.blur(); onPick?.(s); };
   const onKey = e => {
     if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true); setActive(a => Math.min(results.length - 1, a + 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setActive(a => Math.max(0, a - 1)); }
-    else if (e.key === "Enter" && open && results.length) { e.preventDefault(); pick(results[Math.max(0, active)]); }
+    else if (e.key === "Enter") { e.preventDefault(); if (open && results.length) pick(results[Math.max(0, active)]); else ref.current?.blur(); }
     else if (e.key === "Escape") { setOpen(false); setActive(-1); }
   };
   const status = !typed || !open ? "" : loadErr ? "Couldn't load the suburb list. Check your connection and try again."
