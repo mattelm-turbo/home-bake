@@ -193,7 +193,8 @@ describe("ordering", () => {
     await u.click(screen.getByRole("button", { name: /Place Order · \$14\.50/ }));
     expect(await screen.findByText("Order Placed")).toBeTruthy();
     expect(fake.writes("rpc:place_order")[0].payload).toMatchObject({ method: "delivery", delivery_address: "9 Oven Rd, Perth WA 6000" });
-    expect(fake.db.orders[0]).toMatchObject({ method: "delivery", total: 14.5, delivery_address: "9 Oven Rd, Perth WA 6000" });
+    expect(fake.db.orders[0]).toMatchObject({ method: "delivery", total: 14.5, delivery_address: "Perth WA" }); // orders keep only the suburb
+    expect(fake.db.order_contacts[0].address_line).toBe("9 Oven Rd, Perth WA 6000");
   }, 10000);
 
   test("a failed checkout keeps the cart, and the retry reuses the same checkout key", async () => {
@@ -1563,9 +1564,9 @@ describe("suburb follow-ups (Product, 16 Dec)", () => {
 describe("delivery address (16 Dec)", () => {
   const seller = { ...nearSeller, council_declared_at: "2026-12-01T00:00:00Z" };
   const order = (id, status) => ({ id, buyer_id: buyer.id, seller_id: seller.id, method: "delivery", status, total: 14.5, notes: "",
-    delivery_address: "4/12 Baker St, Subiaco WA 6008", delivery_suburb: "Subiaco", delivery_km: 3, buyer: { name: "Bea Buyer" },
+    delivery_address: "Subiaco WA", delivery_suburb: "Subiaco", delivery_km: 3, buyer: { name: "Bea Buyer" },
     created_at: "2026-12-01T00:00:00Z", fulfil_date: "2030-01-10", fulfil_window: "morning", order_items: [{ quantity: 1, item_name: "Lamington" }] });
-  const contact = id => ({ order_id: id, buyer_phone: "0400 111 222", unit: "4", street_no: "12", street: "Baker St", postcode: "6008", instructions: "Side gate" });
+  const contact = id => ({ order_id: id, buyer_phone: "0400111222", address_line: "4/12 Baker St, Subiaco WA 6008", unit: "4", street_no: "12", street: "Baker St", postcode: "6008", instructions: "Side gate" });
   const openSelling = async u => {
     await u.click(screen.getAllByRole("button", { name: /Account/ })[0]);
     await u.click(await screen.findByRole("button", { name: /Selling/ }));
@@ -1601,8 +1602,8 @@ describe("delivery address (16 Dec)", () => {
     expect(screen.getByText("9/200")).toBeTruthy();
     await pickTimes(u); await u.click(screen.getByRole("button", { name: /Place Order/ }));
     expect(await screen.findByText("Order Placed")).toBeTruthy();
-    expect(fake.db.orders[0].delivery_address).toBe("4/12 Baker St, Perth WA 6000");
-    expect(fake.db.order_contacts[0]).toMatchObject({ buyer_phone: "0400000000", unit: "4", street_no: "12", instructions: "Side gate" });
+    expect(fake.db.orders[0].delivery_address).toBe("Perth WA");
+    expect(fake.db.order_contacts[0]).toMatchObject({ address_line: "4/12 Baker St, Perth WA 6000", buyer_phone: "0400000000", unit: "4", street_no: "12", instructions: "Side gate" });
   }, 15000);
 
   test("a 3-digit postcode keeps Place Order disabled with the reason", async () => {
@@ -1652,7 +1653,7 @@ describe("Google address search (owner, 16 Dec)", () => {
     expect(await screen.findByText("Order Placed")).toBeTruthy();
     expect(fake.writes("rpc:place_order")[0].payload.delivery).toEqual({ suburb_id: 51416,
       address: { unit: "4", number: "12", street: "Baker St", postcode: "6008", instructions: "" } });
-    expect(fake.db.orders[0].delivery_address).toBe("4/12 Baker St, Subiaco WA 6008");
+    expect(fake.db.order_contacts[0].address_line).toBe("4/12 Baker St, Subiaco WA 6008");
   }, 20000);
 
   test("if Google fails, checkout falls back to typed fields", async () => {

@@ -618,7 +618,7 @@ function OrderSheet({ id, onClose, ask, openAccount, showLog, version }) {
         <Line k="Total" v={money(o.total)} />
         {o.method === "delivery" && <Line k="Delivery fee" v={Number(o.delivery_fee) > 0 ? money(o.delivery_fee) : "Free"} />}
         {o.method === "delivery" && o.delivery_suburb && <Line k="Delivers to" v={`${o.delivery_suburb}${o.delivery_km != null ? ` · ${Number(o.delivery_km)} km` : ""}`} />}
-        <Line k="Address" v={label(o.delivery_address)} />
+        <Line k="Address" v={label(d.contact?.address || o.delivery_address)} />
         {d.contact?.instructions && <Line k="Instructions" v={d.contact.instructions} />}
         {d.contact?.buyer_phone && <Line k="Buyer phone (at order)" v={d.contact.buyer_phone} />}
         <Line k="When" v={fulfilLine(o) || "Not set (placed before order timing)"} />

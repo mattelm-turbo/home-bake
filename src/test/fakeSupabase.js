@@ -175,7 +175,7 @@ export function createFakeSupabase(initial = {}) {
     if (addrOverride) addr = addrOverride;
     const placed = sellers.map(sellerId => {
       const order = { id: `id-${nextId++}`, created_at: new Date().toISOString(), buyer_id: session.user.id, seller_id: sellerId,
-        method, delivery_address: addr, status: "pending", notes: (fulfil?.[sellerId]?.notes || "").trim(), idempotency_key: idempotency_key ?? null, total: 0,
+        method, delivery_address: method === "delivery" ? `${delivery.suburb} ${delivery.state}` : "", status: "pending", notes: (fulfil?.[sellerId]?.notes || "").trim(), idempotency_key: idempotency_key ?? null, total: 0,
         fulfil_date: fulfil?.[sellerId]?.date ?? null, fulfil_window: fulfil?.[sellerId]?.window ?? null,
         delivery_fee: feeFor[sellerId] ?? 0, delivery_suburb: method === "delivery" ? delivery.suburb.trim() : null, delivery_km: kmFor[sellerId] ?? null };
       const lines = {};
@@ -191,7 +191,10 @@ export function createFakeSupabase(initial = {}) {
       db.order_items.push(...rows);
       const a = method === "delivery" ? delivery.address : null;
       const me = db.profiles.find(p => p.id === session.user.id);
-      db.order_contacts.push({ order_id: order.id, buyer_phone: (me?.phone || "").trim() || null, unit: a?.unit || null,
+      // 20261216000400: orders keep "Suburb STATE"; the full address and an AU phone go here.
+      const phone = (me?.phone || "").replace(/[\s()-]/g, "");
+      db.order_contacts.push({ order_id: order.id, buyer_phone: /^(\+61|0)[23478]\d{8}$/.test(phone) ? phone : null,
+        address_line: method === "delivery" ? addr : null, closed_at: null, unit: a?.unit || null,
         street_no: a?.number || null, street: a?.street || null, postcode: a?.postcode || null, instructions: a?.instructions || null });
       return order;
     });

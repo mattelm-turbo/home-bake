@@ -438,10 +438,10 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
             {o.notes&&<div style={{fontSize:13,marginBottom:8,padding:"8px 10px",background:"#f5f5f4",borderRadius:t.rs,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}><b>Notes:</b> {o.notes}</div>}
             {/* Delivery address (16 Dec): the database shows the contact only while the order is open. */}
             {o.contact&&["pending","confirmed","ready"].includes(o.status)&&<div style={{fontSize:13,marginBottom:8,padding:"8px 10px",border:`1px solid ${t.bdr}`,borderRadius:t.rs}}>
-              {o.method==="delivery"&&o.delivery_address&&<><div style={{fontWeight:600,overflowWrap:"anywhere"}}>{o.delivery_address}</div>
+              {o.method==="delivery"&&o.contact.address_line&&<><div style={{fontWeight:600,overflowWrap:"anywhere"}}>{o.contact.address_line}</div>
                 {o.contact.instructions&&<div style={{color:t.mut,marginTop:4,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}><b>Instructions:</b> {o.contact.instructions}</div>}</>}
-              <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:o.method==="delivery"&&o.delivery_address?8:0}}>
-                {o.method==="delivery"&&o.delivery_address&&<a href={mapsUrl(o.delivery_address)} target="_blank" rel="noopener noreferrer" style={{...s.btnS(false),minHeight:44,display:"inline-flex",alignItems:"center",textDecoration:"none"}}>Open in Maps</a>}
+              <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:o.method==="delivery"&&o.contact.address_line?8:0}}>
+                {o.method==="delivery"&&o.contact.address_line&&<a href={mapsUrl(o.contact.address_line)} target="_blank" rel="noopener noreferrer" style={{...s.btnS(false),minHeight:44,display:"inline-flex",alignItems:"center",textDecoration:"none"}}>Open in Maps</a>}
                 {o.contact.buyer_phone&&<a href={telUrl(o.contact.buyer_phone)} style={{...s.btnS(false),minHeight:44,display:"inline-flex",alignItems:"center",textDecoration:"none"}}>Call {partyName(o,"buyer")}</a>}
               </div>
             </div>}
