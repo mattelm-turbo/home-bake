@@ -27,8 +27,13 @@ create function pg_temp.kitchen_order(dlv jsonb) returns jsonb language sql as $
 
 
 -- Buyer suburbs: Subiaco ~3.5 km, Claremont ~8.5 km, Fremantle ~14 km, Rockingham ~37 km.
+-- place_order takes only {suburb_id} (20261216000200), so these test points are added to the
+-- suburb list for this transaction (ids 9000001+, rolled back) and looked up by name.
+insert into public.suburbs (id, name, state, lat, lng) values
+  (9000001, 'Subiaco', 'WA', -31.947, 115.844), (9000002, 'Claremont', 'WA', -31.98, 115.78),
+  (9000003, 'Fremantle', 'WA', -32.056, 115.747), (9000004, 'Rockingham', 'WA', -32.28, 115.73);
 create function pg_temp.at(sub text, lat float, lng float) returns jsonb language sql as $f$
-  select jsonb_build_object('suburb', sub, 'lat', lat, 'lng', lng) $f$;
+  select jsonb_build_object('suburb_id', (select id from public.suburbs where id > 9000000 and name = sub)) $f$;
 
 -- Backfill/default: one band from the single fee and radius; anyone can read it.
 set local role anon;

@@ -5,7 +5,7 @@ import { t } from "../theme.js";
 import { loadSuburbs, searchSuburbs, suburbLabel } from "../lib/suburbs.js";
 
 export function SuburbPicker({ label, hideLabel = false, placeholder = "Search suburb...", initial = "", onPick, near = null, state = null,
-  inputRef = null, onFocus = null, inputStyle = {}, icon = null, autoFocus = false }) {
+  inputRef = null, onFocus = null, inputStyle = {}, icon = null, autoFocus = false, onEdit = null, describedBy = undefined }) {
   const uid = useId();
   const [text, setText] = useState(initial);
   const [list, setList] = useState(null);
@@ -34,7 +34,7 @@ export function SuburbPicker({ label, hideLabel = false, placeholder = "Search s
       <input id={`${uid}-in`} ref={ref} role="combobox" aria-autocomplete="list" aria-expanded={open && results.length > 0} aria-controls={`${uid}-list`}
         aria-activedescendant={active >= 0 && results[active] ? `${uid}-o${active}` : undefined} autoComplete="off" autoFocus={autoFocus}
         placeholder={placeholder} value={text} style={inputStyle}
-        onFocus={e => { ensure(); onFocus?.(e); }} onChange={e => { setText(e.target.value); setOpen(true); setActive(-1); ensure(); }}
+        onFocus={e => { ensure(); onFocus?.(e); }} onChange={e => { setText(e.target.value); setOpen(true); setActive(-1); ensure(); onEdit?.(e.target.value); }} aria-describedby={describedBy}
         onKeyDown={onKey} onBlur={() => setTimeout(() => setOpen(false), 150)} />
       {icon && <span style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: t.mut, pointerEvents: "none" }}>{icon}</span>}
     </div>

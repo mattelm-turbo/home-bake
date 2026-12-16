@@ -45,7 +45,7 @@ begin
   res := public.place_order('[{"menu_item_id":"8e900000-0000-4000-8000-0000000000a1","qty":2},
                               {"menu_item_id":"8e900000-0000-4000-8000-0000000000b1","qty":1}]', 'delivery', '1 Test St', null, pg_temp.fulfil_for('[{"menu_item_id":"8e900000-0000-4000-8000-0000000000a1","qty":2},
                               {"menu_item_id":"8e900000-0000-4000-8000-0000000000b1","qty":1}]'),
-                              '{"suburb":"Perth","lat":-31.95,"lng":115.86}');
+                              '{"suburb_id":51230}');
   insert into t_checks values ('item 8: one order per baker', jsonb_array_length(res) = 2);
   select (e ->> 'total')::numeric into a_total from jsonb_array_elements(res) e where e ->> 'seller_id' = '8e900000-0000-4000-8000-000000000001';
   select (e ->> 'total')::numeric into b_total from jsonb_array_elements(res) e where e ->> 'seller_id' = '8e900000-0000-4000-8000-000000000002';

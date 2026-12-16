@@ -1433,15 +1433,86 @@ describe("change location (owner, 15 Dec)", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Use current location" })).toBeNull());
   }, 15000);
 
-  test("a location refusal falls back to Perth, WA with no error", async () => {
+  test("a location refusal keeps the chosen suburb and says why, not red", async () => {
     seed();
     const u = await renderSignedIn();
     await u.click(screen.getAllByRole("button", { name: /Change/ })[0]);
     Object.defineProperty(navigator, "geolocation", { value: { getCurrentPosition: (ok, no) => no(new Error("denied")) }, configurable: true });
     await u.click(screen.getByRole("button", { name: "Use current location" }));
-    expect(await screen.findByText(/Showing bakers near Perth, WA/)).toBeTruthy();
+    expect(await screen.findByText("Couldn't get your location. Search for your suburb instead.")).toBeTruthy();
+    expect(screen.getByText("Couldn't get your location. Search for your suburb instead.").getAttribute("role")).toBe("status");
     expect(screen.queryByRole("alert")).toBeNull();
   }, 15000);
+});
+
+describe("suburb follow-ups (Product, 16 Dec)", () => {
+  const unmatched = { ...buyer, id: "buyer-x", email: "x@test.dev", suburb: "Nowhereville", state: "WA" };
+  const denyGeo = () => Object.defineProperty(navigator, "geolocation", { value: { getCurrentPosition: (ok, no) => no(new Error("denied")) }, configurable: true });
+
+  test("with no suburb chosen, Browse shows the Perth line; a refused location says so and the line goes", async () => {
+    seed({ profiles: [unmatched, nearSeller, farSeller] });
+    const u = await renderSignedIn(unmatched);
+    expect(await screen.findByText("Showing bakers near Perth.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Choose suburb" })).toBeTruthy();
+    denyGeo();
+    await u.click(screen.getByRole("button", { name: "Use my location" }));
+    expect(await screen.findByText("Couldn't get your location. Showing Perth. Search for your suburb instead.")).toBeTruthy();
+    expect(screen.queryByText("Showing bakers near Perth.")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  }, 15000);
+
+  test("the Perth line can be dismissed", async () => {
+    seed({ profiles: [unmatched, nearSeller, farSeller] });
+    const u = await renderSignedIn(unmatched);
+    await u.click(await screen.findByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText("Showing bakers near Perth.")).toBeNull();
+  }, 15000);
+
+  test("a signed-in device with no chosen suburb uses the profile suburb, not Perth", async () => {
+    const sub = { ...buyer, id: "buyer-s", email: "s@test.dev", suburb: "Subiaco", state: "WA" };
+    seed({ profiles: [sub, nearSeller, farSeller] });
+    await renderSignedIn(sub);
+    expect(await screen.findByText(/Subiaco · 25km/)).toBeTruthy();
+    expect(screen.queryByText("Showing bakers near Perth.")).toBeNull();
+  }, 15000);
+
+  test("Complete profile: suburb must be picked from the list, editing clears the pick, postcode is 4 digits", async () => {
+    const fresh = { id: "new-1", email: "new@test.dev", first_name: "", last_name: "", name: "", phone: "", address: "", suburb: null, state: null, postcode: null };
+    seed({ profiles: [fresh, nearSeller, farSeller] });
+    fake.signIn({ id: fresh.id, email: fresh.email, user_metadata: {} });
+    const u = userEvent.setup();
+    render(<App />);
+    await screen.findByText("Just a few more details");
+    const boxes = screen.getAllByRole("textbox");
+    await u.type(boxes[0], "Nia"); await u.type(boxes[1], "New");
+    await u.type(screen.getByPlaceholderText("0412 345 678"), "0400111222");
+    await u.type(screen.getByPlaceholderText("123 Baker Street"), "2 Oven Rd");
+    const suburb = screen.getByRole("combobox", { name: "Suburb *" });
+    const pc = screen.getByPlaceholderText("6008");
+    await u.type(pc, "60a");
+    expect(pc.value).toBe("60");
+    expect(screen.getByText("Postcode must be 4 digits")).toBeTruthy();
+    await u.type(pc, "08");
+    expect(screen.queryByText("Postcode must be 4 digits")).toBeNull();
+    const cont = screen.getByRole("button", { name: "Continue" });
+    await u.type(suburb, "Subi");
+    expect(screen.getByText("Pick your suburb from the list")).toBeTruthy();
+    expect(cont.disabled).toBe(true);
+    await u.click(await screen.findByRole("option", { name: /Subiaco/ }));
+    expect(screen.queryByText("Pick your suburb from the list")).toBeNull();
+    expect(cont.disabled).toBe(false);
+    await u.type(suburb, "x"); // editing after a pick clears it
+    expect(screen.getByText("Pick your suburb from the list")).toBeTruthy();
+    expect(cont.disabled).toBe(true);
+  }, 20000);
+
+  test("place_order refuses the old {suburb, lat, lng} shape", async () => {
+    seed();
+    fake.signIn({ id: buyer.id, email: buyer.email, user_metadata: {} });
+    const r = await fake.client.rpc("place_order", { items: [{ menu_item_id: lamington.id, qty: 1 }], method: "delivery", delivery_address: "1 Test St",
+      delivery: { suburb: "Perth", lat: -31.95, lng: 115.86 } });
+    expect(r.error?.message).toBe("Choose your suburb for delivery");
+  });
 });
 
 describe("per-distance prices, Product fixes (15 Dec)", () => {

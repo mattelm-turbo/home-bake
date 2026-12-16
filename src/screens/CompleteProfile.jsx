@@ -10,9 +10,12 @@ export const CompleteProfile=()=>{const {suburbCoords,handleLogout,loadProfile,p
     const[cpF,setCpF]=useState(profile?.first_name||meta.first_name||fn.split(" ")[0]||"");
     const[cpL,setCpL]=useState(profile?.last_name||meta.last_name||fn.split(" ").slice(1).join(" ")||"");
     const[cpPh,setCpPh]=useState(profile?.phone||"");const[cpAd,setCpAd]=useState(profile?.address||"");
-    const[cpSb,setCpSb]=useState(profile?.suburb||"");const[cpSt,setCpSt]=useState(profile?.state||"WA");
+    const[cpSb,setCpSb]=useState(profile?.suburb||"");const[cpSbText,setCpSbText]=useState(profile?.suburb||"");const[cpSbInit]=useState(()=>profile?.suburb?`${profile.suburb}, ${profile?.state||"WA"}`:"");const[cpSt,setCpSt]=useState(profile?.state||"WA");
     const[cpPc,setCpPc]=useState(profile?.postcode||"");const[cpSaving,setCpSaving]=useState(false);const[cpErr,setCpErr]=useState("");
-    const ok=cpF&&cpL&&cpPh&&cpAd&&cpSb&&cpPc;
+    // The suburb must be picked from the list; editing the text after a pick clears it (Product, 16 Dec).
+    // Postcode is free text (the suburb list has no postcodes), so it's only checked as 4 digits.
+    const pcOk=/^\d{4}$/.test(cpPc.trim());const sbNeedsPick=!cpSb&&cpSbText.trim().length>0;
+    const ok=cpF&&cpL&&cpPh&&cpAd&&cpSb&&pcOk;
     return<div style={{...s.page,display:"flex",alignItems:"center",justifyContent:"center",padding:20}}><div style={{width:"100%",maxWidth:480}}>
       <div style={{textAlign:"center",marginBottom:24}}><img src="/logo-full.png" alt="HomeBaked" style={{maxWidth:180,height:"auto",margin:"0 auto 12px"}} onError={e=>{e.target.style.display="none"}}/><div style={{fontSize:22,fontWeight:800}}>Welcome{cpF?`, ${cpF}`:""}!</div><div style={{fontSize:14,color:t.mut,marginTop:4}}>Just a few more details</div></div>
       <div style={{...s.card,padding:24}}>
@@ -20,11 +23,13 @@ export const CompleteProfile=()=>{const {suburbCoords,handleLogout,loadProfile,p
         <div style={{marginBottom:12}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Email</label><input style={{...s.inp,background:t.bg,color:t.mut}} value={session.user.email} disabled/></div>
         <div style={{marginBottom:12}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Phone *</label><input style={s.inp} type="tel" placeholder="0412 345 678" value={cpPh} onChange={e=>setCpPh(e.target.value)}/></div>
         <div style={{marginBottom:12}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Street address *</label><input style={s.inp} placeholder="123 Baker Street" value={cpAd} onChange={e=>setCpAd(e.target.value)}/></div>
-        <div style={{display:"flex",gap:8,marginBottom:16}}><div style={{flex:1}}><SuburbPicker label="Suburb *" placeholder="Start typing, e.g. Subiaco" initial={cpSb?`${cpSb}, ${cpSt}`:""} onPick={x=>{setCpSb(x.name);setCpSt(x.state);}} inputStyle={{...s.inp,minHeight:44}}/></div><div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Postcode *</label><input style={s.inp} placeholder="6008" value={cpPc} onChange={e=>setCpPc(e.target.value)}/></div></div>
+        <div style={{display:"flex",gap:8,marginBottom:16}}><div style={{flex:1}}><SuburbPicker label="Suburb *" placeholder="Start typing, e.g. Subiaco" initial={cpSbInit} onPick={x=>{setCpSb(x.name);setCpSt(x.state);setCpSbText(x.name);}} onEdit={v=>{setCpSbText(v);setCpSb("");}} describedBy="cp-sb-hint" inputStyle={{...s.inp,minHeight:44}}/>
+          <div id="cp-sb-hint" style={{fontSize:12,color:t.mut,marginTop:sbNeedsPick?6:0}}>{sbNeedsPick?"Pick your suburb from the list":""}</div></div><div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Postcode *</label><input style={s.inp} placeholder="6008" inputMode="numeric" maxLength={4} aria-describedby="cp-pc-hint" value={cpPc} onChange={e=>setCpPc(e.target.value.replace(/\D/g,"").slice(0,4))}/>
+          <div id="cp-pc-hint" style={{fontSize:12,color:t.mut,marginTop:cpPc&&!pcOk?6:0}}>{cpPc&&!pcOk?"Postcode must be 4 digits":""}</div></div></div>
         {cpErr&&<div style={{padding:"10px 14px",background:"#fef2f2",borderRadius:t.rs,color:t.no,fontSize:13,marginBottom:12}}>{cpErr}</div>}
         <button style={{...s.btn(true),opacity:(ok&&!cpSaving)?1:0.5}} disabled={!ok||cpSaving} onClick={async()=>{setCpSaving(true);
           const coords=await suburbCoords(cpSb,cpSt);
-          const{error}=await supabase.from("profiles").update({name:`${cpF} ${cpL}`,first_name:cpF,last_name:cpL,phone:cpPh,address:`${cpAd}, ${cpSb} ${cpSt} ${cpPc}`,suburb:cpSb,state:cpSt,postcode:cpPc,handle:"@"+cpF.toLowerCase().replace(/[^a-z0-9]/g,""),lat:coords?.lat||null,lng:coords?.lng||null}).eq("id",session.user.id);
+          const{error}=await supabase.from("profiles").update({name:`${cpF} ${cpL}`,first_name:cpF,last_name:cpL,phone:cpPh,address:`${cpAd}, ${cpSb} ${cpSt} ${cpPc.trim()}`,suburb:cpSb,state:cpSt,postcode:cpPc.trim(),handle:"@"+cpF.toLowerCase().replace(/[^a-z0-9]/g,""),lat:coords?.lat||null,lng:coords?.lng||null}).eq("id",session.user.id);
           if(error){setCpErr("Something went wrong.");setCpSaving(false);return;}await loadProfile(session.user.id);setCpSaving(false);showToast("Profile complete! 🎉");}}>{cpSaving?"Saving...":"Continue"}</button>
       </div>
       <button style={{background:"none",border:"none",color:t.mut,cursor:"pointer",fontSize:13,display:"block",margin:"12px auto 0"}} onClick={handleLogout}>Sign out</button>

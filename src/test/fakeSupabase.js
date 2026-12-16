@@ -104,14 +104,12 @@ export function createFakeSupabase(initial = {}) {
     if (!["pickup", "delivery"].includes(method)) return fail("method must be pickup or delivery");
     const addr = method === "delivery" ? (delivery_address || "").trim() : "";
     if (method === "delivery" && !addr) return fail("a delivery address is required");
-    // From 20261216000100: {suburb_id} is looked up in the suburb list; the old shape still works.
-    if (method === "delivery" && delivery && "suburb_id" in delivery) {
-      const sub = typeof delivery.suburb_id === "number" ? FAKE_SUBURBS.find(x => x.id === delivery.suburb_id) : null;
+    // From 20261216000200 only {suburb_id} is accepted; the location comes from the suburb list.
+    if (method === "delivery") {
+      const sub = delivery && typeof delivery.suburb_id === "number" ? FAKE_SUBURBS.find(x => x.id === delivery.suburb_id) : null;
       if (!sub) return fail("Choose your suburb for delivery");
       delivery = { suburb: sub.name, lat: sub.lat, lng: sub.lng };
     }
-    if (method === "delivery" && (!delivery || typeof delivery.lat !== "number" || typeof delivery.lng !== "number"
-      || !(delivery.suburb || "").trim() || delivery.lat < -45 || delivery.lat > -9 || delivery.lng < 112 || delivery.lng > 155)) return fail("Choose your suburb for delivery");
     if (!Array.isArray(items) || !items.length) return fail("items must be a list of 1 to 100 lines");
     if (items.some(l => !Number.isInteger(l.qty) || l.qty < 1 || l.qty > 99)) return fail("each line needs a menu_item_id and a qty from 1 to 99");
     const menu = items.map(l => db.menu_items.find(m => m.id === l.menu_item_id));

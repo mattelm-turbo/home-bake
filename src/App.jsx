@@ -50,7 +50,7 @@ export default function App(){
   useEffect(()=>{rememberSuburb(chosenSuburb);},[chosenSuburb]);
   // Change location (owner, 15 Dec): opens the search bar with "Use current location" instead of
   // clearing the place, which left signed-in users with nothing to pick from.
-  const[locOpen,setLocOpen]=useState(false);const locFrom=useRef(null);const[placeErr,setPlaceErr]=useState("");const searchRef=useRef(null);
+  const[locOpen,setLocOpen]=useState(false);const locFrom=useRef(null);const[placeErr,setPlaceErr]=useState("");const[locMsg,setLocMsg]=useState("");const searchRef=useRef(null);
   const[tab,setTab]=useState("browse");
   const[view,setView]=useState(null);
   const[cart,setCart]=useState([]);
@@ -107,7 +107,15 @@ export default function App(){
   },[]);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps -- unchanged since before item 16; the linter only sees it now that this is a module-level component. Effects run after render, when the loaders exist.
-  useEffect(()=>{if(session?.user){loadProfile(session.user.id);if(!chosenSuburb)setChosenSuburb({...PERTH,fullAddress:suburbLabel(PERTH)});}else{setProfile(null);}loadSellers();},[session]);
+  useEffect(()=>{if(session?.user){loadProfile(session.user.id);if(!chosenSuburb)setChosenSuburb({...PERTH,auto:true,fullAddress:suburbLabel(PERTH)});}else{setProfile(null);}loadSellers();},[session]);
+
+  // After sign-up or sign-in, a device with no chosen suburb uses the profile's suburb, not Perth (Product, 16 Dec).
+  useEffect(()=>{if(!profile?.suburb||!profile?.state||(chosenSuburb&&!chosenSuburb.auto))return;let live=true;
+    loadSuburbs().then(list=>{const m=live&&matchSuburb(list,profile.suburb,profile.state);
+      if(m)setChosenSuburb(c=>(c&&!c.auto)?c:{id:m.id,name:m.name,state:m.state,lat:m.lat,lng:m.lng,fullAddress:suburbLabel(m)});},()=>{});
+    return()=>{live=false;};
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the profile's suburb changes; chosenSuburb is re-checked inside the setter.
+  },[profile?.suburb,profile?.state]);
 
   // Reset scroll to top when switching tabs or opening/closing the seller page
   useEffect(()=>{window.scrollTo(0,0);},[tab,view]);
@@ -152,7 +160,7 @@ export default function App(){
     // One key per checkout attempt: a double tap or a retry of the same cart reuses it,
     // so the database returns the orders already placed instead of placing them twice.
     // A different cart or method gets a new key.
-    const delivery=method==="delivery"&&chosenSuburb?(chosenSuburb.id?{suburb_id:chosenSuburb.id}:{suburb:String(chosenSuburb.name||"").slice(0,100),lat:chosenSuburb.lat,lng:chosenSuburb.lng}):null;
+    const delivery=method==="delivery"&&chosenSuburb?.id?{suburb_id:chosenSuburb.id}:null;
     const attempt=JSON.stringify([items.map(i=>[i.item.id,i.qty]),method,method==="delivery"?addr.trim():"",fulfil,delivery]);
     if(checkoutKey.current?.attempt!==attempt)checkoutKey.current={attempt,key:crypto.randomUUID()};
     const{ok,placed,message}=await createOrders(supabase,{items,method,addr,fulfil,delivery,idempotencyKey:checkoutKey.current.key});
@@ -167,12 +175,16 @@ export default function App(){
 
   // Done, or choosing a place, returns to the screen Change was tapped on (e.g. the cart).
   const closeLoc=()=>{setLocOpen(false);setPlaceErr("");const from=locFrom.current;locFrom.current=null;if(from&&from!=="browse")setTab(from);};
-  const pickSuburb=sub=>{setChosenSuburb({id:sub.id,name:sub.name,state:sub.state,lat:sub.lat,lng:sub.lng,fullAddress:suburbLabel(sub)});closeLoc();};
+  const pickSuburb=sub=>{setLocMsg("");setChosenSuburb({id:sub.id,name:sub.name,state:sub.state,lat:sub.lat,lng:sub.lng,fullAddress:suburbLabel(sub)});closeLoc();};
   // The nearest listed suburb to the browser's location; Perth, WA when it's denied, unavailable or takes over 8 s.
   const useMyLocation=async()=>{setPlaceErr("");const pos=await currentPosition();let sub=null;if(pos){try{sub=nearestSuburb(await loadSuburbs(),pos.lat,pos.lng);}catch{sub=null;}}
     const away=locFrom.current&&locFrom.current!=="browse";
-    if(sub)setChosenSuburb({id:sub.id,name:sub.name,state:sub.state,lat:sub.lat,lng:sub.lng,near:true,fullAddress:`Near ${suburbLabel(sub)}`});else setChosenSuburb({...PERTH,fullAddress:suburbLabel(PERTH)});
-    closeLoc();showToast(sub?(away?"Location updated":`Showing bakers near ${sub.name}`):"Showing bakers near Perth, WA");};
+    if(sub){setLocMsg("");setChosenSuburb({id:sub.id,name:sub.name,state:sub.state,lat:sub.lat,lng:sub.lng,near:true,fullAddress:`Near ${suburbLabel(sub)}`});closeLoc();showToast(away?"Location updated":`Showing bakers near ${sub.name}`);return;}
+    // Denied, unavailable or too slow: say so (Product, 16 Dec). Keep a suburb the person chose; otherwise Perth.
+    const keep=chosenSuburb&&!chosenSuburb.auto;
+    if(!keep)setChosenSuburb({...PERTH,fullAddress:suburbLabel(PERTH)});
+    closeLoc();if(away){setTab("browse");setView(null);}
+    setLocMsg(keep?"Couldn't get your location. Search for your suburb instead.":"Couldn't get your location. Showing Perth. Search for your suburb instead.");};
 
   // ─── Auth Handlers ────────────────────────────────────────────────────────
   const handleLogin=async()=>{setAuthErr("");setAuthLoading(true);const{error}=await supabase.auth.signInWithPassword({email:authEmail,password:authPass});if(error)setAuthErr(error.message);else{setAuthEmail("");setAuthPass("");}setAuthLoading(false);};
@@ -305,6 +317,13 @@ export default function App(){
       near={chosenSuburb} state={chosenSuburb?.state||null} icon={<I d={ic.loc} s={16}/>} inputStyle={{...s.inp,paddingLeft:38,minHeight:44}}/>
   {locOpen&&<div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",marginTop:8}}><button type="button" onClick={useMyLocation} style={{...s.btnS(false),minHeight:44,display:"flex",alignItems:"center",gap:6}}><I d={ic.loc} s={14} c={t.acc}/> Use current location</button><button type="button" onClick={closeLoc} style={{...s.btnS(false),minHeight:44}}>Done</button></div>}
   {placeErr&&<div role="alert" style={{fontSize:12,color:"#b91c1c",marginTop:6}}>{placeErr}</div>}
+  <div role="status" aria-live="polite" style={{fontSize:13,color:t.mut,marginTop:locMsg?8:0}}>{locMsg}</div>
+  {chosenSuburb?.auto&&!locMsg&&<div data-testid="first-visit" style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",marginTop:8,padding:"8px 12px",background:t.card,border:`1px solid ${t.bdr}`,borderRadius:t.rs,fontSize:13}}>
+    <span style={{flex:"1 1 160px"}}>Showing bakers near Perth.</span>
+    <button type="button" onClick={useMyLocation} style={{...s.btnS(false),minHeight:44}}>Use my location</button>
+    <button type="button" onClick={()=>{setLocOpen(true);searchRef.current?.focus();}} style={{...s.btnS(false),minHeight:44}}>Choose suburb</button>
+    <button type="button" aria-label="Dismiss" onClick={()=>setChosenSuburb(c=>c&&{...c,auto:false})} style={{background:"none",border:"none",cursor:"pointer",color:t.mut,fontSize:18,minWidth:44,minHeight:44}}>×</button>
+  </div>}
   </div>;
 
   // ─── Lightbox ──────────────────────────────────────────────────────────────
