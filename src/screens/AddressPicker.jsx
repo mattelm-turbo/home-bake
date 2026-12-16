@@ -51,10 +51,11 @@ export function AddressPicker({ label, placeholder = "Start typing your address"
   return <div style={{ position: "relative" }}>
     {label && <label htmlFor={`${uid}-in`} style={{ fontSize: 12, fontWeight: 600, display: "block", marginBottom: 4 }}>{label}</label>}
     <input id={`${uid}-in`} ref={ref} role="combobox" aria-autocomplete="list" aria-expanded={showList} aria-controls={`${uid}-list`}
-      aria-activedescendant={active >= 0 && results[active] ? `${uid}-o${active}` : undefined} aria-describedby={[`${uid}-st`, describedBy].filter(Boolean).join(" ")}
+      aria-activedescendant={active >= 0 && results[active] ? `${uid}-o${active}` : undefined} aria-describedby={[`${uid}-st`, `${uid}-g`, describedBy].filter(Boolean).join(" ")}
       autoComplete="off" placeholder={placeholder} value={text} style={inputStyle}
       onChange={e => { setText(e.target.value); setOpen(true); onEdit?.(e.target.value); }} onFocus={() => setOpen(true)}
       onKeyDown={onKey} onBlur={() => setTimeout(() => setOpen(false), 150)} />
+    <div id={`${uid}-g`} style={{ fontSize: 11, color: t.mut, marginTop: 4 }}>Address search by Google: what you type here is sent to Google.</div>
     <div id={`${uid}-st`} role="status" aria-live="polite" style={showList ? { position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" } : { fontSize: 12, color: t.mut, marginTop: status ? 6 : 0 }}>{status}</div>
     {showList && <div style={{ position: "absolute", top: "100%", left: 0, right: 0, marginTop: 4, background: t.card, borderRadius: t.rs, boxShadow: "0 8px 24px rgba(0,0,0,0.12)", border: `1px solid ${t.bdr}`, zIndex: 20 }}>
       <ul id={`${uid}-list`} role="listbox" aria-label="Addresses" style={{ margin: 0, padding: 0, listStyle: "none" }}>
