@@ -1,8 +1,10 @@
 import { feeOf, radiusOf } from "./lib/delivery.js";
-import { describe, test, expect, vi, beforeEach } from "vitest";
+import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor, act, within, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createFakeSupabase } from "./test/fakeSupabase";
+import { _setPlacesKey } from "./lib/places.js";
+import { SUBURBS_FIXTURE } from "./test/suburbsFixture.js";
 import { addDays, fmtDate, stateTimezone, todayIn, validDates } from "./lib/timing.js";
 
 // App.jsx imports this module; swap in a fresh in-memory fake per test.
@@ -33,10 +35,10 @@ async function pickTimes(u) {
 
 // Checkout's delivery address in parts (20261216000300).
 async function fillAddress(u, { number = "9", street = "Oven Rd", postcode = "6000", unit = "", instructions = "" } = {}) {
-  if (unit) await u.type(screen.getByLabelText("Unit"), unit);
-  await u.type(screen.getByLabelText("Number *"), number);
-  await u.type(screen.getByLabelText("Street *"), street);
-  await u.type(screen.getByLabelText("Postcode *"), postcode);
+  // The buyer's profile address may already be filled in; replace it.
+  for (const [lbl, v] of [["Unit", unit], ["Number *", number], ["Street *", street], ["Postcode *", postcode]]) {
+    const el = screen.getByLabelText(lbl); await u.clear(el); if (v) await u.type(el, v);
+  }
   if (instructions) await u.type(screen.getByLabelText("Delivery instructions (optional)"), instructions);
 }
 
@@ -182,7 +184,9 @@ describe("ordering", () => {
     await addLamingtonAndOpenCart(u);
     await u.click(screen.getByRole("button", { name: /Delivery \+\$8\.50/ }));
     await pickTimes(u);
-    expect(screen.getByRole("button", { name: /Place Order/ }).disabled).toBe(true); // no address yet
+    expect(screen.getByText("1 Test St, Perth WA 6000")).toBeTruthy(); // filled in from the profile
+    await u.clear(screen.getByLabelText("Number *"));
+    expect(screen.getByRole("button", { name: /Place Order/ }).disabled).toBe(true);
     expect(screen.getByText("Enter your street number.")).toBeTruthy();
     await fillAddress(u);
     expect(screen.getByText("9 Oven Rd, Perth WA 6000")).toBeTruthy(); // the "Delivering to:" line
@@ -1508,7 +1512,7 @@ describe("suburb follow-ups (Product, 16 Dec)", () => {
     const boxes = screen.getAllByRole("textbox");
     await u.type(boxes[0], "Nia"); await u.type(boxes[1], "New");
     await u.type(screen.getByPlaceholderText("0412 345 678"), "0400111222");
-    await u.type(screen.getByPlaceholderText("123 Baker Street"), "2 Oven Rd");
+    await u.type(screen.getByLabelText("Street address (optional)"), "2 Oven Rd");
     const suburb = screen.getByRole("combobox", { name: "Suburb *" });
     const pc = screen.getByPlaceholderText("6008");
     await u.type(pc, "60a");
@@ -1526,6 +1530,25 @@ describe("suburb follow-ups (Product, 16 Dec)", () => {
     await u.type(suburb, "x"); // editing after a pick clears it
     expect(screen.getByText("Pick your suburb from the list")).toBeTruthy();
     expect(cont.disabled).toBe(true);
+  }, 20000);
+
+  test("Complete profile: the street address and postcode are optional; the suburb is not", async () => {
+    const fresh = { id: "new-2", email: "new2@test.dev", first_name: "", last_name: "", name: "", phone: "", address: "", suburb: null, state: null, postcode: null };
+    seed({ profiles: [fresh, nearSeller, farSeller] });
+    fake.signIn({ id: fresh.id, email: fresh.email, user_metadata: {} });
+    const u = userEvent.setup();
+    render(<App />);
+    await screen.findByText("Just a few more details");
+    const boxes = screen.getAllByRole("textbox");
+    await u.type(boxes[0], "Nia"); await u.type(boxes[1], "New");
+    await u.type(screen.getByPlaceholderText("0412 345 678"), "0400111222");
+    const cont = screen.getByRole("button", { name: "Continue" });
+    expect(cont.disabled).toBe(true); // no suburb yet
+    await u.type(screen.getByRole("combobox", { name: "Suburb *" }), "Subi");
+    await u.click(await screen.findByRole("option", { name: /Subiaco/ }));
+    expect(cont.disabled).toBe(false);
+    await u.click(cont);
+    await waitFor(() => expect(fake.db.profiles.find(p => p.id === "new-2")).toMatchObject({ suburb: "Subiaco", state: "WA", address: "", postcode: "" }));
   }, 20000);
 
   test("place_order refuses the old {suburb, lat, lng} shape", async () => {
@@ -1591,6 +1614,56 @@ describe("delivery address (16 Dec)", () => {
     expect(screen.getByText("Postcode must be 4 digits.")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Place Order/ }).disabled).toBe(true);
   }, 15000);
+});
+
+describe("Google address search (owner, 16 Dec)", () => {
+  // A stand-in for Places API (New): one suggestion, then Subiaco's address components.
+  const google = () => vi.stubGlobal("fetch", vi.fn(async (url, opts) => {
+    const u = String(url);
+    if (u.endsWith("/data/suburbs-au.json")) return { ok: true, status: 200, json: async () => SUBURBS_FIXTURE };
+    if (u.endsWith("/places:autocomplete")) {
+      expect(JSON.parse(opts.body)).toMatchObject({ includedRegionCodes: ["au"] });
+      return { ok: true, status: 200, json: async () => ({ suggestions: [{ placePrediction: { placeId: "p1",
+        structuredFormat: { mainText: { text: "12 Baker St" }, secondaryText: { text: "Subiaco WA, Australia" } } } }] }) };
+    }
+    if (u.includes("/places/p1")) return { ok: true, status: 200, json: async () => ({ formattedAddress: "12 Baker St, Subiaco WA 6008, Australia", addressComponents: [
+      { types: ["street_number"], longText: "12", shortText: "12" }, { types: ["route"], longText: "Baker Street", shortText: "Baker St" },
+      { types: ["locality"], longText: "Subiaco", shortText: "Subiaco" }, { types: ["administrative_area_level_1"], longText: "Western Australia", shortText: "WA" },
+      { types: ["postal_code"], longText: "6008", shortText: "6008" }] }) };
+    return { ok: false, status: 404, json: async () => ({}) };
+  }));
+  afterEach(() => _setPlacesKey(""));
+
+  test("checkout: pick the address from Google; it sets the delivery area and is sent in parts", async () => {
+    _setPlacesKey("test-key"); google();
+    const noAddress = { ...buyer, address: "" };
+    seed({ profiles: [noAddress, nearSeller, farSeller] });
+    const u = await renderSignedIn(noAddress);
+    await addLamingtonAndOpenCart(u);
+    await u.click(screen.getByRole("button", { name: /Delivery \+\$8\.50/ }));
+    await pickTimes(u);
+    expect(screen.getByText("Pick your address from the list.")).toBeTruthy();
+    await u.type(screen.getByRole("combobox", { name: "Search your address *" }), "12 Baker");
+    await u.click(await screen.findByRole("option", { name: /12 Baker St/ }));
+    expect(await screen.findByText("12 Baker St, Subiaco WA 6008")).toBeTruthy(); // Delivering to:
+    expect(screen.getByText("Delivering to the Subiaco area.")).toBeTruthy();
+    await u.type(screen.getByLabelText("Unit"), "4");
+    await u.click(screen.getByRole("button", { name: /Place Order/ }));
+    expect(await screen.findByText("Order Placed")).toBeTruthy();
+    expect(fake.writes("rpc:place_order")[0].payload.delivery).toEqual({ suburb_id: 51416,
+      address: { unit: "4", number: "12", street: "Baker St", postcode: "6008", instructions: "" } });
+    expect(fake.db.orders[0].delivery_address).toBe("4/12 Baker St, Subiaco WA 6008");
+  }, 20000);
+
+  test("if Google fails, checkout falls back to typed fields", async () => {
+    _setPlacesKey("test-key");
+    const u = await renderSignedIn({ ...buyer });
+    await addLamingtonAndOpenCart(u);
+    await u.click(screen.getByRole("button", { name: /Delivery \+\$8\.50/ }));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await u.type(screen.getByRole("combobox", { name: "Search your address *" }), "12 Baker");
+    expect(await screen.findByLabelText("Street *")).toBeTruthy(); // the default fetch stub answers 404
+  }, 20000);
 });
 
 describe("per-distance prices, Product fixes (15 Dec)", () => {

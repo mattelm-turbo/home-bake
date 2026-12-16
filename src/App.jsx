@@ -1,5 +1,7 @@
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { SuburbPicker } from "./screens/SuburbPicker.jsx";
+import { AddressPicker } from "./screens/AddressPicker.jsx";
+import { placesAvailable, streetLine } from "./lib/places.js";
 import { PERTH, currentPosition, loadSuburbs, matchSuburb, nearestSuburb, rememberSuburb, savedSuburb, suburbLabel } from "./lib/suburbs.js";
 import { createOrders, sendOrderEmails } from "./lib/orders.js";
 import { PUBLIC_PROFILE_COLUMNS, loadMyProfile } from "./lib/profiles.js";
@@ -41,7 +43,7 @@ export default function App(){
   const[authAddress,setAuthAddress]=useState("");
   const[authSuburb,setAuthSuburb]=useState("");
   const[authState,setAuthState]=useState("WA");
-  const[authPostcode,setAuthPostcode]=useState("");
+  const[authPostcode,setAuthPostcode]=useState("");const[authSbInit,setAuthSbInit]=useState("");
   const[authErr,setAuthErr]=useState("");
   const[authLoading,setAuthLoading]=useState(false);
   const[initialLoading,setInitialLoading]=useState(true);
@@ -121,7 +123,7 @@ export default function App(){
   useEffect(()=>{window.scrollTo(0,0);},[tab,view]);
 
   // ─── DB Functions ─────────────────────────────────────────────────────────
-  async function loadProfile(){const data=await loadMyProfile(supabase);if(data){setProfile(data);setProfileIncomplete(!data.phone||!data.address||!data.suburb||!data.first_name);}else{setProfile(null);setProfileIncomplete(false);}}
+  async function loadProfile(){const data=await loadMyProfile(supabase);if(data){setProfile(data);setProfileIncomplete(!data.phone||!data.suburb||!data.first_name);}else{setProfile(null);setProfileIncomplete(false);}}
   async function loadSellers(){
     setSellersLoading(true);
     const{data}=await supabase.from("profiles").select(`${PUBLIC_PROFILE_COLUMNS}, menu_items(*), gallery_images(*)`).order("created_at",{ascending:false});
@@ -188,7 +190,10 @@ export default function App(){
 
   // ─── Auth Handlers ────────────────────────────────────────────────────────
   const handleLogin=async()=>{setAuthErr("");setAuthLoading(true);const{error}=await supabase.auth.signInWithPassword({email:authEmail,password:authPass});if(error)setAuthErr(error.message);else{setAuthEmail("");setAuthPass("");}setAuthLoading(false);};
-  const handleSignup=async()=>{if(!authFirst||!authLast||!authEmail||!authPass||!authPhone||!authAddress||!authSuburb||!authPostcode){setAuthErr("Please fill in all fields.");return;}if(authPass.length<6){setAuthErr("Password must be at least 6 characters.");return;}setAuthErr("");setAuthLoading(true);const{error}=await supabase.auth.signUp({email:authEmail,password:authPass,options:{data:{name:`${authFirst} ${authLast}`,first_name:authFirst,last_name:authLast,phone:authPhone,address:`${authAddress}, ${authSuburb} ${authState} ${authPostcode}`,suburb:authSuburb,state:authState,postcode:authPostcode}}});if(error)setAuthErr(error.message);else{showToast("Account created!");setAuthScreen("login");}setAuthLoading(false);};
+  // Google address search fills the street, suburb and postcode; the suburb must be one from our list.
+  const onSignupAddress=async p=>{setAuthAddress(streetLine(p));if(p.postcode)setAuthPostcode(p.postcode);let m=null;try{m=matchSuburb(await loadSuburbs(),p.suburb,p.state);}catch{m=null;}
+    if(m){setAuthSuburb(m.name);setAuthState(m.state);setAuthSbInit(suburbLabel(m));}};
+  const handleSignup=async()=>{if(!authFirst||!authLast||!authEmail||!authPass||!authPhone){setAuthErr("Please fill in all required fields.");return;}if(!authSuburb){setAuthErr("Pick your suburb from the list.");return;}if(authPostcode&&!/^\d{4}$/.test(authPostcode)){setAuthErr("Postcode must be 4 digits.");return;}if(authPass.length<6){setAuthErr("Password must be at least 6 characters.");return;}setAuthErr("");setAuthLoading(true);const{error}=await supabase.auth.signUp({email:authEmail,password:authPass,options:{data:{name:`${authFirst} ${authLast}`,first_name:authFirst,last_name:authLast,phone:authPhone,address:authAddress.trim()?`${authAddress.trim()}, ${authSuburb} ${authState}${authPostcode?` ${authPostcode}`:""}`:"",suburb:authSuburb,state:authState,postcode:authPostcode}}});if(error)setAuthErr(error.message);else{showToast("Account created!");setAuthScreen("login");}setAuthLoading(false);};
   const handleGoogleLogin=async()=>{saveOAuthReturn(authReturnRef.current||"browse");const{error}=await supabase.auth.signInWithOAuth({provider:"google",options:{redirectTo:window.location.origin}});if(error)setAuthErr(error.message);};
   const handleLogout=async()=>{await supabase.auth.signOut();setProfile(null);setCart([]);setOrder(null);setTab("browse");setView(null);setChosenSuburb(null);};
   const requireAuth=(returnTo)=>{if(!session){authReturnRef.current=returnTo;setShowAuth(true);setAuthScreen("login");return false;}return true;};
@@ -264,8 +269,12 @@ export default function App(){
         <div style={{display:"flex",gap:8,marginBottom:12}}><div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>First name *</label><input style={s.inp} placeholder="Sarah" value={authFirst} onChange={e=>setAuthFirst(e.target.value)}/></div><div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Last name *</label><input style={s.inp} placeholder="Smith" value={authLast} onChange={e=>setAuthLast(e.target.value)}/></div></div>
         <div style={{marginBottom:12}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Email *</label><input style={s.inp} type="email" placeholder="sarah@example.com" value={authEmail} onChange={e=>setAuthEmail(e.target.value)}/></div>
         <div style={{marginBottom:12}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Phone *</label><input style={s.inp} type="tel" placeholder="0412 345 678" value={authPhone} onChange={e=>setAuthPhone(e.target.value)}/></div>
-        <div style={{marginBottom:12}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Street address *</label><input style={s.inp} placeholder="123 Baker Street" value={authAddress} onChange={e=>setAuthAddress(e.target.value)}/></div>
-        <div style={{display:"flex",gap:8,marginBottom:12}}><div style={{flex:2}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Suburb *</label><input style={s.inp} placeholder="Subiaco" value={authSuburb} onChange={e=>setAuthSuburb(e.target.value)}/></div><div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}} htmlFor="auth-state">State</label><select id="auth-state" style={s.sel} value={authState} onChange={e=>setAuthState(e.target.value)}>{["WA","NSW","VIC","QLD","SA","TAS","NT","ACT"].map(x=><option key={x}>{x}</option>)}</select></div><div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Postcode *</label><input style={s.inp} placeholder="6008" value={authPostcode} onChange={e=>setAuthPostcode(e.target.value)}/></div></div>
+        {/* Owner, 16 Dec: the street address is optional at sign-up (needed later for delivery); the suburb is required. */}
+        <div style={{marginBottom:12}}>{placesAvailable()
+          ?<AddressPicker label="Street address (optional)" onPick={onSignupAddress} onEdit={()=>{setAuthAddress("");}} inputStyle={{...s.inp,minHeight:44}}/>
+          :<><label htmlFor="su-addr" style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Street address (optional)</label><input id="su-addr" style={s.inp} placeholder="12 Baker St" value={authAddress} onChange={e=>setAuthAddress(e.target.value)}/></>}</div>
+        <div style={{display:"flex",gap:8,marginBottom:12}}><div style={{flex:2}}><SuburbPicker label="Suburb *" placeholder="Start typing, e.g. Subiaco" initial={authSbInit} onPick={x=>{setAuthSuburb(x.name);setAuthState(x.state);}} onEdit={()=>setAuthSuburb("")} inputStyle={{...s.inp,minHeight:44}}/></div>
+          <div style={{flex:1}}><label htmlFor="su-pc" style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Postcode</label><input id="su-pc" style={s.inp} inputMode="numeric" maxLength={4} placeholder="6008" value={authPostcode} onChange={e=>setAuthPostcode(e.target.value.replace(/\D/g,"").slice(0,4))}/></div></div>
         <div style={{marginBottom:16}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Password * (min 6 chars)</label><input style={s.inp} type="password" placeholder="••••••••" value={authPass} onChange={e=>setAuthPass(e.target.value)}/></div>
         {authErr&&<div style={{padding:"10px 14px",background:"#fef2f2",borderRadius:t.rs,color:t.no,fontSize:13,marginBottom:12}}>{authErr}</div>}
         <button style={{...s.btn(true),opacity:authLoading?0.6:1}} onClick={handleSignup} disabled={authLoading}>{authLoading?"Creating...":"Create Account"}</button>
@@ -357,7 +366,7 @@ export default function App(){
 
   // ─── Context for the screens (item 16) ───────────────────────────────────
   const changeLocation=()=>{if(!session&&!chosenSuburb)return;locFrom.current=tab;setTab("browse");setView(null);setLocOpen(true);setTimeout(()=>{searchRef.current?.focus();searchRef.current?.scrollIntoView?.({block:"center"});},50);};
-  const ctx={addCart,addMenuItem,back,bp,cart,catF,changeLocation,chosenSuburb,suburbCoords,go,handleLogout,handleNavClick,loadMyMenu,loadProfile,loadSellers,mobileHeader,money,navItems,onboardStep,openLightbox,order,placeOrder,profile,radius,rmCart,s,saveProfile,sellForm,sellersBeyond,sellersLoading,sellersWithDist,session,setCart,setCatF,setOnboardStep,setOrder,setSellForm,setRadius,setShowAuth,setSort,setTab,setView,showError,showToast,sort,tab,toast,updQty,view};
+  const ctx={pickSuburb,addCart,addMenuItem,back,bp,cart,catF,changeLocation,chosenSuburb,suburbCoords,go,handleLogout,handleNavClick,loadMyMenu,loadProfile,loadSellers,mobileHeader,money,navItems,onboardStep,openLightbox,order,placeOrder,profile,radius,rmCart,s,saveProfile,sellForm,sellersBeyond,sellersLoading,sellersWithDist,session,setCart,setCatF,setOnboardStep,setOrder,setSellForm,setRadius,setShowAuth,setSort,setTab,setView,showError,showToast,sort,tab,toast,updQty,view};
 
   // ━━━ COMPLETE PROFILE ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   // (After the landing page check: that one needs no session, this one needs a session.)

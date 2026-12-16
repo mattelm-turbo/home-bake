@@ -6,8 +6,21 @@ import { supabase } from "../supabaseClient";
 import { NOTES_MAX, WINDOW_LABEL, fmtDate, fulfilLine, shopTimingLine, validDates, windowsFor } from "../lib/timing.js";
 import { t } from "../theme.js";
 import { INSTRUCTIONS_MAX, addressLine, addressPayload, addressProblem, emptyAddress } from "../lib/address.js";
+import { parseStreetLine, placesAvailable } from "../lib/places.js";
+import { loadSuburbs, matchSuburb } from "../lib/suburbs.js";
+import { AddressPicker } from "./AddressPicker.jsx";
 
-export const Cart=()=>{const {cart,changeLocation,chosenSuburb,mobileHeader,money,order,placeOrder,rmCart,s,setCart,setOrder,setTab,showError,updQty}=useContext(AppCtx);const[method,setMethod]=useState("pickup");const[ad,setAd]=useState(emptyAddress);const setA=patch=>setAd(p=>({...p,...patch}));const[placing,setPlacing]=useState(false);
+export const Cart=()=>{const {cart,changeLocation,chosenSuburb,mobileHeader,money,order,pickSuburb,placeOrder,profile,rmCart,s,setCart,setOrder,setTab,showError,updQty}=useContext(AppCtx);const[method,setMethod]=useState("pickup");const[ad,setAd]=useState(emptyAddress);const setA=patch=>setAd(p=>({...p,...patch}));
+    // Google address search (owner, 16 Dec): the address must be picked from the list (or come from the
+    // profile); typed fields are the fallback when Google isn't set up or fails.
+    const[manual,setManual]=useState(!placesAvailable());const[picked,setPicked]=useState(false);const[pickErr,setPickErr]=useState("");
+    const fromProfile=(()=>{const p=parseStreetLine(profile?.address);return p&&profile?.suburb&&chosenSuburb&&profile.suburb===chosenSuburb.name&&(profile.state||"")===(chosenSuburb.state||"")?{...p,postcode:/^\d{4}$/.test(profile?.postcode||"")?profile.postcode:""}:null;})();
+    useEffect(()=>{if(method==="delivery"&&fromProfile&&!picked&&!ad.number){setAd(a=>({...a,...fromProfile}));setPicked(true);}
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- prefill once when Delivery is chosen
+    },[method]);
+    const onAddressPick=async p=>{setPickErr("");let m=null;try{m=matchSuburb(await loadSuburbs(),p.suburb,p.state);}catch{m=null;}
+      if(!m){setPicked(false);setPickErr(`We couldn't match ${p.suburb||"that suburb"} to our list. Enter the address by hand and choose your area with Change.`);setManual(true);return;}
+      pickSuburb(m);setAd(a=>({...a,unit:p.unit||a.unit,number:p.number,street:p.street,postcode:p.postcode}));setPicked(true);};const[placing,setPlacing]=useState(false);
     // Pause orders (Product P1): a kitchen can pause after its items went in the cart. Check every
     // kitchen in the cart when it opens and again at checkout; name paused kitchens and let the buyer
     // remove their items so the rest of the cart can still be ordered.
@@ -46,7 +59,15 @@ export const Cart=()=>{const {cart,changeLocation,chosenSuburb,mobileHeader,mone
         <div style={{marginTop:14,fontWeight:600,fontSize:14,marginBottom:8}}>Fulfilment</div>
         <div style={{display:"flex",gap:8,marginBottom:12}}><button onClick={()=>setMethod("pickup")} style={{...s.btn(method==="pickup"),padding:"10px 0",minHeight:44}}>📦 Pickup</button>{canDel&&<button onClick={()=>setMethod("delivery")} style={{...s.btn(method==="delivery"),padding:"10px 0",minHeight:44}}>🚗 Delivery {(()=>{const f=cartSummary(cart.map(c=>({...c,seller:kitchenOf(c.seller)})),"delivery",chosenSuburb).fee;return f>0?`+${money(f)}`:"· Free";})()}</button>}</div>
         {method==="delivery"&&<><fieldset style={{border:"none",padding:0,margin:"0 0 6px"}}><legend style={{fontSize:13,fontWeight:600,marginBottom:6,padding:0}}>Delivery address</legend>
-          <div style={{display:"flex",gap:8,marginBottom:8}}>
+          {!manual&&<div style={{marginBottom:8}}>
+            <AddressPicker label="Search your address *" initial={picked&&ad.number?`${ad.number} ${ad.street}, ${chosenSuburb?.name||""} ${chosenSuburb?.state||""} ${ad.postcode}`.trim():""} onPick={onAddressPick} onEdit={()=>setPicked(false)} onFail={()=>setManual(true)} inputStyle={{...s.inp,minHeight:44}}/>
+            <div style={{display:"flex",gap:8,alignItems:"flex-end",marginTop:8}}>
+              <div style={{flex:"0 0 96px"}}><label htmlFor="ad-unit" style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Unit</label><input id="ad-unit" style={{...s.inp,minHeight:44}} autoComplete="address-line2" maxLength={10} placeholder="4" value={ad.unit} onChange={e=>setA({unit:e.target.value})}/></div>
+              <button type="button" onClick={()=>setManual(true)} style={{background:"none",border:"none",padding:"0 4px",minHeight:44,color:"#9a3412",fontWeight:600,fontSize:13,textDecoration:"underline",cursor:"pointer"}}>Enter address by hand</button>
+            </div>
+          </div>}
+          {pickErr&&<div role="status" style={{fontSize:13,color:"#92400e",marginBottom:8}}>{pickErr}</div>}
+          {manual&&<><div style={{display:"flex",gap:8,marginBottom:8}}>
             <div style={{flex:"0 0 72px"}}><label htmlFor="ad-unit" style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Unit</label><input id="ad-unit" style={{...s.inp,minHeight:44}} autoComplete="address-line2" maxLength={10} placeholder="4" value={ad.unit} onChange={e=>setA({unit:e.target.value})}/></div>
             <div style={{flex:"0 0 84px"}}><label htmlFor="ad-no" style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Number *</label><input id="ad-no" style={{...s.inp,minHeight:44}} maxLength={10} placeholder="12" value={ad.number} onChange={e=>setA({number:e.target.value})}/></div>
             <div style={{flex:"1 1 auto",minWidth:0}}><label htmlFor="ad-street" style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Street *</label><input id="ad-street" style={{...s.inp,minHeight:44}} autoComplete="address-line1" maxLength={80} placeholder="Baker St" value={ad.street} onChange={e=>setA({street:e.target.value})}/></div>
@@ -54,7 +75,7 @@ export const Cart=()=>{const {cart,changeLocation,chosenSuburb,mobileHeader,mone
           <div style={{display:"flex",gap:8,alignItems:"flex-end",marginBottom:8}}>
             <div style={{flex:"1 1 auto",minWidth:0}}><div style={{fontSize:12,fontWeight:600,marginBottom:4}}>Suburb</div><div style={{...s.inp,minHeight:44,display:"flex",alignItems:"center",background:t.bg,color:chosenSuburb?t.txt:t.mut}}>{chosenSuburb?`${chosenSuburb.name}, ${chosenSuburb.state||""}`:"Not chosen"}</div></div>
             <div style={{flex:"0 0 96px"}}><label htmlFor="ad-pc" style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Postcode *</label><input id="ad-pc" style={{...s.inp,minHeight:44}} inputMode="numeric" autoComplete="postal-code" maxLength={4} placeholder="6008" value={ad.postcode} onChange={e=>setA({postcode:e.target.value.replace(/\D/g,"").slice(0,4)})}/></div>
-          </div>
+          </div></>}
           <label htmlFor="ad-note" style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Delivery instructions (optional)</label>
           <textarea id="ad-note" aria-describedby="ad-note-count" maxLength={INSTRUCTIONS_MAX} style={{...s.ta,minHeight:56}} placeholder="e.g. side gate, leave at the door" value={ad.instructions} onChange={e=>setA({instructions:e.target.value.slice(0,INSTRUCTIONS_MAX)})}/>
           <div id="ad-note-count" aria-live="polite" style={{fontSize:12,color:t.mut,textAlign:"right",marginTop:2}}>{ad.instructions.length}/{INSTRUCTIONS_MAX}</div>
@@ -88,7 +109,7 @@ export const Cart=()=>{const {cart,changeLocation,chosenSuburb,mobileHeader,mone
           </>}
           <div style={{display:"flex",justifyContent:"space-between",fontWeight:700,fontSize:16,paddingTop:8,borderTop:`1px solid ${t.bdr}`}}><span>Total</span><span style={{color:t.pri}}>{money(sum.total)}</span></div>
         </div>
-        {(()=>{const open=sum.bakers.filter(b=>!pausedIds.includes(b.seller.id));const missing=open.filter(b=>{const c=choiceFor(b.seller);return!c.date||!c.window;}).map(b=>b.seller.name);const names=missing.length>1?missing.slice(0,-1).join(", ")+" and "+missing[missing.length-1]:missing[0];const outNames=outKitchens.map(k=>k.name);const noArea=method==="delivery"&&!(chosenSuburb&&Number.isFinite(chosenSuburb.lat)&&Number.isFinite(chosenSuburb.lng));const adProblem=method==="delivery"&&!noArea?addressProblem(ad):"";const blocked=missing.length>0||outNames.length>0||noArea||!!adProblem;
+        {(()=>{const open=sum.bakers.filter(b=>!pausedIds.includes(b.seller.id));const missing=open.filter(b=>{const c=choiceFor(b.seller);return!c.date||!c.window;}).map(b=>b.seller.name);const names=missing.length>1?missing.slice(0,-1).join(", ")+" and "+missing[missing.length-1]:missing[0];const outNames=outKitchens.map(k=>k.name);const noArea=method==="delivery"&&!(chosenSuburb&&Number.isFinite(chosenSuburb.lat)&&Number.isFinite(chosenSuburb.lng));const adProblem=method==="delivery"&&!noArea?(!manual&&!picked?"Pick your address from the list":addressProblem(ad)):"";const blocked=missing.length>0||outNames.length>0||noArea||!!adProblem;
         const hint=noArea?"Choose your area for delivery (tap Change above).":adProblem?`${adProblem}.`:outNames.length?`${outNames.join(" and ")} ${outNames.length>1?"don't":"doesn't"} deliver to ${chosenSuburb?.name}. Choose Pickup or remove ${outNames.length>1?"their":"its"} items.`:`Choose a date and time for ${names}`;
         const line=method==="delivery"&&!noArea&&!adProblem?addressLine(ad,chosenSuburb):"";
         return<>{line&&<div style={{fontSize:14,marginTop:14}}><span style={{color:t.mut}}>Delivering to: </span><strong>{line}</strong></div>}{blocked&&<div id="place-hint" role="status" style={{fontSize:13,color:"#92400e",fontWeight:600,marginTop:14}}>{hint}</div>}
