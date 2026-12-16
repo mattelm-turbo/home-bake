@@ -72,10 +72,11 @@ do $$ declare r jsonb; o record; begin
   r := pg_temp.kitchen_order('{"suburb_id": 51416, "lat": -32.28, "lng": 115.73, "suburb": "Rockingham"}');
   select * into o from public.orders where id = (r -> 0 ->> 'id')::uuid;
   insert into t_checks values ('lat/lng sent with a suburb_id are ignored', o.delivery_suburb = 'Subiaco' and o.delivery_fee = 4);
-  -- The old shape still works for one release.
-  r := pg_temp.kitchen_order(jsonb_build_object('suburb', 'Subiaco', 'lat', -31.947, 'lng', 115.844));
-  select * into o from public.orders where id = (r -> 0 ->> 'id')::uuid;
-  insert into t_checks values ('old {suburb, lat, lng} shape still accepted', o.delivery_fee = 4 and o.delivery_suburb = 'Subiaco');
+  -- The old shape is refused from 20261216000200.
+  begin
+    r := pg_temp.kitchen_order(jsonb_build_object('suburb', 'Subiaco', 'lat', -31.947, 'lng', 115.844));
+    insert into t_checks values ('old {suburb, lat, lng} shape refused', false);
+  exception when others then insert into t_checks values ('old {suburb, lat, lng} shape refused', sqlerrm = 'Choose your suburb for delivery'); end;
 end $$;
 reset role;
 

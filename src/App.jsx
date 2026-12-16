@@ -1,5 +1,7 @@
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { SuburbPicker } from "./screens/SuburbPicker.jsx";
+import { AddressPicker } from "./screens/AddressPicker.jsx";
+import { placesAvailable, streetLine } from "./lib/places.js";
 import { PERTH, currentPosition, loadSuburbs, matchSuburb, nearestSuburb, rememberSuburb, savedSuburb, suburbLabel } from "./lib/suburbs.js";
 import { createOrders, sendOrderEmails } from "./lib/orders.js";
 import { PUBLIC_PROFILE_COLUMNS, loadMyProfile } from "./lib/profiles.js";
@@ -41,7 +43,7 @@ export default function App(){
   const[authAddress,setAuthAddress]=useState("");
   const[authSuburb,setAuthSuburb]=useState("");
   const[authState,setAuthState]=useState("WA");
-  const[authPostcode,setAuthPostcode]=useState("");
+  const[authPostcode,setAuthPostcode]=useState("");const[authSbInit,setAuthSbInit]=useState("");
   const[authErr,setAuthErr]=useState("");
   const[authLoading,setAuthLoading]=useState(false);
   const[initialLoading,setInitialLoading]=useState(true);
@@ -50,7 +52,7 @@ export default function App(){
   useEffect(()=>{rememberSuburb(chosenSuburb);},[chosenSuburb]);
   // Change location (owner, 15 Dec): opens the search bar with "Use current location" instead of
   // clearing the place, which left signed-in users with nothing to pick from.
-  const[locOpen,setLocOpen]=useState(false);const locFrom=useRef(null);const[placeErr,setPlaceErr]=useState("");const searchRef=useRef(null);
+  const[locOpen,setLocOpen]=useState(false);const locFrom=useRef(null);const[placeErr,setPlaceErr]=useState("");const[locMsg,setLocMsg]=useState("");const searchRef=useRef(null);
   const[tab,setTab]=useState("browse");
   const[view,setView]=useState(null);
   const[cart,setCart]=useState([]);
@@ -107,13 +109,21 @@ export default function App(){
   },[]);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps -- unchanged since before item 16; the linter only sees it now that this is a module-level component. Effects run after render, when the loaders exist.
-  useEffect(()=>{if(session?.user){loadProfile(session.user.id);if(!chosenSuburb)setChosenSuburb({...PERTH,fullAddress:suburbLabel(PERTH)});}else{setProfile(null);}loadSellers();},[session]);
+  useEffect(()=>{if(session?.user){loadProfile(session.user.id);if(!chosenSuburb)setChosenSuburb({...PERTH,auto:true,fullAddress:suburbLabel(PERTH)});}else{setProfile(null);}loadSellers();},[session]);
+
+  // After sign-up or sign-in, a device with no chosen suburb uses the profile's suburb, not Perth (Product, 16 Dec).
+  useEffect(()=>{if(!profile?.suburb||!profile?.state||(chosenSuburb&&!chosenSuburb.auto))return;let live=true;
+    loadSuburbs().then(list=>{const m=live&&matchSuburb(list,profile.suburb,profile.state);
+      if(m)setChosenSuburb(c=>(c&&!c.auto)?c:{id:m.id,name:m.name,state:m.state,lat:m.lat,lng:m.lng,fullAddress:suburbLabel(m)});},()=>{});
+    return()=>{live=false;};
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the profile's suburb changes; chosenSuburb is re-checked inside the setter.
+  },[profile?.suburb,profile?.state]);
 
   // Reset scroll to top when switching tabs or opening/closing the seller page
   useEffect(()=>{window.scrollTo(0,0);},[tab,view]);
 
   // ─── DB Functions ─────────────────────────────────────────────────────────
-  async function loadProfile(){const data=await loadMyProfile(supabase);if(data){setProfile(data);setProfileIncomplete(!data.phone||!data.address||!data.suburb||!data.first_name);}else{setProfile(null);setProfileIncomplete(false);}}
+  async function loadProfile(){const data=await loadMyProfile(supabase);if(data){setProfile(data);setProfileIncomplete(!data.phone||!data.suburb||!data.first_name);}else{setProfile(null);setProfileIncomplete(false);}}
   async function loadSellers(){
     setSellersLoading(true);
     const{data}=await supabase.from("profiles").select(`${PUBLIC_PROFILE_COLUMNS}, menu_items(*), gallery_images(*)`).order("created_at",{ascending:false});
@@ -148,11 +158,11 @@ export default function App(){
     }
     const{error}=await supabase.from("menu_items").insert({seller_id:session.user.id,name:item.name,category:item.cat,price:parseFloat(item.price),description:item.desc,emoji:item.emoji,allergens:item.allergens,image_url:item.image_url||null});if(error){showError("Error adding");return false;}await loadProfile(session.user.id);await loadSellers();return true;}
   async function loadMyMenu(){if(!session?.user)return[];const{data}=await supabase.from("menu_items").select("*").eq("seller_id",session.user.id).eq("active",true);return data||[];}
-  async function placeOrder(items,method,addr,fulfil=null){
+  async function placeOrder(items,method,addr,fulfil=null,address=null){
     // One key per checkout attempt: a double tap or a retry of the same cart reuses it,
     // so the database returns the orders already placed instead of placing them twice.
     // A different cart or method gets a new key.
-    const delivery=method==="delivery"&&chosenSuburb?(chosenSuburb.id?{suburb_id:chosenSuburb.id}:{suburb:String(chosenSuburb.name||"").slice(0,100),lat:chosenSuburb.lat,lng:chosenSuburb.lng}):null;
+    const delivery=method==="delivery"&&chosenSuburb?.id?(address?{suburb_id:chosenSuburb.id,address}:{suburb_id:chosenSuburb.id}):null;
     const attempt=JSON.stringify([items.map(i=>[i.item.id,i.qty]),method,method==="delivery"?addr.trim():"",fulfil,delivery]);
     if(checkoutKey.current?.attempt!==attempt)checkoutKey.current={attempt,key:crypto.randomUUID()};
     const{ok,placed,message}=await createOrders(supabase,{items,method,addr,fulfil,delivery,idempotencyKey:checkoutKey.current.key});
@@ -167,16 +177,23 @@ export default function App(){
 
   // Done, or choosing a place, returns to the screen Change was tapped on (e.g. the cart).
   const closeLoc=()=>{setLocOpen(false);setPlaceErr("");const from=locFrom.current;locFrom.current=null;if(from&&from!=="browse")setTab(from);};
-  const pickSuburb=sub=>{setChosenSuburb({id:sub.id,name:sub.name,state:sub.state,lat:sub.lat,lng:sub.lng,fullAddress:suburbLabel(sub)});closeLoc();};
+  const pickSuburb=sub=>{setLocMsg("");setChosenSuburb({id:sub.id,name:sub.name,state:sub.state,lat:sub.lat,lng:sub.lng,fullAddress:suburbLabel(sub)});closeLoc();};
   // The nearest listed suburb to the browser's location; Perth, WA when it's denied, unavailable or takes over 8 s.
   const useMyLocation=async()=>{setPlaceErr("");const pos=await currentPosition();let sub=null;if(pos){try{sub=nearestSuburb(await loadSuburbs(),pos.lat,pos.lng);}catch{sub=null;}}
     const away=locFrom.current&&locFrom.current!=="browse";
-    if(sub)setChosenSuburb({id:sub.id,name:sub.name,state:sub.state,lat:sub.lat,lng:sub.lng,near:true,fullAddress:`Near ${suburbLabel(sub)}`});else setChosenSuburb({...PERTH,fullAddress:suburbLabel(PERTH)});
-    closeLoc();showToast(sub?(away?"Location updated":`Showing bakers near ${sub.name}`):"Showing bakers near Perth, WA");};
+    if(sub){setLocMsg("");setChosenSuburb({id:sub.id,name:sub.name,state:sub.state,lat:sub.lat,lng:sub.lng,near:true,fullAddress:`Near ${suburbLabel(sub)}`});closeLoc();showToast(away?"Location updated":`Showing bakers near ${sub.name}`);return;}
+    // Denied, unavailable or too slow: say so (Product, 16 Dec). Keep a suburb the person chose; otherwise Perth.
+    const keep=chosenSuburb&&!chosenSuburb.auto;
+    if(!keep)setChosenSuburb({...PERTH,fullAddress:suburbLabel(PERTH)});
+    closeLoc();if(away){setTab("browse");setView(null);}
+    setLocMsg(keep?"Couldn't get your location. Search for your suburb instead.":"Couldn't get your location. Showing Perth. Search for your suburb instead.");};
 
   // ─── Auth Handlers ────────────────────────────────────────────────────────
   const handleLogin=async()=>{setAuthErr("");setAuthLoading(true);const{error}=await supabase.auth.signInWithPassword({email:authEmail,password:authPass});if(error)setAuthErr(error.message);else{setAuthEmail("");setAuthPass("");}setAuthLoading(false);};
-  const handleSignup=async()=>{if(!authFirst||!authLast||!authEmail||!authPass||!authPhone||!authAddress||!authSuburb||!authPostcode){setAuthErr("Please fill in all fields.");return;}if(authPass.length<6){setAuthErr("Password must be at least 6 characters.");return;}setAuthErr("");setAuthLoading(true);const{error}=await supabase.auth.signUp({email:authEmail,password:authPass,options:{data:{name:`${authFirst} ${authLast}`,first_name:authFirst,last_name:authLast,phone:authPhone,address:`${authAddress}, ${authSuburb} ${authState} ${authPostcode}`,suburb:authSuburb,state:authState,postcode:authPostcode}}});if(error)setAuthErr(error.message);else{showToast("Account created!");setAuthScreen("login");}setAuthLoading(false);};
+  // Google address search fills the street, suburb and postcode; the suburb must be one from our list.
+  const onSignupAddress=async p=>{setAuthAddress(streetLine(p));if(p.postcode)setAuthPostcode(p.postcode);let m=null;try{m=matchSuburb(await loadSuburbs(),p.suburb,p.state);}catch{m=null;}
+    if(m){setAuthSuburb(m.name);setAuthState(m.state);setAuthSbInit(suburbLabel(m));}};
+  const handleSignup=async()=>{if(!authFirst||!authLast||!authEmail||!authPass||!authPhone){setAuthErr("Please fill in all required fields.");return;}if(!authSuburb){setAuthErr("Pick your suburb from the list.");return;}if(authPostcode&&!/^\d{4}$/.test(authPostcode)){setAuthErr("Postcode must be 4 digits.");return;}if(authPass.length<6){setAuthErr("Password must be at least 6 characters.");return;}setAuthErr("");setAuthLoading(true);const{error}=await supabase.auth.signUp({email:authEmail,password:authPass,options:{data:{name:`${authFirst} ${authLast}`,first_name:authFirst,last_name:authLast,phone:authPhone,address:authAddress.trim()?`${authAddress.trim()}, ${authSuburb} ${authState}${authPostcode?` ${authPostcode}`:""}`:"",suburb:authSuburb,state:authState,postcode:authPostcode}}});if(error)setAuthErr(error.message);else{showToast("Account created!");setAuthScreen("login");}setAuthLoading(false);};
   const handleGoogleLogin=async()=>{saveOAuthReturn(authReturnRef.current||"browse");const{error}=await supabase.auth.signInWithOAuth({provider:"google",options:{redirectTo:window.location.origin}});if(error)setAuthErr(error.message);};
   const handleLogout=async()=>{await supabase.auth.signOut();setProfile(null);setCart([]);setOrder(null);setTab("browse");setView(null);setChosenSuburb(null);};
   const requireAuth=(returnTo)=>{if(!session){authReturnRef.current=returnTo;setShowAuth(true);setAuthScreen("login");return false;}return true;};
@@ -252,8 +269,12 @@ export default function App(){
         <div style={{display:"flex",gap:8,marginBottom:12}}><div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>First name *</label><input style={s.inp} placeholder="Sarah" value={authFirst} onChange={e=>setAuthFirst(e.target.value)}/></div><div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Last name *</label><input style={s.inp} placeholder="Smith" value={authLast} onChange={e=>setAuthLast(e.target.value)}/></div></div>
         <div style={{marginBottom:12}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Email *</label><input style={s.inp} type="email" placeholder="sarah@example.com" value={authEmail} onChange={e=>setAuthEmail(e.target.value)}/></div>
         <div style={{marginBottom:12}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Phone *</label><input style={s.inp} type="tel" placeholder="0412 345 678" value={authPhone} onChange={e=>setAuthPhone(e.target.value)}/></div>
-        <div style={{marginBottom:12}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Street address *</label><input style={s.inp} placeholder="123 Baker Street" value={authAddress} onChange={e=>setAuthAddress(e.target.value)}/></div>
-        <div style={{display:"flex",gap:8,marginBottom:12}}><div style={{flex:2}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Suburb *</label><input style={s.inp} placeholder="Subiaco" value={authSuburb} onChange={e=>setAuthSuburb(e.target.value)}/></div><div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}} htmlFor="auth-state">State</label><select id="auth-state" style={s.sel} value={authState} onChange={e=>setAuthState(e.target.value)}>{["WA","NSW","VIC","QLD","SA","TAS","NT","ACT"].map(x=><option key={x}>{x}</option>)}</select></div><div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Postcode *</label><input style={s.inp} placeholder="6008" value={authPostcode} onChange={e=>setAuthPostcode(e.target.value)}/></div></div>
+        {/* Owner, 16 Dec: the street address is optional at sign-up (needed later for delivery); the suburb is required. */}
+        <div style={{marginBottom:12}}>{placesAvailable()
+          ?<AddressPicker label="Street address (optional)" onPick={onSignupAddress} onEdit={()=>{setAuthAddress("");}} inputStyle={{...s.inp,minHeight:44}}/>
+          :<><label htmlFor="su-addr" style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Street address (optional)</label><input id="su-addr" style={s.inp} placeholder="12 Baker St" value={authAddress} onChange={e=>setAuthAddress(e.target.value)}/></>}</div>
+        <div style={{display:"flex",gap:8,marginBottom:12}}><div style={{flex:2}}><SuburbPicker label="Suburb *" placeholder="Start typing, e.g. Subiaco" initial={authSbInit} onPick={x=>{setAuthSuburb(x.name);setAuthState(x.state);}} onEdit={()=>setAuthSuburb("")} inputStyle={{...s.inp,minHeight:44}}/></div>
+          <div style={{flex:1}}><label htmlFor="su-pc" style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Postcode</label><input id="su-pc" style={s.inp} inputMode="numeric" maxLength={4} placeholder="6008" value={authPostcode} onChange={e=>setAuthPostcode(e.target.value.replace(/\D/g,"").slice(0,4))}/></div></div>
         <div style={{marginBottom:16}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Password * (min 6 chars)</label><input style={s.inp} type="password" placeholder="••••••••" value={authPass} onChange={e=>setAuthPass(e.target.value)}/></div>
         {authErr&&<div style={{padding:"10px 14px",background:"#fef2f2",borderRadius:t.rs,color:t.no,fontSize:13,marginBottom:12}}>{authErr}</div>}
         <button style={{...s.btn(true),opacity:authLoading?0.6:1}} onClick={handleSignup} disabled={authLoading}>{authLoading?"Creating...":"Create Account"}</button>
@@ -305,6 +326,13 @@ export default function App(){
       near={chosenSuburb} state={chosenSuburb?.state||null} icon={<I d={ic.loc} s={16}/>} inputStyle={{...s.inp,paddingLeft:38,minHeight:44}}/>
   {locOpen&&<div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",marginTop:8}}><button type="button" onClick={useMyLocation} style={{...s.btnS(false),minHeight:44,display:"flex",alignItems:"center",gap:6}}><I d={ic.loc} s={14} c={t.acc}/> Use current location</button><button type="button" onClick={closeLoc} style={{...s.btnS(false),minHeight:44}}>Done</button></div>}
   {placeErr&&<div role="alert" style={{fontSize:12,color:"#b91c1c",marginTop:6}}>{placeErr}</div>}
+  <div role="status" aria-live="polite" style={{fontSize:13,color:t.mut,marginTop:locMsg?8:0}}>{locMsg}</div>
+  {chosenSuburb?.auto&&!locMsg&&<div data-testid="first-visit" style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",marginTop:8,padding:"8px 12px",background:t.card,border:`1px solid ${t.bdr}`,borderRadius:t.rs,fontSize:13}}>
+    <span style={{flex:"1 1 160px"}}>Showing bakers near Perth.</span>
+    <button type="button" onClick={useMyLocation} style={{...s.btnS(false),minHeight:44}}>Use my location</button>
+    <button type="button" onClick={()=>{setLocOpen(true);searchRef.current?.focus();}} style={{...s.btnS(false),minHeight:44}}>Choose suburb</button>
+    <button type="button" aria-label="Dismiss" onClick={()=>setChosenSuburb(c=>c&&{...c,auto:false})} style={{background:"none",border:"none",cursor:"pointer",color:t.mut,fontSize:18,minWidth:44,minHeight:44}}>×</button>
+  </div>}
   </div>;
 
   // ─── Lightbox ──────────────────────────────────────────────────────────────
@@ -314,7 +342,7 @@ export default function App(){
   const lbNext=()=>setLightbox(p=>p?{...p,index:(p.index+1)%p.images.length}:null);
   const lbGo=(i)=>setLightbox(p=>p?{...p,index:i}:null);
 
-  const mobileHeader=bp.mobile?<div style={{padding:"12px 16px 8px"}}><div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}><div style={{display:"flex",alignItems:"center",gap:10}}><img src="/logo-hb.png" alt="HB" style={{height:32,width:"auto"}} onError={e=>{e.target.style.display="none"}}/><div><div style={{fontSize:18,fontWeight:800}}><span style={{color:t.pri}}>Home</span>Baked</div><button onClick={()=>changeLocation()} style={{fontSize:11,color:t.acc,background:"none",border:"none",cursor:"pointer",padding:0,display:"flex",alignItems:"center",gap:4}}><I d={ic.loc} s={12} c={t.acc}/> {chosenSuburb?(chosenSuburb.near?`Near ${chosenSuburb.name}`:chosenSuburb.name):"Perth"} · {radius}km <span style={{color:"#57534e",textDecoration:"underline",marginLeft:2}}>Change</span></button></div></div>
+  const mobileHeader=bp.mobile?<div style={{padding:"12px 16px 8px"}}><div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}><div style={{display:"flex",alignItems:"center",gap:10}}><img src="/logo-hb.png" alt="HB" style={{height:32,width:"auto"}} onError={e=>{e.target.style.display="none"}}/><div><div style={{fontSize:18,fontWeight:800}}><span style={{color:t.pri}}>Home</span>Baked</div><button onClick={()=>changeLocation()} style={{fontSize:12,color:t.acc,background:"none",border:"none",cursor:"pointer",padding:0,minHeight:44,display:"flex",alignItems:"center",gap:4}}><I d={ic.loc} s={12} c={t.acc}/> {chosenSuburb?(chosenSuburb.near?`Near ${chosenSuburb.name}`:chosenSuburb.name):"Perth"} · {radius}km <span style={{color:"#57534e",textDecoration:"underline",marginLeft:2}}>Change</span></button></div></div>
     {session?<div style={{width:32,height:32,borderRadius:10,background:t.priL,display:"flex",alignItems:"center",justifyContent:"center",fontSize:14,cursor:"pointer"}} onClick={()=>{setTab("account");setView(null);}}>{profile?.first_name?.[0]||"?"}</div>:<button onClick={()=>setShowAuth(true)} style={{...s.btnS(true),fontSize:11}}>Sign in</button>}
   </div></div>:null;
 
@@ -338,7 +366,7 @@ export default function App(){
 
   // ─── Context for the screens (item 16) ───────────────────────────────────
   const changeLocation=()=>{if(!session&&!chosenSuburb)return;locFrom.current=tab;setTab("browse");setView(null);setLocOpen(true);setTimeout(()=>{searchRef.current?.focus();searchRef.current?.scrollIntoView?.({block:"center"});},50);};
-  const ctx={addCart,addMenuItem,back,bp,cart,catF,changeLocation,chosenSuburb,suburbCoords,go,handleLogout,handleNavClick,loadMyMenu,loadProfile,loadSellers,mobileHeader,money,navItems,onboardStep,openLightbox,order,placeOrder,profile,radius,rmCart,s,saveProfile,sellForm,sellersBeyond,sellersLoading,sellersWithDist,session,setCart,setCatF,setOnboardStep,setOrder,setSellForm,setRadius,setShowAuth,setSort,setTab,setView,showError,showToast,sort,tab,toast,updQty,view};
+  const ctx={pickSuburb,addCart,addMenuItem,back,bp,cart,catF,changeLocation,chosenSuburb,suburbCoords,go,handleLogout,handleNavClick,loadMyMenu,loadProfile,loadSellers,mobileHeader,money,navItems,onboardStep,openLightbox,order,placeOrder,profile,radius,rmCart,s,saveProfile,sellForm,sellersBeyond,sellersLoading,sellersWithDist,session,setCart,setCatF,setOnboardStep,setOrder,setSellForm,setRadius,setShowAuth,setSort,setTab,setView,showError,showToast,sort,tab,toast,updQty,view};
 
   // ━━━ COMPLETE PROFILE ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   // (After the landing page check: that one needs no session, this one needs a session.)

@@ -63,7 +63,7 @@ insert into t_checks select 'the kitchen saved $6.00 / 10 km; another user chang
 -- B orders delivery from Perth (about 3.8 km away): the kitchen's own fee, copied onto the order.
 select pg_temp.as_user('de100000-0000-4000-8000-00000000000b');
 set local role authenticated;
-create temp table t_o1 on commit drop as select (pg_temp.kitchen_order('{"suburb":"Perth","lat":-31.95,"lng":115.86}') -> 0 ->> 'order_id')::uuid id;
+create temp table t_o1 on commit drop as select (pg_temp.kitchen_order('{"suburb_id":51230}') -> 0 ->> 'order_id')::uuid id;
 reset role;
 insert into t_checks select 'the order uses the kitchen fee: total = 10.00 + 6.00, fee stored',
   o.total = 16.00 and o.delivery_fee = 6.00 from public.orders o join t_o1 on t_o1.id = o.id;
@@ -81,9 +81,9 @@ update public.profiles set delivery_fee = 0 where id = 'de100000-0000-4000-8000-
 -- Free delivery, out of range, no delivery, no suburb.
 select pg_temp.as_user('de100000-0000-4000-8000-00000000000b');
 set local role authenticated;
-insert into t_checks select 'free delivery adds nothing', (pg_temp.kitchen_order('{"suburb":"Perth","lat":-31.95,"lng":115.86}') -> 0 ->> 'total')::numeric = 10.00;
+insert into t_checks select 'free delivery adds nothing', (pg_temp.kitchen_order('{"suburb_id":51230}') -> 0 ->> 'total')::numeric = 10.00;
 do $$ begin
-  perform pg_temp.kitchen_order('{"suburb":"Fremantle","lat":-32.05,"lng":115.75}');
+  perform pg_temp.kitchen_order('{"suburb_id":50522}');
   insert into t_checks values ('out of range is refused, naming suburb and radius', false);
 exception when sqlstate '22023' then
   insert into t_checks values ('out of range is refused, naming suburb and radius',
@@ -91,7 +91,7 @@ exception when sqlstate '22023' then
 end $$;
 do $$ begin
   perform public.place_order('[{"menu_item_id":"de100000-0000-4000-8000-0000000000c1","qty":1}]', 'delivery', '1 Test St', null,
-                             pg_temp.f('de100000-0000-4000-8000-00000000000c'), '{"suburb":"Perth","lat":-31.95,"lng":115.86}');
+                             pg_temp.f('de100000-0000-4000-8000-00000000000c'), '{"suburb_id":51230}');
   insert into t_checks values ('a pickup-only kitchen refuses delivery', false);
 exception when sqlstate '22023' then insert into t_checks values ('a pickup-only kitchen refuses delivery', sqlerrm like 'D Pickup doesn''t offer delivery.%'); end $$;
 do $$ begin
@@ -100,8 +100,8 @@ do $$ begin
 exception when sqlstate '22023' then insert into t_checks values ('delivery needs the buyer suburb', sqlerrm = 'Choose your suburb for delivery'); end $$;
 do $$ begin
   perform pg_temp.kitchen_order('{"suburb":"Perth","lat":51.5,"lng":-0.1}');
-  insert into t_checks values ('a location outside Australia is refused', false);
-exception when sqlstate '22023' then insert into t_checks values ('a location outside Australia is refused', true); end $$;
+  insert into t_checks values ('the old {suburb, lat, lng} shape is refused', false);
+exception when sqlstate '22023' then insert into t_checks values ('the old {suburb, lat, lng} shape is refused', sqlerrm = 'Choose your suburb for delivery'); end $$;
 reset role;
 
 -- Daily limit 3: B already has 2 orders due that day; the 3rd fits, the 4th is refused.
@@ -109,11 +109,11 @@ update public.profiles set daily_limit = 3 where id = 'de100000-0000-4000-8000-0
 select pg_temp.as_user('de100000-0000-4000-8000-00000000000b');
 set local role authenticated;
 insert into t_checks select 'not full yet: kitchen_full_dates is empty', public.kitchen_full_dates(array['de100000-0000-4000-8000-00000000000a'::uuid]) = '{}'::jsonb;
-select pg_temp.kitchen_order('{"suburb":"Perth","lat":-31.95,"lng":115.86}');
+select pg_temp.kitchen_order('{"suburb_id":51230}');
 insert into t_checks select 'full: kitchen_full_dates lists only that date',
   public.kitchen_full_dates(array['de100000-0000-4000-8000-00000000000a'::uuid]) = jsonb_build_object('de100000-0000-4000-8000-00000000000a', jsonb_build_array(pg_temp.day()));
 do $$ begin
-  perform pg_temp.kitchen_order('{"suburb":"Perth","lat":-31.95,"lng":115.86}');
+  perform pg_temp.kitchen_order('{"suburb_id":51230}');
   insert into t_checks values ('a full date is refused', false);
 exception when sqlstate '22023' then
   insert into t_checks values ('a full date is refused', sqlerrm = format('D Kitchen is fully booked on %s. Please choose another date.', to_char(pg_temp.day()::date, 'Dy FMDD Mon')));
@@ -126,7 +126,7 @@ reset role;
 select pg_temp.as_user('de100000-0000-4000-8000-00000000000b');
 set local role authenticated;
 insert into t_checks select 'a cancelled order frees its spot',
-  (pg_temp.kitchen_order('{"suburb":"Perth","lat":-31.95,"lng":115.86}') -> 0 ->> 'order_id') is not null;
+  (pg_temp.kitchen_order('{"suburb_id":51230}') -> 0 ->> 'order_id') is not null;
 reset role;
 set local role anon;
 insert into t_checks select 'anon can ask for full dates (dates only)',
