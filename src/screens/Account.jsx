@@ -8,6 +8,7 @@ import { badgeSrc } from "../lib/badges.js";
 import { COMPLETED_PAGE_SIZE, ic, t } from "../theme.js";
 import { ATTRIBUTION } from "../lib/suburbs.js";
 import { I, OrderCardSkeleton } from "../ui.jsx";
+import { mapsUrl, telUrl } from "../lib/address.js";
 
 // Batch 2, 3(d): orders, messages and disputes outlive a deleted account, with the user link null.
 const DELETED="Deleted user";
@@ -76,7 +77,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
     };
 
     const loadOrders=async()=>{
-      const{data}=await supabase.from("orders").select(`*,order_items(*),buyer:profiles!orders_buyer_id_fkey(name,suburb),seller:profiles!orders_seller_id_fkey(name,suburb,avatar_emoji,shop_image_url)`).or(`buyer_id.eq.${session.user.id},seller_id.eq.${session.user.id}`).order("created_at",{ascending:false});
+      const{data}=await supabase.from("orders").select(`*,order_items(*),contact:order_contacts(*),buyer:profiles!orders_buyer_id_fkey(name,suburb),seller:profiles!orders_seller_id_fkey(name,suburb,avatar_emoji,shop_image_url)`).or(`buyer_id.eq.${session.user.id},seller_id.eq.${session.user.id}`).order("created_at",{ascending:false});
       setOrders(data||[]);
       setOrdersLoading(false);
     };
@@ -435,6 +436,15 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
             {fulfilLine(o)&&<div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",fontSize:13,fontWeight:600,marginBottom:4}}><span>{fulfilLine(o)}</span>{dueBadge(o,profile?.state)&&<span style={s.badge("#fef3c7","#92400e")}>{dueBadge(o,profile?.state)}</span>}</div>}
             <div style={{fontSize:12,color:t.mut,marginBottom:8}}>{o.order_items?.map(oi=>`${oi.quantity}x ${oi.item_name}`).join(", ")}</div>
             {o.notes&&<div style={{fontSize:13,marginBottom:8,padding:"8px 10px",background:"#f5f5f4",borderRadius:t.rs,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}><b>Notes:</b> {o.notes}</div>}
+            {/* Delivery address (16 Dec): the database shows the contact only while the order is open. */}
+            {o.contact&&["pending","confirmed","ready"].includes(o.status)&&<div style={{fontSize:13,marginBottom:8,padding:"8px 10px",border:`1px solid ${t.bdr}`,borderRadius:t.rs}}>
+              {o.method==="delivery"&&o.delivery_address&&<><div style={{fontWeight:600,overflowWrap:"anywhere"}}>{o.delivery_address}</div>
+                {o.contact.instructions&&<div style={{color:t.mut,marginTop:4,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}><b>Instructions:</b> {o.contact.instructions}</div>}</>}
+              <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:o.method==="delivery"&&o.delivery_address?8:0}}>
+                {o.method==="delivery"&&o.delivery_address&&<a href={mapsUrl(o.delivery_address)} target="_blank" rel="noopener noreferrer" style={{...s.btnS(false),minHeight:44,display:"inline-flex",alignItems:"center",textDecoration:"none"}}>Open in Maps</a>}
+                {o.contact.buyer_phone&&<a href={telUrl(o.contact.buyer_phone)} style={{...s.btnS(false),minHeight:44,display:"inline-flex",alignItems:"center",textDecoration:"none"}}>Call {partyName(o,"buyer")}</a>}
+              </div>
+            </div>}
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
               <span style={{...s.badge(o.status==="completed"?t.okBg:o.status==="cancelled"?"#fef2f2":o.status==="disputed"?"#fef2f2":"#fefce8",o.status==="completed"?"#166534":o.status==="cancelled"?"#b91c1c":o.status==="disputed"?"#b91c1c":"#854d0e")}}>{o.status==="disputed"?"⚠️ disputed":o.status}</span>
               <button onClick={()=>setActiveOrder(o)} style={{...s.btnS(false),display:"flex",alignItems:"center",gap:4,fontSize:11}}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> Message</button>

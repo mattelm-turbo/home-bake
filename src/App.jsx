@@ -156,11 +156,11 @@ export default function App(){
     }
     const{error}=await supabase.from("menu_items").insert({seller_id:session.user.id,name:item.name,category:item.cat,price:parseFloat(item.price),description:item.desc,emoji:item.emoji,allergens:item.allergens,image_url:item.image_url||null});if(error){showError("Error adding");return false;}await loadProfile(session.user.id);await loadSellers();return true;}
   async function loadMyMenu(){if(!session?.user)return[];const{data}=await supabase.from("menu_items").select("*").eq("seller_id",session.user.id).eq("active",true);return data||[];}
-  async function placeOrder(items,method,addr,fulfil=null){
+  async function placeOrder(items,method,addr,fulfil=null,address=null){
     // One key per checkout attempt: a double tap or a retry of the same cart reuses it,
     // so the database returns the orders already placed instead of placing them twice.
     // A different cart or method gets a new key.
-    const delivery=method==="delivery"&&chosenSuburb?.id?{suburb_id:chosenSuburb.id}:null;
+    const delivery=method==="delivery"&&chosenSuburb?.id?(address?{suburb_id:chosenSuburb.id,address}:{suburb_id:chosenSuburb.id}):null;
     const attempt=JSON.stringify([items.map(i=>[i.item.id,i.qty]),method,method==="delivery"?addr.trim():"",fulfil,delivery]);
     if(checkoutKey.current?.attempt!==attempt)checkoutKey.current={attempt,key:crypto.randomUUID()};
     const{ok,placed,message}=await createOrders(supabase,{items,method,addr,fulfil,delivery,idempotencyKey:checkoutKey.current.key});

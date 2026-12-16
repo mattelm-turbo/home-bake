@@ -31,6 +31,15 @@ async function pickTimes(u) {
   }
 }
 
+// Checkout's delivery address in parts (20261216000300).
+async function fillAddress(u, { number = "9", street = "Oven Rd", postcode = "6000", unit = "", instructions = "" } = {}) {
+  if (unit) await u.type(screen.getByLabelText("Unit"), unit);
+  await u.type(screen.getByLabelText("Number *"), number);
+  await u.type(screen.getByLabelText("Street *"), street);
+  await u.type(screen.getByLabelText("Postcode *"), postcode);
+  if (instructions) await u.type(screen.getByLabelText("Delivery instructions (optional)"), instructions);
+}
+
 function seed(extra = {}) {
   fake = createFakeSupabase({ profiles: [buyer, nearSeller, farSeller], menu_items: [lamington, scones], ...extra });
 }
@@ -172,11 +181,15 @@ describe("ordering", () => {
     const u = await renderSignedIn();
     await addLamingtonAndOpenCart(u);
     await u.click(screen.getByRole("button", { name: /Delivery \+\$8\.50/ }));
-    await u.type(screen.getByPlaceholderText("Delivery address..."), "9 Oven Rd");
-    await pickTimes(u); await u.click(screen.getByRole("button", { name: /Place Order · \$14\.50/ }));
+    await pickTimes(u);
+    expect(screen.getByRole("button", { name: /Place Order/ }).disabled).toBe(true); // no address yet
+    expect(screen.getByText("Enter your street number.")).toBeTruthy();
+    await fillAddress(u);
+    expect(screen.getByText("9 Oven Rd, Perth WA 6000")).toBeTruthy(); // the "Delivering to:" line
+    await u.click(screen.getByRole("button", { name: /Place Order · \$14\.50/ }));
     expect(await screen.findByText("Order Placed")).toBeTruthy();
-    expect(fake.writes("rpc:place_order")[0].payload).toMatchObject({ method: "delivery", delivery_address: "9 Oven Rd" });
-    expect(fake.db.orders[0]).toMatchObject({ method: "delivery", total: 14.5, delivery_address: "9 Oven Rd" });
+    expect(fake.writes("rpc:place_order")[0].payload).toMatchObject({ method: "delivery", delivery_address: "9 Oven Rd, Perth WA 6000" });
+    expect(fake.db.orders[0]).toMatchObject({ method: "delivery", total: 14.5, delivery_address: "9 Oven Rd, Perth WA 6000" });
   }, 10000);
 
   test("a failed checkout keeps the cart, and the retry reuses the same checkout key", async () => {
@@ -391,12 +404,16 @@ describe("toasts", () => {
     const u = await renderSignedIn();
     await addLamingtonAndOpenCart(u);
     await u.click(screen.getByRole("button", { name: /Delivery \+\$8\.50/ }));
+    await fillAddress(u);
+    const real = fake.client.rpc.getMockImplementation();
+    fake.client.rpc.mockImplementation(async (name, args) => name === "place_order" ? ({ data: null, error: { code: "22023", message: "Enter your street name" } }) : real(name, args));
+    vi.spyOn(console, "error").mockImplementation(() => {});
     await pickTimes(u); await u.click(screen.getByRole("button", { name: /Place Order/ }));
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toMatch(/Please enter a delivery address/);
+    expect(alert.textContent).toMatch(/Enter your street name/);
     expect(alert.style.background).toBe("rgb(220, 38, 38)");
     await new Promise(r => setTimeout(r, 3000)); // a normal toast would be gone after 2.5s
-    expect(screen.getByRole("alert").textContent).toMatch(/Please enter a delivery address/);
+    expect(screen.getByRole("alert").textContent).toMatch(/Enter your street name/);
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull(), { timeout: 3000 });
   }, 15000);
 });
@@ -465,9 +482,13 @@ describe("known bugs (fix, then change test.fails → test)", () => {
     const u = await renderSignedIn();
     await addLamingtonAndOpenCart(u);
     await u.click(screen.getByRole("button", { name: /Delivery \+\$8\.50/ }));
-    await pickTimes(u); await u.click(screen.getByRole("button", { name: /Place Order/ })); // no address → validation toast
-    expect(await screen.findByText(/Please enter a delivery address/)).toBeTruthy();
-    expect(screen.getByPlaceholderText("Delivery address...")).toBeTruthy();
+    await fillAddress(u);
+    const real = fake.client.rpc.getMockImplementation();
+    fake.client.rpc.mockImplementation(async (name, args) => name === "place_order" ? ({ data: null, error: { code: "22023", message: "Enter your street name" } }) : real(name, args));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await pickTimes(u); await u.click(screen.getByRole("button", { name: /Place Order/ })); // refused → validation toast
+    expect(await screen.findByText(/Enter your street name/)).toBeTruthy();
+    expect(screen.getByLabelText("Street *").value).toBe("Oven Rd"); // still on Delivery, address kept
   }, 10000);
 
   test("the item sheet stays open when the window is resized (item 16)", async () => {
@@ -1319,10 +1340,11 @@ describe("delivery fee, radius and daily limit (delivery spec)", () => {
     await u.click(await screen.findByRole("button", { name: /Delivery \+\$6\.00/ }));
     expect(screen.getByText("Delivering to the Perth area.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Change" })).toBeTruthy();
-    await u.type(screen.getByPlaceholderText("Delivery address..."), "9 Oven Rd");
+    await fillAddress(u);
     await pickTimes(u); await u.click(screen.getByRole("button", { name: /Place Order · \$12\.00/ }));
     expect(await screen.findByText("Order Placed")).toBeTruthy();
-    expect(fake.writes("rpc:place_order")[0].payload.delivery).toEqual({ suburb_id: 51230 }); // the server looks up Perth, WA
+    expect(fake.writes("rpc:place_order")[0].payload.delivery).toEqual({ suburb_id: 51230, // the server looks up Perth, WA
+      address: { unit: "", number: "9", street: "Oven Rd", postcode: "6000", instructions: "" } });
     expect(screen.queryByText("Delivering to the Perth area.")).toBeNull(); // confirmation screen now
     expect(fake.db.orders[0]).toMatchObject({ total: 12, delivery_fee: 6, delivery_suburb: "Perth" });
   }, 15000);
@@ -1513,6 +1535,62 @@ describe("suburb follow-ups (Product, 16 Dec)", () => {
       delivery: { suburb: "Perth", lat: -31.95, lng: 115.86 } });
     expect(r.error?.message).toBe("Choose your suburb for delivery");
   });
+});
+
+describe("delivery address (16 Dec)", () => {
+  const seller = { ...nearSeller, council_declared_at: "2026-12-01T00:00:00Z" };
+  const order = (id, status) => ({ id, buyer_id: buyer.id, seller_id: seller.id, method: "delivery", status, total: 14.5, notes: "",
+    delivery_address: "4/12 Baker St, Subiaco WA 6008", delivery_suburb: "Subiaco", delivery_km: 3, buyer: { name: "Bea Buyer" },
+    created_at: "2026-12-01T00:00:00Z", fulfil_date: "2030-01-10", fulfil_window: "morning", order_items: [{ quantity: 1, item_name: "Lamington" }] });
+  const contact = id => ({ order_id: id, buyer_phone: "0400 111 222", unit: "4", street_no: "12", street: "Baker St", postcode: "6008", instructions: "Side gate" });
+  const openSelling = async u => {
+    await u.click(screen.getAllByRole("button", { name: /Account/ })[0]);
+    await u.click(await screen.findByRole("button", { name: /Selling/ }));
+  };
+
+  test("the seller's open order shows the address, instructions, Open in Maps and Call", async () => {
+    seed({ profiles: [buyer, seller, farSeller], orders: [order("ord-open", "confirmed")], order_contacts: [contact("ord-open")] });
+    const u = await renderSignedIn(seller);
+    await openSelling(u);
+    expect(await screen.findByText("4/12 Baker St, Subiaco WA 6008")).toBeTruthy();
+    expect(screen.getByText("Side gate")).toBeTruthy();
+    const maps = screen.getByRole("link", { name: "Open in Maps" });
+    expect(maps.getAttribute("href")).toBe("https://www.google.com/maps/search/?api=1&query=4%2F12%20Baker%20St%2C%20Subiaco%20WA%206008");
+    expect(maps.getAttribute("rel")).toContain("noopener");
+    expect(screen.getByRole("link", { name: "Call Bea Buyer" }).getAttribute("href")).toBe("tel:0400111222");
+  }, 20000);
+
+  test("a disputed order no longer shows the buyer's address or phone to the seller", async () => {
+    seed({ profiles: [buyer, seller, farSeller], orders: [order("ord-d", "disputed")], order_contacts: [contact("ord-d")] });
+    const u = await renderSignedIn(seller);
+    await openSelling(u);
+    await screen.findByText(/Order from/);
+    expect(screen.queryByRole("link", { name: "Open in Maps" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /^Call / })).toBeNull();
+  }, 20000);
+
+  test("checkout sends the unit and instructions, and the order keeps the buyer's phone", async () => {
+    const u = await renderSignedIn();
+    await addLamingtonAndOpenCart(u);
+    await u.click(screen.getByRole("button", { name: /Delivery \+\$8\.50/ }));
+    await fillAddress(u, { unit: "4", number: "12", street: "Baker St", postcode: "6000", instructions: "Side gate" });
+    expect(screen.getByText("4/12 Baker St, Perth WA 6000")).toBeTruthy();
+    expect(screen.getByText("9/200")).toBeTruthy();
+    await pickTimes(u); await u.click(screen.getByRole("button", { name: /Place Order/ }));
+    expect(await screen.findByText("Order Placed")).toBeTruthy();
+    expect(fake.db.orders[0].delivery_address).toBe("4/12 Baker St, Perth WA 6000");
+    expect(fake.db.order_contacts[0]).toMatchObject({ buyer_phone: "0400000000", unit: "4", street_no: "12", instructions: "Side gate" });
+  }, 15000);
+
+  test("a 3-digit postcode keeps Place Order disabled with the reason", async () => {
+    const u = await renderSignedIn();
+    await addLamingtonAndOpenCart(u);
+    await u.click(screen.getByRole("button", { name: /Delivery \+\$8\.50/ }));
+    await fillAddress(u, { postcode: "600" });
+    await pickTimes(u);
+    expect(screen.getByText("Postcode must be 4 digits.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Place Order/ }).disabled).toBe(true);
+  }, 15000);
 });
 
 describe("per-distance prices, Product fixes (15 Dec)", () => {

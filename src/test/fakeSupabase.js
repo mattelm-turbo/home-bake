@@ -5,6 +5,7 @@ import { vi } from "vitest";
 import { fmtDate, stateTimezone, todayIn } from "../lib/timing.js";
 import { decodeSuburbs } from "../lib/suburbs.js";
 import { SUBURBS_FIXTURE } from "./suburbsFixture.js";
+import { addressLine, addressPayload, addressProblem } from "../lib/address.js";
 const FAKE_SUBURBS = decodeSuburbs(SUBURBS_FIXTURE);
 
 // Mirrors the column grants on dev/live: the browser may read only these profiles columns.
@@ -17,7 +18,7 @@ const topLevelColumns = sel => (sel || "*").replace(/[\w!]+\([^)]*\)/g, "").spli
 
 export function createFakeSupabase(initial = {}) {
   const db = structuredClone({ profiles: [], menu_items: [], gallery_images: [], reviews: [], orders: [],
-    order_items: [], messages: [], notification_prefs: [], disputes: [], ...initial });
+    order_items: [], order_contacts: [], messages: [], notification_prefs: [], disputes: [], ...initial });
   const calls = [];
   let session = null;
   // MFA and admin state for the Admin Dashboard tests.
@@ -65,7 +66,13 @@ export function createFakeSupabase(initial = {}) {
         const denied = cols.filter(c => !PUBLIC_PROFILE_COLUMNS.includes(c));
         if (denied.length) return { data: null, error: { code: "42501", message: `permission denied for table profiles (${denied.join(", ")})` } };
       }
+      // 20261216000300: contact:order_contacts(*) is the buyer's always, the seller's only while open.
+      const contactFor = o => {
+        const c = db.order_contacts.find(x => x.order_id === o.id); const me = session?.user?.id;
+        return c && (o.buyer_id === me || (o.seller_id === me && ["pending", "confirmed", "ready"].includes(o.status))) ? { ...c } : null;
+      };
       let out = rows.filter(match).map(r => {
+        if (st.table === "orders" && /order_contacts/.test(st.columns || "")) return { ...r, contact: contactFor(r) };
         if (st.table !== "profiles") return { ...r };
         const pub = Object.fromEntries(cols.map(c => [c, r[c]]));
         return { ...pub, menu_items: db.menu_items.filter(m => m.seller_id === r.id), gallery_images: db.gallery_images.filter(g => g.seller_id === r.id) };
@@ -102,13 +109,19 @@ export function createFakeSupabase(initial = {}) {
     const fail = message => ({ data: null, error: { code: "22023", message } });
     const summary = o => ({ order_id: o.id, seller_id: o.seller_id, total: o.total });
     if (!["pickup", "delivery"].includes(method)) return fail("method must be pickup or delivery");
-    const addr = method === "delivery" ? (delivery_address || "").trim() : "";
+    let addr = method === "delivery" ? (delivery_address || "").trim() : ""; let addrOverride = null;
     if (method === "delivery" && !addr) return fail("a delivery address is required");
     // From 20261216000200 only {suburb_id} is accepted; the location comes from the suburb list.
     if (method === "delivery") {
       const sub = delivery && typeof delivery.suburb_id === "number" ? FAKE_SUBURBS.find(x => x.id === delivery.suburb_id) : null;
       if (!sub) return fail("Choose your suburb for delivery");
-      delivery = { suburb: sub.name, lat: sub.lat, lng: sub.lng };
+      const a = delivery.address;
+      if (a) {
+        const problem = addressProblem(a);
+        if (problem) return fail(problem);
+      }
+      delivery = { suburb: sub.name, state: sub.state, lat: sub.lat, lng: sub.lng, address: a ? addressPayload(a) : null };
+      if (a) addrOverride = addressLine(a, sub);
     }
     if (!Array.isArray(items) || !items.length) return fail("items must be a list of 1 to 100 lines");
     if (items.some(l => !Number.isInteger(l.qty) || l.qty < 1 || l.qty > 99)) return fail("each line needs a menu_item_id and a qty from 1 to 99");
@@ -159,6 +172,7 @@ export function createFakeSupabase(initial = {}) {
         feeFor[id] = band[1];
       }
     }
+    if (addrOverride) addr = addrOverride;
     const placed = sellers.map(sellerId => {
       const order = { id: `id-${nextId++}`, created_at: new Date().toISOString(), buyer_id: session.user.id, seller_id: sellerId,
         method, delivery_address: addr, status: "pending", notes: (fulfil?.[sellerId]?.notes || "").trim(), idempotency_key: idempotency_key ?? null, total: 0,
@@ -175,6 +189,10 @@ export function createFakeSupabase(initial = {}) {
       order.total = Math.round((rows.reduce((t, r) => t + r.quantity * r.unit_price, 0) + order.delivery_fee) * 100) / 100;
       db.orders.push(order);
       db.order_items.push(...rows);
+      const a = method === "delivery" ? delivery.address : null;
+      const me = db.profiles.find(p => p.id === session.user.id);
+      db.order_contacts.push({ order_id: order.id, buyer_phone: (me?.phone || "").trim() || null, unit: a?.unit || null,
+        street_no: a?.number || null, street: a?.street || null, postcode: a?.postcode || null, instructions: a?.instructions || null });
       return order;
     });
     return { data: placed.map(summary), error: null };
