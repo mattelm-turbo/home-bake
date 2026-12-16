@@ -1664,6 +1664,7 @@ describe("Google address search (owner, 16 Dec)", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     await u.type(screen.getByRole("combobox", { name: "Search your address *" }), "12 Baker");
     expect(await screen.findByLabelText("Street *")).toBeTruthy(); // the default fetch stub answers 404
+    expect(screen.getByText("Address search isn't working right now. Enter your address below.")).toBeTruthy();
   }, 20000);
 });
 

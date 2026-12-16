@@ -13,7 +13,7 @@ import { AddressPicker } from "./AddressPicker.jsx";
 export const Cart=()=>{const {cart,changeLocation,chosenSuburb,mobileHeader,money,order,pickSuburb,placeOrder,profile,rmCart,s,setCart,setOrder,setTab,showError,updQty}=useContext(AppCtx);const[method,setMethod]=useState("pickup");const[ad,setAd]=useState(emptyAddress);const setA=patch=>setAd(p=>({...p,...patch}));
     // Google address search (owner, 16 Dec): the address must be picked from the list (or come from the
     // profile); typed fields are the fallback when Google isn't set up or fails.
-    const[manual,setManual]=useState(!placesAvailable());const[picked,setPicked]=useState(false);const[pickErr,setPickErr]=useState("");
+    const[manual,setManual]=useState(!placesAvailable());const[picked,setPicked]=useState(false);const[pickErr,setPickErr]=useState("");const[gFailed,setGFailed]=useState(false);
     const fromProfile=(()=>{const p=parseStreetLine(profile?.address);return p&&profile?.suburb&&chosenSuburb&&profile.suburb===chosenSuburb.name&&(profile.state||"")===(chosenSuburb.state||"")?{...p,postcode:/^\d{4}$/.test(profile?.postcode||"")?profile.postcode:""}:null;})();
     useEffect(()=>{if(method==="delivery"&&fromProfile&&!picked&&!ad.number){setAd(a=>({...a,...fromProfile}));setPicked(true);}
     // eslint-disable-next-line react-hooks/exhaustive-deps -- prefill once when Delivery is chosen
@@ -60,13 +60,14 @@ export const Cart=()=>{const {cart,changeLocation,chosenSuburb,mobileHeader,mone
         <div style={{display:"flex",gap:8,marginBottom:12}}><button onClick={()=>setMethod("pickup")} style={{...s.btn(method==="pickup"),padding:"10px 0",minHeight:44}}>📦 Pickup</button>{canDel&&<button onClick={()=>setMethod("delivery")} style={{...s.btn(method==="delivery"),padding:"10px 0",minHeight:44}}>🚗 Delivery {(()=>{const f=cartSummary(cart.map(c=>({...c,seller:kitchenOf(c.seller)})),"delivery",chosenSuburb).fee;return f>0?`+${money(f)}`:"· Free";})()}</button>}</div>
         {method==="delivery"&&<><fieldset style={{border:"none",padding:0,margin:"0 0 6px"}}><legend style={{fontSize:13,fontWeight:600,marginBottom:6,padding:0}}>Delivery address</legend>
           {!manual&&<div style={{marginBottom:8}}>
-            <AddressPicker label="Search your address *" initial={picked&&ad.number?`${ad.number} ${ad.street}, ${chosenSuburb?.name||""} ${chosenSuburb?.state||""} ${ad.postcode}`.trim():""} onPick={onAddressPick} onEdit={()=>setPicked(false)} onFail={()=>setManual(true)} inputStyle={{...s.inp,minHeight:44}}/>
+            <AddressPicker label="Search your address *" initial={picked&&ad.number?`${ad.number} ${ad.street}, ${chosenSuburb?.name||""} ${chosenSuburb?.state||""} ${ad.postcode}`.trim():""} onPick={onAddressPick} onEdit={()=>setPicked(false)} onFail={()=>{setGFailed(true);setManual(true);}} inputStyle={{...s.inp,minHeight:44}}/>
             <div style={{display:"flex",gap:8,alignItems:"flex-end",marginTop:8}}>
               <div style={{flex:"0 0 96px"}}><label htmlFor="ad-unit" style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Unit</label><input id="ad-unit" style={{...s.inp,minHeight:44}} autoComplete="address-line2" maxLength={10} placeholder="4" value={ad.unit} onChange={e=>setA({unit:e.target.value})}/></div>
               <button type="button" onClick={()=>setManual(true)} style={{background:"none",border:"none",padding:"0 4px",minHeight:44,color:"#9a3412",fontWeight:600,fontSize:13,textDecoration:"underline",cursor:"pointer"}}>Enter address by hand</button>
             </div>
           </div>}
           {pickErr&&<div role="status" style={{fontSize:13,color:"#92400e",marginBottom:8}}>{pickErr}</div>}
+          <div role="status" style={{fontSize:13,color:t.mut,marginBottom:gFailed&&manual?8:0}}>{gFailed&&manual?"Address search isn't working right now. Enter your address below.":""}</div>
           {manual&&<><div style={{display:"flex",gap:8,marginBottom:8}}>
             <div style={{flex:"0 0 72px"}}><label htmlFor="ad-unit" style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Unit</label><input id="ad-unit" style={{...s.inp,minHeight:44}} autoComplete="address-line2" maxLength={10} placeholder="4" value={ad.unit} onChange={e=>setA({unit:e.target.value})}/></div>
             <div style={{flex:"0 0 84px"}}><label htmlFor="ad-no" style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Number *</label><input id="ad-no" style={{...s.inp,minHeight:44}} maxLength={10} placeholder="12" value={ad.number} onChange={e=>setA({number:e.target.value})}/></div>
