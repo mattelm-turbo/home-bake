@@ -4,7 +4,7 @@ import { CATS, CUISINES, t } from "../theme.js";
 import { kitchenTier, tierCardStyle } from "../lib/badges.js";
 import { useKitchenBadges } from "../lib/useKitchenBadges.js";
 import { BadgeAbout, BadgeIcons } from "./BadgeRow.jsx";
-import { SellerCardSkeleton, Stars } from "../ui.jsx";
+import { ChipRow, SellerCardSkeleton, Stars } from "../ui.jsx";
 
 const RADIUS_MAX = 50;
 
@@ -15,7 +15,7 @@ export const Browse=()=>{const {bp,catF,go,radius,s,sellersLoading,sellersBeyond
     const nextKm=(()=>{const d=sellersBeyond.filter(x=>catF==="All"||x.menu.some(m=>m.category===catF)).map(x=>x.dist).sort((a,b)=>a-b)[0];if(d==null)return null;const km=Math.max(1,Math.ceil(d));return{dist:d,km:Math.min(km,RADIUS_MAX),reach:km<=RADIUS_MAX};})();
     if(sort==="distance")list.sort((a,b)=>a.dist-b.dist);else list.sort((a,b)=>b.rating-a.rating);list.sort((a,b)=>(a.orders_paused?1:0)-(b.orders_paused?1:0));// paused kitchens last (Product P2)
     return<>
-      <div className="hb-noscroll" style={{padding:`0 ${s.px}px`,display:"flex",gap:6,overflowX:"auto"}}>{["All",...CATS].map(c=><button key={c} onClick={()=>setCatF(c)} style={{...s.btnS(catF===c),whiteSpace:"nowrap",flexShrink:0}}>{c}</button>)}</div>
+      <ChipRow pad={s.px}>{["All",...CATS].map(c=><button key={c} onClick={()=>setCatF(c)} style={{...s.btnS(catF===c),whiteSpace:"nowrap",flexShrink:0}}>{c}</button>)}</ChipRow>
       <div style={{padding:`8px ${s.px}px 4px`,display:"flex",gap:6,alignItems:"center"}}><span style={{fontSize:11,color:t.mut}}>Sort:</span>{[["distance","Nearest"],["rating","Top Rated"]].map(([k,l])=><button key={k} onClick={()=>setSort(k)} style={{...s.btnS(sort===k),padding:"3px 10px",fontSize:11}}>{l}</button>)}</div>
       <div style={{padding:`4px ${s.px}px 4px`,display:"flex",columnGap:10,alignItems:"center"}}>{/* Distance slider (owner request): snaps to 5, 10, 25 and 50 km,
         all on one line (owner, 15 Dec). */}
