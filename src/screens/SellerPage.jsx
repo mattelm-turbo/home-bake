@@ -1,22 +1,40 @@
 import { useContext, useEffect, useState } from "react";
 import { AppCtx } from "../appContext.js";
-import { ic, t } from "../theme.js";
-import { kitchenTier, tierCardStyle } from "../lib/badges.js";
+import { DISPLAY, ic, t } from "../theme.js";
+import { kitchenTier, tierRing } from "../lib/badges.js";
 import { BadgeRow } from "./BadgeRow.jsx";
 import { shopTimingLine } from "../lib/timing.js";
 import { deliveryBadge } from "../lib/delivery.js";
-import { ChipRow, Contains, I, MethodPill, Stars, Food } from "../ui.jsx";
+import { ChipRow, Contains, Cover, Food, I } from "../ui.jsx";
 
 export const SellerPage=({x})=>{const {addCart,back,bp,chosenSuburb,mobileHeader,money,openLightbox,s}=useContext(AppCtx);const[mc,setMc]=useState("All");const[itemView,setItemView]=useState(null);
   // Esc closes the item sheet, like the Admin sheets (Product P2).
   useEffect(()=>{if(!itemView)return;const onKey=e=>{if(e.key==="Escape")setItemView(null);};window.addEventListener("keydown",onKey);return()=>window.removeEventListener("keydown",onKey);},[itemView]);const cats=["All",...new Set(x.menu.map(m=>m.category))];const items=mc==="All"?x.menu:x.menu.filter(m=>m.category===mc);
-    return<>{mobileHeader}<div style={s.hdr}><button aria-label="Back" style={s.bck} onClick={back}><I d={ic.back}/></button><span style={s.hdrT}>{x.name}</span></div>
-      <div style={s.sec}><div style={{...s.card,padding:bp.mobile?18:24,marginBottom:16,...tierCardStyle(kitchenTier(x))}}><div style={{display:"flex",gap:14,alignItems:"center",marginBottom:10}}><div style={{width:bp.mobile?60:72,height:bp.mobile?60:72,flexShrink:0,alignSelf:"flex-start",borderRadius:18,background:t.priL,display:"flex",alignItems:"center",justifyContent:"center",fontSize:bp.mobile?30:36,overflow:"hidden"}}>{x.shop_image_url?<img src={x.shop_image_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:<Food e={x.avatar_emoji}/>}</div>
-        <div style={{flex:1,minWidth:0}}>{(kitchenTier(x)||x.verified)&&<div style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"center",margin:"0 0 4px"}}><BadgeRow kitchen={x} s={s} size={24} fontSize={12}/></div>}<div style={{fontSize:13,color:t.mut}}>{x.suburb}, {x.state}{x.dist>0&&x.dist<999?` · ${x.dist}km`:""}</div><Stars r={x.rating}/> <span style={{fontSize:11,color:t.mut}}>{x.reviewCount>0?`(${x.reviewCount} reviews)`:""}</span></div></div>
-        {x.orders_paused&&<div role="status" style={{...s.tip,background:"#fef3c7",color:"#92400e",fontWeight:600,marginBottom:10}}>This kitchen is not currently accepting orders</div>}<p style={{fontSize:14,color:t.mut,lineHeight:1.6,margin:"0 0 10px"}}>{x.bio}</p><p style={{fontSize:12,color:t.mut,lineHeight:1.5,margin:"0 0 10px"}}>Home kitchen. Sellers declare they've notified their local council. HomeBaked doesn't inspect kitchens.</p><p data-testid="shop-timing" style={{fontSize:13,color:"#44403c",fontWeight:600,margin:"0 0 10px"}}>{shopTimingLine(x)}</p><div style={{display:"flex",gap:5,flexWrap:"wrap"}}>{x.pickup&&<MethodPill kind="pickup" s={s}>Pickup</MethodPill>}{x.delivery&&<MethodPill kind="delivery" s={s}>{deliveryBadge(x,chosenSuburb,money).text}</MethodPill>}</div></div>
-        <div style={{fontWeight:700,fontSize:15,marginBottom:8}}>Menu</div><ChipRow style={{marginBottom:12}}>{cats.map(c=><button key={c} onClick={()=>setMc(c)} style={s.chip(mc===c)}>{c}</button>)}</ChipRow>
-        <div style={s.menuGrid}>{items.map(item=><div key={item.id} style={{...s.card,cursor:"pointer"}} onClick={()=>setItemView(item)}><div style={{padding:14}}><div style={{display:"flex",gap:12}}><div style={{width:68,height:68,borderRadius:12,background:"#fef3c7",display:"flex",alignItems:"center",justifyContent:"center",fontSize:34,flexShrink:0,overflow:"hidden"}}>{item.image_url?<img src={item.image_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:<Food e={item.emoji}/>}</div>
-          <div style={{flex:1}}><div style={{fontWeight:600,fontSize:14,marginBottom:2}}>{item.name}</div><div style={{fontSize:12,color:t.mut,lineHeight:1.5,marginBottom:4}}>{item.description}</div>{item.allergens?.length>0&&<Contains list={item.allergens} style={{marginBottom:6}}/>}<div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}><span style={{fontWeight:700,fontSize:17,color:item.sold_out?t.mut:t.pri}}>{money(item.price)}</span>{item.sold_out?<span style={s.badge("#e7e5e4","#44403c")}>Sold out</span>:!x.orders_paused&&<button onClick={e=>{e.stopPropagation();addCart(x,item);}} style={s.btnO()}>Add</button>}</div></div></div></div></div>)}</div>
+    const SH="0 1px 2px rgba(28,25,23,.06), 0 8px 24px rgba(28,25,23,.07)";const reviewsTxt=x.reviewCount>0?`★ ${Number(x.rating).toFixed(1)} (${x.reviewCount})`:"No reviews yet";
+    const coverSrc=x.shop_image_url||x.menu.find(m=>m.image_url)?.image_url||null;
+    return<>{mobileHeader}
+      {/* Luxe block 2: full-bleed hero with a floating Back button; the header card overlaps it by 28px. */}
+      <div style={{position:"relative"}}><Cover src={coverSrc} emoji={x.avatar_emoji} height={230}/>
+        <button aria-label="Back" onClick={back} style={{position:"absolute",top:12,left:12,width:44,height:44,borderRadius:22,border:"none",background:"#fff",boxShadow:"0 2px 8px rgba(28,25,23,.18)",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",color:t.txt}}><I d={ic.back}/></button></div>
+      <div style={s.sec}><div style={{position:"relative",marginTop:-28,background:t.card,borderRadius:20,padding:20,boxShadow:SH,marginBottom:20,...tierRing(kitchenTier(x))}}>
+        <h1 style={{margin:"0 0 6px",fontFamily:DISPLAY,fontWeight:600,fontSize:26,lineHeight:1.2,overflowWrap:"anywhere"}}>{x.name}</h1>
+        {(kitchenTier(x)||x.verified)&&<div style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"center",margin:"0 0 4px"}}><BadgeRow kitchen={x} s={s} size={16} fontSize={12}/></div>}
+        <div style={{fontSize:13,color:"#57534e"}}>{[x.suburb,x.dist>0&&x.dist<999?`${x.dist} km`:null,reviewsTxt].filter(Boolean).join(" · ")}</div>
+        {x.orders_paused&&<div role="status" style={{...s.tip,background:"#fef3c7",color:"#92400e",fontWeight:600,margin:"12px 0 0"}}>This kitchen is not currently accepting orders</div>}
+        {x.bio&&<p style={{fontSize:15,color:"#44403c",lineHeight:1.55,margin:"12px 0 0"}}>{x.bio}</p>}
+        <hr style={{border:"none",borderTop:"1px solid #e7e5e4",margin:"16px 0 12px"}}/>
+        <div style={{display:"flex",flexDirection:"column",gap:8,fontSize:13,color:"#44403c"}}>
+          <div data-testid="shop-timing" style={{display:"flex",gap:8,alignItems:"center",fontWeight:600}}><I d={ic.clock} s={16}/>{shopTimingLine(x)}</div>
+          {x.pickup&&<div style={{display:"flex",gap:8,alignItems:"center"}}><I d={ic.bag} s={16}/>Pickup</div>}
+          {x.delivery&&<div style={{display:"flex",gap:8,alignItems:"center"}}><I d={ic.truck} s={16}/>{deliveryBadge(x,chosenSuburb,money).text}</div>}
+        </div></div>
+        <div style={{display:"flex",alignItems:"baseline",justifyContent:"space-between",marginBottom:10}}><h2 style={{margin:0,fontFamily:DISPLAY,fontWeight:600,fontSize:22}}>Menu</h2><span style={{fontSize:13,color:"#57534e"}}>{x.menu.length} item{x.menu.length===1?"":"s"}</span></div>
+        <ChipRow style={{marginBottom:14}}>{cats.map(c=><button key={c} onClick={()=>setMc(c)} style={s.chip(mc===c)}>{c}</button>)}</ChipRow>
+        <div style={{...s.menuGrid,gap:12}}>{items.map(item=><div key={item.id} style={{background:t.card,borderRadius:18,padding:12,boxShadow:SH,cursor:"pointer",display:"flex",gap:12}} onClick={()=>setItemView(item)}>
+          <div style={{width:96,height:96,flexShrink:0}}><Cover src={item.image_url} emoji={item.emoji} height={96} radius={14} iconSize={52}/></div>
+          <div style={{flex:1,minWidth:0,display:"flex",flexDirection:"column"}}><div style={{fontWeight:600,fontSize:15,marginBottom:2}}>{item.name}</div>{item.description&&<div style={{fontSize:13,color:"#57534e",lineHeight:1.45,marginBottom:4}}>{item.description}</div>}{item.allergens?.length>0&&<Contains list={item.allergens} style={{marginBottom:6}}/>}
+            <div style={{marginTop:"auto",display:"flex",justifyContent:"space-between",alignItems:"center",gap:8}}>{item.sold_out?<><span style={{fontWeight:600,fontSize:16,color:t.mut,textDecoration:"line-through"}}>{money(item.price)}</span><span style={s.badge("#e7e5e4","#44403c")}>Sold out</span></>:<><span style={{fontWeight:600,fontSize:16,color:t.pri}}>{money(item.price)}</span>{!x.orders_paused&&<button onClick={e=>{e.stopPropagation();addCart(x,item);}} style={s.btnO()}>Add</button>}</>}</div></div></div>)}</div>
+        <p style={{fontSize:12,color:"#57534e",lineHeight:1.5,margin:"16px 0 0"}}>Home kitchen. Sellers declare they've notified their local council. HomeBaked doesn't inspect kitchens.</p>
         {x.gallery?.length>0&&<>
           <div style={{fontWeight:700,fontSize:15,marginTop:20,marginBottom:10}}>Gallery</div>
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8}}>

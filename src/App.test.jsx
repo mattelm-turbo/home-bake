@@ -97,7 +97,7 @@ describe("browse", () => {
     await renderSignedIn();
     expect(screen.getByText("Nell's Kitchen")).toBeTruthy();
     expect(screen.queryByText("Faraway Bakes")).toBeNull(); // ~34km away, default radius 25km
-    expect(screen.getByText("1 baker")).toBeTruthy();
+    expect(screen.getByText("1 baker near you")).toBeTruthy();
   });
 
   test("widening the radius brings in further sellers", async () => {
@@ -1266,7 +1266,7 @@ describe("look quick wins (Product, 18 Dec)", () => {
     expect(screen.getAllByText("Nell's Kitchen")).toHaveLength(1);
     // Product P2: the Back button has a 44 px tap area.
     const backBtn = screen.getByRole("button", { name: "Back" });
-    expect([backBtn.style.minWidth, backBtn.style.minHeight]).toEqual(["44px", "44px"]);
+    expect([backBtn.style.width, backBtn.style.height]).toEqual(["44px", "44px"]);
     // Product P2: the item sheet's Close and "+ Add to Order" are 44 px too.
     await u.click(screen.getByText("Lamington"));
     const close = await screen.findByRole("button", { name: "Close" });
@@ -1280,8 +1280,8 @@ describe("baker badges (preview from the database)", () => {
     seed({ profiles: [buyer, { ...nearSeller, completed_orders: 120, verified: true }, farSeller] });
     const u = await renderSignedIn();
     // Browse: icons only, named for screen readers.
-    expect(await screen.findByRole("button", { name: "Gold baker" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Verified" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Gold baker: what does this mean?" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Verified: what does this mean?" })).toBeTruthy();
     expect(screen.queryByText("Gold baker")).toBeNull();
     await u.click(screen.getByText("Nell's Kitchen"));
     // Shop page: full text pills.
@@ -1292,13 +1292,13 @@ describe("baker badges (preview from the database)", () => {
   test("tapping a badge says what it means, without opening the shop", async () => {
     seed({ profiles: [buyer, { ...nearSeller, completed_orders: 120, verified: true }, farSeller] });
     const u = await renderSignedIn();
-    const gold = await screen.findByRole("button", { name: "Gold baker" });
+    const gold = await screen.findByRole("button", { name: "Gold baker: what does this mean?" });
     expect(gold.getAttribute("aria-expanded")).toBe("false");
     await u.click(gold);
     expect(gold.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByText("This kitchen has completed 100+ orders on HomeBaked.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull(); // still on Browse
-    await u.click(screen.getByRole("button", { name: "Verified" }));
+    await u.click(screen.getByRole("button", { name: "Verified: what does this mean?" }));
     expect(screen.getByText("HomeBaked has seen this baker's council registration or notification. We don't inspect kitchens.")).toBeTruthy();
     expect(screen.queryByText(/completed 100\+ orders/)).toBeNull();
     await u.keyboard("{Escape}");
@@ -1751,7 +1751,7 @@ describe("suburb search (built-in list)", () => {
     expect(options.map(o => o.textContent)).toContain("Richmond, VIC");
     expect(screen.getByText("4 suburbs found")).toBeTruthy();
     await u.keyboard("{ArrowDown}{Enter}");
-    await waitFor(() => expect(screen.queryByRole("option")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
     expect(box.value).toMatch(/^Richmond, /);
     expect(document.activeElement).not.toBe(box); // keyboard closes on phones
     await u.clear(box); await u.type(box, "zzqx");

@@ -3,7 +3,7 @@ import { ic, t } from "./theme.js";
 import { foodIcon } from "./lib/food.js";
 
 // Small shared components used by App and the screens (item 16).
-export const I = ({ d, s = 20, c = "currentColor" }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={d}/></svg>;
+export const I = ({ d, s = 20, c = "currentColor" }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d={d}/></svg>;
 export const Stars=({r,interactive=false,onSelect=null})=>{
   if(interactive)return<span style={{fontSize:24,cursor:"pointer"}}>{[1,2,3,4,5].map(n=><span key={n} onClick={()=>onSelect&&onSelect(n)} style={{color:n<=r?"#f59e0b":"#d1d5db",marginRight:2}}>★</span>)}</span>;
   if(!r)return<span style={{color:t.mut,fontSize:13}}>No reviews yet</span>;
@@ -57,3 +57,7 @@ export const MethodPill = ({ kind, children, s }) => <span style={s.pill}><I d={
 
 // Food icon for a stored emoji. Decorative by default (the item or shop name sits next to it).
 export const Food = ({ e, size = "62%", alt = "", lazy = false }) => <img src={foodIcon(e)} width={64} height={64} alt={alt} loading={lazy ? "lazy" : undefined} decoding="async" style={{ width: size, height: size, display: "block" }}/>;
+
+// Photo or warm placeholder tile with the food icon (Luxe block 2). Decorative: alt="".
+export const Cover=({src,emoji,ratio="16 / 9",height,radius=0,iconSize=56})=><div style={{position:"relative",width:"100%",aspectRatio:height?undefined:ratio,height,background:"#f3e8d6",borderRadius:radius,overflow:"hidden",display:"flex",alignItems:"center",justifyContent:"center"}}>
+  {src?<img src={src} alt="" width={640} height={360} loading="lazy" decoding="async" style={{position:"absolute",inset:0,width:"100%",height:"100%",objectFit:"cover"}}/>:<Food e={emoji} size={iconSize}/>}</div>;
