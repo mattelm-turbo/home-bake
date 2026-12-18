@@ -58,7 +58,7 @@ export default function App(){
   const[cart,setCart]=useState([]);
   const[catF,setCatF]=useState("All");
   const[sort,setSort]=useState("distance");
-  const[radius,setRadius]=useState(25);// Browse slider stops: 5, 10, 25, 50 km
+  const[radius,setRadius]=useState(25);// Browse slider: 1–50 km, starts at 25
   const[profile,setProfile]=useState(null);
   const[profileIncomplete,setProfileIncomplete]=useState(false);
   const[sellers,setSellers]=useState([]);

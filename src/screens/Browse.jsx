@@ -6,14 +6,13 @@ import { useKitchenBadges } from "../lib/useKitchenBadges.js";
 import { BadgeAbout, BadgeIcons } from "./BadgeRow.jsx";
 import { SellerCardSkeleton, Stars } from "../ui.jsx";
 
-const RADIUS_STOPS = [5, 10, 25, 50];
+const RADIUS_MAX = 50;
 
 export const Browse=()=>{const {bp,catF,go,radius,s,sellersLoading,sellersBeyond,sellersWithDist,setCatF,setRadius,setSort,sort}=useContext(AppCtx);
     let list=sellersWithDist.filter(x=>{const mc=catF==="All"||x.menu.some(m=>m.category===catF);return mc;});
     // The nearest kitchen beyond the slider (same category filter), and the slider stop that reaches it.
     // Only offered as a jump when a stop reaches it (50 km max); further away we just say how far (QA).
-    const nextKm=(()=>{const d=sellersBeyond.filter(x=>catF==="All"||x.menu.some(m=>m.category===catF)).map(x=>x.dist).sort((a,b)=>a-b)[0];if(d==null)return null;const stop=RADIUS_STOPS.find(k=>k>=d);return{dist:d,km:stop??50,reach:stop!=null};})();
-    const stopIdx=Math.max(0,RADIUS_STOPS.findIndex(k=>k>=radius));
+    const nextKm=(()=>{const d=sellersBeyond.filter(x=>catF==="All"||x.menu.some(m=>m.category===catF)).map(x=>x.dist).sort((a,b)=>a-b)[0];if(d==null)return null;const km=Math.max(1,Math.ceil(d));return{dist:d,km:Math.min(km,RADIUS_MAX),reach:km<=RADIUS_MAX};})();
     if(sort==="distance")list.sort((a,b)=>a.dist-b.dist);else list.sort((a,b)=>b.rating-a.rating);list.sort((a,b)=>(a.orders_paused?1:0)-(b.orders_paused?1:0));// paused kitchens last (Product P2)
     return<>
       <div className="hb-noscroll" style={{padding:`0 ${s.px}px`,display:"flex",gap:6,overflowX:"auto"}}>{["All",...CATS].map(c=><button key={c} onClick={()=>setCatF(c)} style={{...s.btnS(catF===c),whiteSpace:"nowrap",flexShrink:0}}>{c}</button>)}</div>
@@ -21,7 +20,7 @@ export const Browse=()=>{const {bp,catF,go,radius,s,sellersLoading,sellersBeyond
       <div style={{padding:`4px ${s.px}px 4px`,display:"flex",columnGap:10,alignItems:"center"}}>{/* Distance slider (owner request): snaps to 5, 10, 25 and 50 km,
         all on one line (owner, 15 Dec). */}
         <label htmlFor="browse-radius" style={{fontSize:13,fontWeight:600,whiteSpace:"nowrap",minWidth:bp.mobile?84:92}}>Within {radius} km</label>
-        <input id="browse-radius" type="range" min={0} max={RADIUS_STOPS.length-1} step={1} value={stopIdx} onChange={e=>setRadius(RADIUS_STOPS[Number(e.target.value)])} aria-valuetext={`${radius} km`}
+        <input id="browse-radius" type="range" min={1} max={RADIUS_MAX} step={1} value={radius} onChange={e=>setRadius(Number(e.target.value))} aria-valuetext={`${radius} km`}
           style={{flex:"1 1 auto",minWidth:0,height:44,margin:0,accentColor:t.pri,cursor:"pointer",background:"transparent",display:"block"}}/>
         <span style={{fontSize:12,color:t.mut,whiteSpace:"nowrap"}}>{list.length} baker{list.length===1?"":"s"}</span></div>
       <div style={{...s.sec,marginTop:8}}>
