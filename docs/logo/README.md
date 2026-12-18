@@ -9,3 +9,14 @@ The same HB mark with gentler colours: the dark brown letters become a warmer co
 | logo-hb-soft-full.png | Master, 262×188, for anywhere else the HB mark appears |
 
 Use `<picture>` with the webp first and the png as the fallback, or webp with `srcset="…@2x.webp 2x, …@3x.webp 3x"`. Give it explicit width/height (45×32 at 32 px tall) so nothing shifts.
+
+## Landing logo, softened (owner request, 18 Dec)
+
+The same treatment on `public/logo-full.png` (the muffin + "HomeBaked / Support local bakers" lockup on the landing page). `compare-full.png` shows today's version next to the softened one.
+
+| File | Use |
+|---|---|
+| logo-full-soft.webp | Landing logo (36 KB instead of today's 144 KB png) |
+| logo-full-soft.png | Fallback, same 419×373 size |
+
+Keep the alt text "HomeBaked", and give it explicit width/height in proportion (419×373) so nothing shifts.
