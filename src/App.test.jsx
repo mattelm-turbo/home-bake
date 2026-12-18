@@ -102,14 +102,16 @@ describe("browse", () => {
 
   test("widening the radius brings in further sellers", async () => {
     await renderSignedIn();
-    // Snaps to 5, 10, 25, 50 km (owner request); the slider's value is the stop index.
+    // Moves freely from 1 to 50 km (owner removed the snapping, 18 Dec); starts at 25.
     const slider = screen.getByRole("slider", { name: /Within 25 km/ });
     expect(slider.getAttribute("aria-valuetext")).toBe("25 km");
-    expect([slider.min, slider.max, slider.value]).toEqual(["0", "3", "2"]);
-    fireEvent.change(slider, { target: { value: "3" } });
+    expect([slider.min, slider.max, slider.value, slider.step]).toEqual(["1", "50", "25", "1"]);
+    fireEvent.change(slider, { target: { value: "37" } });
+    expect(screen.getByRole("slider", { name: /Within 37 km/ })).toBeTruthy();
+    fireEvent.change(screen.getByRole("slider"), { target: { value: "50" } });
     expect(await screen.findByText("Faraway Bakes")).toBeTruthy();
     expect(screen.getByRole("slider", { name: /Within 50 km/ })).toBeTruthy();
-    fireEvent.change(screen.getByRole("slider"), { target: { value: "0" } });
+    fireEvent.change(screen.getByRole("slider"), { target: { value: "5" } });
     expect(screen.getByRole("slider", { name: /Within 5 km/ })).toBeTruthy();
     await waitFor(() => expect(screen.queryByText("Faraway Bakes")).toBeNull());
   });
@@ -144,7 +146,7 @@ describe("browse", () => {
     const u = userEvent.setup();
     render(<App />);
     const msg = await screen.findByText(/^The nearest baker is [\d.]+ km away\.$/);
-    const km = [5, 10, 25, 50].find(k => k >= Number(msg.textContent.match(/([\d.]+) km/)[1]));
+    const km = Math.ceil(Number(msg.textContent.match(/([\d.]+) km/)[1]));
     expect(screen.queryByText("No bakers found nearby")).toBeNull();
     await u.click(screen.getByRole("button", { name: `Show within ${km} km` }));
     expect(await screen.findByText("Faraway Bakes")).toBeTruthy();
@@ -154,7 +156,7 @@ describe("browse", () => {
 
 async function addLamingtonAndOpenCart(u) {
   await u.click(screen.getByText("Nell's Kitchen"));
-  await u.click(await screen.findByRole("button", { name: "+ Add" }));
+  await u.click(await screen.findByRole("button", { name: "Add" }));
   // Let the "Added …" toast expire first, so its timer doesn't land mid-test (see known bugs below).
   await waitFor(() => expect(screen.queryByText(/Added Lamington/)).toBeNull(), { timeout: 3000 });
   await u.click(screen.getByRole("button", { name: /Order \(1\)/ }));
@@ -222,7 +224,7 @@ describe("ordering", () => {
     const u = await renderSignedIn();
     for (const [baker, item] of [["Nell's Kitchen", "Lamington"], ["Second Oven", "Brownie"]]) {
       await u.click(screen.getByText(baker));
-      await u.click(await screen.findByRole("button", { name: "+ Add" }));
+      await u.click(await screen.findByRole("button", { name: "Add" }));
       await waitFor(() => expect(screen.queryByText(new RegExp(`Added ${item}`))).toBeNull(), { timeout: 3000 });
       await u.click(screen.getAllByRole("button", { name: /Browse/ })[0]);
       await screen.findByText("Second Oven");
@@ -275,10 +277,10 @@ describe("sign-in landing (item 15)", () => {
     await waitFor(() => expect(screen.queryByText("Sign in", { selector: "div" })).toBeNull());
   };
 
-  test('"+ Add" then sign in lands on the Order tab', async () => {
+  test('"Add" then sign in lands on the Order tab', async () => {
     const u = await signedOutBrowsing();
     await u.click(screen.getByText("Nell's Kitchen"));
-    await u.click(await screen.findByRole("button", { name: "+ Add" }));
+    await u.click(await screen.findByRole("button", { name: "Add" }));
     expect(screen.getByText("Sign in", { selector: "div" })).toBeTruthy();
     await completeSignIn();
     expect(await screen.findByText("Your Order")).toBeTruthy();
@@ -326,7 +328,7 @@ describe("sign-in landing (item 15)", () => {
   test("Google sign-in remembers the return tab across the redirect", async () => {
     const u = await signedOutBrowsing();
     await u.click(screen.getByText("Nell's Kitchen"));
-    await u.click(await screen.findByRole("button", { name: "+ Add" }));
+    await u.click(await screen.findByRole("button", { name: "Add" }));
     await u.click(screen.getByRole("button", { name: /Google/ }));
     expect(sessionStorage.getItem("hb.authReturnTo")).toBe("cart");
     expect(fake.client.auth.signInWithOAuth).toHaveBeenCalled();
@@ -455,7 +457,7 @@ describe("trust", () => {
     const u = await renderSignedIn();
     expect(screen.queryByText("✓")).toBeNull();
     await u.click(screen.getByText("Nell's Kitchen"));
-    await screen.findByRole("button", { name: "+ Add" });
+    await screen.findByRole("button", { name: "Add" });
     expect(screen.queryByText("✓")).toBeNull();
   }, 10000);
 
@@ -538,7 +540,7 @@ describe("known bugs (fix, then change test.fails → test)", () => {
     seed({ menu_items: [{ ...lamington, name: '<a href="https://evil.test">Verify your account</a>' }, scones] });
     const u = await renderSignedIn();
     await u.click(screen.getByText("Nell's Kitchen"));
-    await u.click(await screen.findByRole("button", { name: "+ Add" }));
+    await u.click(await screen.findByRole("button", { name: "Add" }));
     await u.click(screen.getByRole("button", { name: /Order \(1\)/ }));
     await pickTimes(u); await u.click(screen.getByRole("button", { name: /Place Order/ }));
     await waitFor(() => expect(fake.client.functions.invoke).toHaveBeenCalled());
@@ -1085,7 +1087,7 @@ describe("pause orders (owner request)", () => {
     expect(screen.getByText("Not taking orders")).toBeTruthy();
     await u.click(screen.getByText("Nell's Kitchen"));
     expect(await screen.findByText(PAUSED_MSG)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "+ Add" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
     await u.click(screen.getByText("Lamington"));
     expect(screen.queryByRole("button", { name: /Add to Order/ })).toBeNull();
     expect(screen.getAllByText(PAUSED_MSG).length).toBeGreaterThanOrEqual(2);
@@ -1098,7 +1100,7 @@ describe("pause orders (owner request)", () => {
     const u = await renderSignedIn();
     for (const [baker, item] of [["Nell's Kitchen", "Lamington"], ["Second Oven", "Brownie"]]) {
       await u.click(screen.getByText(baker));
-      await u.click(await screen.findByRole("button", { name: "+ Add" }));
+      await u.click(await screen.findByRole("button", { name: "Add" }));
       await waitFor(() => expect(screen.queryByText(new RegExp(`Added ${item}`))).toBeNull(), { timeout: 3000 });
       await u.click(screen.getAllByRole("button", { name: /Browse/ })[0]);
       await screen.findByText("Second Oven");
@@ -1142,7 +1144,7 @@ describe("order timing + notes (owner spec)", () => {
     const u = await renderSignedIn();
     for (const [baker, item] of [["Nell's Kitchen", "Lamington"], ["Second Oven", "Brownie"]]) {
       await u.click(screen.getByText(baker));
-      await u.click(await screen.findByRole("button", { name: "+ Add" }));
+      await u.click(await screen.findByRole("button", { name: "Add" }));
       await waitFor(() => expect(screen.queryByText(new RegExp(`Added ${item}`))).toBeNull(), { timeout: 3000 });
       await u.click(screen.getAllByRole("button", { name: /Browse/ })[0]);
       await screen.findByText("Second Oven");
@@ -1182,7 +1184,7 @@ describe("order timing + notes (owner spec)", () => {
     const u = await renderSignedIn();
     await u.click(screen.getByText("Nell's Kitchen"));
     expect(await screen.findByText("Needs 2 days' notice · Bakes Tue–Sat")).toBeTruthy();
-    await u.click(await screen.findByRole("button", { name: "+ Add" }));
+    await u.click(await screen.findByRole("button", { name: "Add" }));
     await waitFor(() => expect(screen.queryByText(/Added Lamington/)).toBeNull(), { timeout: 3000 });
     await u.click(screen.getByRole("button", { name: /Order \(1\)/ }));
     await u.click(screen.getByRole("button", { name: "More dates" }));
@@ -1199,7 +1201,7 @@ describe("order timing + notes (owner spec)", () => {
     await u.click(screen.getByText("Nell's Kitchen"));
     expect(await screen.findByText("Lamington")).toBeTruthy();
     expect(screen.getAllByText("Sold out")).toHaveLength(1);
-    expect(screen.getAllByRole("button", { name: "+ Add" })).toHaveLength(1); // only Jam Drops
+    expect(screen.getAllByRole("button", { name: "Add" })).toHaveLength(1); // only Jam Drops
     await u.click(screen.getByText("Lamington"));
     const sheet = await screen.findByRole("dialog", { name: "Lamington" });
     expect(within(sheet).queryByRole("button", { name: /Add to Order/ })).toBeNull();
@@ -1240,6 +1242,36 @@ describe("order timing + notes (owner spec)", () => {
     expect(lines[0].textContent).toMatch(/Evening \(5–8\)$/); // today's order first
     expect(screen.getByText("Due today")).toBeTruthy();
     expect(screen.getByText("Gate code 1234")).toBeTruthy();
+  }, 20000);
+});
+
+describe("look quick wins (Product, 18 Dec)", () => {
+  test("allergens read as one Contains line on the card and in the item sheet", async () => {
+    seed({ menu_items: [{ ...lamington, allergens: ["Gluten", "Eggs", "Dairy"] }, scones] });
+    const u = await renderSignedIn();
+    await u.click(screen.getByText("Nell's Kitchen"));
+    const line = await screen.findByText((_, el) => el.tagName === "P" && el.textContent === "Contains: gluten, eggs, dairy");
+    expect(line.querySelector("strong").textContent).toBe("Contains:");
+    expect(screen.queryByText(/⚠/)).toBeNull();
+    await u.click(screen.getByText("Lamington"));
+    expect(screen.getAllByText((_, el) => el.tagName === "P" && el.textContent === "Contains: gluten, eggs, dairy")).toHaveLength(2);
+  }, 20000);
+
+  test("the shop name shows once, and Add is an outlined button", async () => {
+    const u = await renderSignedIn();
+    await u.click(screen.getByText("Nell's Kitchen"));
+    const add = await screen.findByRole("button", { name: "Add" });
+    expect(add.style.background).toBe("transparent");
+    expect(add.style.border).toMatch(/1.5px solid/);
+    expect(screen.getAllByText("Nell's Kitchen")).toHaveLength(1);
+    // Product P2: the Back button has a 44 px tap area.
+    const backBtn = screen.getByRole("button", { name: "Back" });
+    expect([backBtn.style.minWidth, backBtn.style.minHeight]).toEqual(["44px", "44px"]);
+    // Product P2: the item sheet's Close and "+ Add to Order" are 44 px too.
+    await u.click(screen.getByText("Lamington"));
+    const close = await screen.findByRole("button", { name: "Close" });
+    expect([close.style.width, close.style.height]).toEqual(["44px", "44px"]);
+    expect(screen.getByRole("button", { name: /\+ Add to Order/ }).style.minHeight).toBe("44px");
   }, 20000);
 });
 
@@ -1339,7 +1371,7 @@ describe("delivery fee, radius and daily limit (delivery spec)", () => {
     const u = await renderSignedIn();
     await u.click(screen.getByText("Nell's Kitchen"));
     expect(await screen.findByText("🚗 Delivery $6.00 · within 10 km")).toBeTruthy();
-    await u.click(await screen.findByRole("button", { name: "+ Add" }));
+    await u.click(await screen.findByRole("button", { name: "Add" }));
     await waitFor(() => expect(screen.queryByText(/Added Lamington/)).toBeNull(), { timeout: 3000 });
     await u.click(screen.getByRole("button", { name: /Order \(1\)/ }));
     await u.click(await screen.findByRole("button", { name: /Delivery \+\$6\.00/ }));
@@ -1381,7 +1413,7 @@ describe("delivery fee, radius and daily limit (delivery spec)", () => {
     const u = await renderSignedIn();
     await u.click(screen.getByText("Nell's Kitchen"));
     expect(await screen.findByText("🚗 Doesn't deliver to Perth")).toBeTruthy();
-    await u.click(await screen.findByRole("button", { name: "+ Add" }));
+    await u.click(await screen.findByRole("button", { name: "Add" }));
     await waitFor(() => expect(screen.queryByText(/Added Lamington/)).toBeNull(), { timeout: 3000 });
     await u.click(screen.getByRole("button", { name: /Order \(1\)/ }));
     await u.click(await screen.findByRole("button", { name: /Delivery/ }));

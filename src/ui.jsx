@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useRef, useState } from "react";
 import { t } from "./theme.js";
 
 // Small shared components used by App and the screens (item 16).
@@ -28,3 +29,24 @@ export function Toast({ toast, z }) {
   const err = toast.kind === "error";
   return <div role={err ? "alert" : "status"} style={{position:"fixed",bottom:"calc(88px + env(safe-area-inset-bottom, 0px))",left:"50%",transform:"translateX(-50%)",background:err?t.no:"#15803d",color:"#fff",padding:"10px 24px",borderRadius:24,fontSize:13,fontWeight:600,zIndex:z,maxWidth:"calc(100vw - 32px)",textAlign:"center",boxShadow:t.shLg}}>{err?"⚠️":"✓"} {toast.msg}</div>;
 }
+
+// Horizontally scrolling chip row with a soft right-edge fade while more chips are off-screen (Product, 18 Dec).
+export function ChipRow({ children, pad = 0, style = {} }) {
+  const ref = useRef(null);
+  const [more, setMore] = useState(false);
+  const check = useCallback(() => { const el = ref.current; if (el) setMore(el.scrollLeft + el.clientWidth < el.scrollWidth - 2); }, []);
+  useEffect(() => {
+    check();
+    window.addEventListener("resize", check);
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(check) : null;
+    if (ro && ref.current) ro.observe(ref.current);
+    return () => { window.removeEventListener("resize", check); ro?.disconnect(); };
+  }, [check, children]);
+  return <div style={{ position: "relative", ...style }}>
+    <div ref={ref} onScroll={check} className="hb-noscroll" style={{ padding: `0 ${pad}px`, display: "flex", gap: 6, overflowX: "auto" }}>{children}</div>
+    {more && <div aria-hidden="true" data-testid="chip-fade" style={{ position: "absolute", top: 0, right: 0, bottom: 0, width: 24, pointerEvents: "none", background: `linear-gradient(to right, rgba(250,247,242,0), ${t.bg})` }}/>}
+  </div>;
+}
+
+// Allergens as one plain line: "Contains: gluten, eggs, dairy" (food-safety info: always visible, read in full by screen readers).
+export const Contains = ({ list, style = {} }) => <p style={{ fontSize: 13, color: t.txt, lineHeight: 1.45, margin: 0, ...style }}><strong>Contains:</strong> {list.map(a => a.toLowerCase()).join(", ")}</p>;
