@@ -1267,6 +1267,11 @@ describe("look quick wins (Product, 18 Dec)", () => {
     // Product P2: the Back button has a 44 px tap area.
     const backBtn = screen.getByRole("button", { name: "Back" });
     expect([backBtn.style.minWidth, backBtn.style.minHeight]).toEqual(["44px", "44px"]);
+    // Product P2: the item sheet's Close and "+ Add to Order" are 44 px too.
+    await u.click(screen.getByText("Lamington"));
+    const close = await screen.findByRole("button", { name: "Close" });
+    expect([close.style.width, close.style.height]).toEqual(["44px", "44px"]);
+    expect(screen.getByRole("button", { name: /\+ Add to Order/ }).style.minHeight).toBe("44px");
   }, 20000);
 });
 

@@ -45,7 +45,7 @@ export const SellerPage=({x})=>{const {addCart,back,bp,chosenSuburb,mobileHeader
             {itemView.image_url
               ? <img src={itemView.image_url} alt="" style={{width:"100%",height:240,objectFit:"cover",display:"block",borderRadius:bp.mobile?"20px 20px 0 0":`${t.r} ${t.r} 0 0`}}/>
               : <div style={{width:"100%",height:200,background:"#fef3c7",display:"flex",alignItems:"center",justifyContent:"center",fontSize:88,borderRadius:bp.mobile?"20px 20px 0 0":`${t.r} ${t.r} 0 0`}}>{itemView.emoji}</div>}
-            <button onClick={()=>setItemView(null)} aria-label="Close" style={{position:"absolute",top:12,right:12,width:34,height:34,borderRadius:17,background:"rgba(0,0,0,0.5)",border:"none",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}><I d={ic.x} s={18} c="#fff"/></button>
+            <button onClick={()=>setItemView(null)} aria-label="Close" style={{position:"absolute",top:8,right:8,width:44,height:44,borderRadius:22,background:"rgba(0,0,0,0.5)",border:"none",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}><I d={ic.x} s={18} c="#fff"/></button>
           </div>
           <div style={{padding:20}}>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:12,marginBottom:4}}><div style={{fontWeight:700,fontSize:20}}>{itemView.name}</div><div style={{fontWeight:700,fontSize:20,color:t.pri,whiteSpace:"nowrap"}}>{money(itemView.price)}</div></div>
@@ -55,7 +55,7 @@ export const SellerPage=({x})=>{const {addCart,back,bp,chosenSuburb,mobileHeader
             {itemView.allergens?.length>0
               ? <Contains list={itemView.allergens} style={{marginBottom:18}}/>
               : <div style={{fontSize:13,color:t.mut,marginBottom:18}}>No allergens listed for this item.</div>}
-            {itemView.sold_out?<div role="status" style={{...s.tip,background:"#e7e5e4",color:"#44403c",fontWeight:600,textAlign:"center"}}>Sold out</div>:x.orders_paused?<div role="status" style={{...s.tip,background:"#fef3c7",color:"#92400e",fontWeight:600,textAlign:"center"}}>This kitchen is not currently accepting orders</div>:<button style={s.btn(true)} onClick={()=>addCart(x,itemView)}>+ Add to Order · {money(itemView.price)}</button>}
+            {itemView.sold_out?<div role="status" style={{...s.tip,background:"#e7e5e4",color:"#44403c",fontWeight:600,textAlign:"center"}}>Sold out</div>:x.orders_paused?<div role="status" style={{...s.tip,background:"#fef3c7",color:"#92400e",fontWeight:600,textAlign:"center"}}>This kitchen is not currently accepting orders</div>:<button style={{...s.btn(true),minHeight:44}} onClick={()=>addCart(x,itemView)}>+ Add to Order · {money(itemView.price)}</button>}
           </div>
         </div>
       </div>}
