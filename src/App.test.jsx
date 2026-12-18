@@ -1063,6 +1063,81 @@ describe("pause orders (owner request)", () => {
     expect(fake.db.profiles.find(p => p.id === seller.id).orders_paused).toBe(false);
   }, 20000);
 
+  // Luxe Block 3: encourage photos, never require them.
+  describe("seller photos (Block 3)", () => {
+    const seller = () => ({ ...nearSeller, council_declared_at: "2026-12-01T00:00:00Z", shop_image_url: null });
+    test("the checklist shows what's missing and hides once both are done", async () => {
+      seed({ profiles: [buyer, seller(), farSeller] });
+      const u = await renderSignedIn(seller());
+      await u.click(screen.getAllByRole("button", { name: /Sell/ })[0]);
+      const card = await screen.findByRole("region", { name: "Make your shop stand out" });
+      expect(within(card).getByText(/Item photos: \d+ of \d+/)).toBeTruthy();
+      const add = within(card).getByRole("button", { name: "Add cover photo" });
+      expect(add.style.minHeight).toBe("44px");
+      await u.click(add);
+      await screen.findByText("Customize Kitchen");
+      const cover = screen.getByRole("button", { name: /Add cover photo/ });
+      expect(cover.tagName).toBe("BUTTON");
+      expect(document.activeElement).toBe(cover);
+      expect(screen.getByText(/A landscape photo of your bakes or kitchen works best/)).toBeTruthy();
+    }, 20000);
+
+    test("no checklist when the cover and every item have photos", async () => {
+      const done = { ...seller(), shop_image_url: "https://cdn.test/shop-icons/seller-near.jpg" };
+      seed({ profiles: [buyer, done, farSeller], menu_items: [{ ...lamington, image_url: "https://cdn.test/a.jpg" }, { ...scones, image_url: "https://cdn.test/b.jpg" }] });
+      const u = await renderSignedIn(done);
+      await u.click(screen.getAllByRole("button", { name: /Sell/ })[0]);
+      await screen.findByText("Taking orders");
+      expect(screen.queryByRole("region", { name: "Make your shop stand out" })).toBeNull();
+    }, 20000);
+
+    test("Add on item photos opens the first item without a photo, and saving an edit works", async () => {
+      seed({ profiles: [buyer, seller(), farSeller] });
+      const u = await renderSignedIn(seller());
+      await u.click(screen.getAllByRole("button", { name: /Sell/ })[0]);
+      const card = await screen.findByRole("region", { name: "Make your shop stand out" });
+      const first = fake.db.menu_items.filter(m => m.seller_id === "seller-near" && m.active !== false && !m.image_url)[0];
+      await u.click(within(card).getByRole("button", { name: new RegExp(`Add a photo to`) }));
+      await screen.findByText("Edit Item");
+      const upload = screen.getByRole("button", { name: /Tap to upload/ });
+      expect(upload.tagName).toBe("BUTTON");
+      expect(upload.style.width).toBe("96px");
+      expect(screen.getByText("Items with a photo stand out. No photo? We'll show the food icon.")).toBeTruthy();
+      const name = screen.getByPlaceholderText("e.g. Lemon Drizzle Cake");
+      expect(name.value).toBe(first.name);
+      await u.clear(name); await u.type(name, "Renamed bake");
+      await u.click(screen.getByRole("button", { name: "Save Changes" }));
+      await screen.findByText("Taking orders");
+      expect(fake.db.menu_items.find(m => m.id === first.id).name).toBe("Renamed bake");
+    }, 20000);
+
+    test("Photo tips opens a dialog that Escape closes", async () => {
+      seed({ profiles: [buyer, seller(), farSeller] });
+      const u = await renderSignedIn(seller());
+      await u.click(screen.getAllByRole("button", { name: /Sell/ })[0]);
+      await u.click(await screen.findByRole("button", { name: /^Edit$/ }));
+      await u.click(screen.getByRole("button", { name: "Photo tips" }));
+      const dlg = screen.getByRole("dialog", { name: "Photo tips" });
+      expect(within(dlg).getByText("Your own bakes only: no stock or internet photos.")).toBeTruthy();
+      const close = within(dlg).getByRole("button", { name: "Close" });
+      expect(close.style.width).toBe("44px");
+      await u.keyboard("{Escape}");
+      expect(screen.queryByRole("dialog", { name: "Photo tips" })).toBeNull();
+    }, 20000);
+
+    test("a cover photo shows Change and Remove; Remove clears it", async () => {
+      const has = { ...seller(), shop_image_url: "https://cdn.test/storage/v1/object/public/shop-images/shop-icons/seller-near.jpg" };
+      seed({ profiles: [buyer, has, farSeller] });
+      const u = await renderSignedIn(has);
+      await u.click(screen.getAllByRole("button", { name: /Sell/ })[0]);
+      await u.click(await screen.findByRole("button", { name: /^Edit$/ }));
+      expect(screen.getByRole("button", { name: "Change" }).style.minHeight).toBe("44px");
+      await u.click(screen.getByRole("button", { name: "Remove" }));
+      await screen.findByRole("button", { name: /Add cover photo/ });
+      expect(fake.db.profiles.find(p => p.id === "seller-near").shop_image_url).toBeNull();
+    }, 20000);
+  });
+
   // QA, dev f840f7c: a failed save must not show the kitchen as paused.
   test("if pausing fails to save, the kitchen stays open and the seller sees an error (QA)", async () => {
     const seller = { ...nearSeller, council_declared_at: "2026-12-01T00:00:00Z" };
