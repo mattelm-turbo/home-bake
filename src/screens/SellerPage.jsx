@@ -1,6 +1,6 @@
 import { useContext, useEffect, useState } from "react";
 import { AppCtx } from "../appContext.js";
-import { DISPLAY, ic, t } from "../theme.js";
+import { CUISINES, DISPLAY, ic, t } from "../theme.js";
 import { kitchenTier, tierRing } from "../lib/badges.js";
 import { BadgeRow } from "./BadgeRow.jsx";
 import { shopTimingLine } from "../lib/timing.js";
@@ -18,7 +18,7 @@ export const SellerPage=({x})=>{const {addCart,back,bp,chosenSuburb,mobileHeader
         <button aria-label="Back" onClick={back} style={{position:"absolute",top:12,left:12,width:44,height:44,borderRadius:22,border:"none",background:"#fff",boxShadow:"0 2px 8px rgba(28,25,23,.18)",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",color:t.txt}}><I d={ic.back}/></button></div>
       <div style={s.sec}><div style={{position:"relative",marginTop:-28,background:t.card,borderRadius:20,padding:20,boxShadow:SH,marginBottom:20,...tierRing(kitchenTier(x))}}>
         <h1 style={{margin:"0 0 6px",fontFamily:DISPLAY,fontWeight:600,fontSize:26,lineHeight:1.2,overflowWrap:"anywhere"}}>{x.name}</h1>
-        {(kitchenTier(x)||x.verified)&&<div style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"center",margin:"0 0 4px"}}><BadgeRow kitchen={x} s={s} size={16} fontSize={12}/></div>}
+        {(()=>{const flag=x.cuisine&&CUISINES.find(c=>c.name===x.cuisine);return(kitchenTier(x)||x.verified||flag)&&<div style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"center",margin:"0 0 4px"}}><BadgeRow kitchen={x} s={s} size={16} fontSize={12}/>{flag&&<span role="img" aria-label={flag.name} style={{fontSize:18,lineHeight:1}}>{flag.flag}</span>}</div>;})()}
         <div style={{fontSize:13,color:"#57534e"}}>{[x.suburb,x.dist>0&&x.dist<999?`${x.dist} km`:null,reviewsTxt].filter(Boolean).join(" · ")}</div>
         {x.orders_paused&&<div role="status" style={{...s.tip,background:"#fef3c7",color:"#92400e",fontWeight:600,margin:"12px 0 0"}}>This kitchen is not currently accepting orders</div>}
         {x.bio&&<p style={{fontSize:15,color:"#44403c",lineHeight:1.55,margin:"12px 0 0"}}>{x.bio}</p>}

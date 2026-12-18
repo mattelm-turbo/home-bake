@@ -1257,6 +1257,22 @@ describe("look quick wins (Product, 18 Dec)", () => {
     expect(screen.getAllByText((_, el) => el.tagName === "P" && el.textContent === "Contains: gluten, eggs, dairy")).toHaveLength(2);
   }, 20000);
 
+  test("the shop page shows the cuisine flag after the badges, like Browse (Product P2)", async () => {
+    const { CUISINES } = await import("./theme.js");
+    const c = CUISINES[0];
+    seed({ profiles: [buyer, { ...nearSeller, cuisine: c.name, completed_orders: 12 }, farSeller] });
+    const u = await renderSignedIn();
+    expect(screen.getByRole("img", { name: c.name })).toBeTruthy();
+    await u.click(screen.getByText("Nell's Kitchen"));
+    expect(await screen.findByText("Silver baker")).toBeTruthy();
+    expect(screen.getByRole("img", { name: c.name }).textContent).toBe(c.flag);
+  }, 20000);
+
+  test("photo clean-up ignores photos that aren't in our storage (e.g. stock images)", async () => {
+    const { storagePath } = await import("./lib/images.js");
+    expect(storagePath("https://images.unsplash.com/photo-123?w=800", "menu-images")).toBeNull();
+  });
+
   test("the shop name shows once, and Add is an outlined button", async () => {
     const u = await renderSignedIn();
     await u.click(screen.getByText("Nell's Kitchen"));
