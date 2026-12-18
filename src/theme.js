@@ -67,7 +67,7 @@ export const mkCss=bp=>{const mob=bp.mobile,px=mob?16:bp.tablet?24:32;return{
   // Chips (categories, sort, menu): neutral when off, near-black when on; orange is for actions and prices.
   chip:on=>({padding:"8px 14px",minHeight:44,borderRadius:t.rs,border:`1px solid ${on?"#1c1917":"#e7e5e4"}`,background:on?"#1c1917":"#fff",color:on?"#faf7f2":"#44403c",fontWeight:600,fontSize:fs.xs,cursor:"pointer",whiteSpace:"nowrap",flexShrink:0}),
   // Pickup/Delivery pills: neutral.
-  pill:{display:"inline-flex",alignItems:"center",gap:5,padding:"3px 10px",borderRadius:20,fontSize:11,fontWeight:600,background:"#f5f5f4",color:"#44403c"},
+  pill:{display:"inline-flex",alignItems:"center",gap:5,whiteSpace:"nowrap",padding:"3px 10px",borderRadius:20,fontSize:11,fontWeight:600,background:"#f5f5f4",color:"#44403c"},
   btnS:p=>({padding:"8px 14px",minHeight:44,borderRadius:t.rs,border:"none",background:p?t.pri:"transparent",color:p?"#fff":t.acc,fontWeight:600,fontSize:12,cursor:"pointer",boxShadow:p?"none":`inset 0 0 0 1.5px ${t.bdr}`}),
   inp:{width:"100%",padding:"12px 14px",borderRadius:t.rs,border:`1.5px solid ${t.bdr}`,fontSize:14,background:t.card,outline:"none",boxSizing:"border-box",fontFamily:"inherit"},
   ta:{width:"100%",padding:"12px 14px",borderRadius:t.rs,border:`1.5px solid ${t.bdr}`,fontSize:14,background:t.card,outline:"none",boxSizing:"border-box",fontFamily:"inherit",minHeight:70,resize:"vertical"},
