@@ -250,7 +250,7 @@ export default function App(){
     <div style={{width:"100%",maxWidth:440,maxHeight:"90vh",overflowY:"auto",borderRadius:t.r,background:t.card,boxShadow:"0 16px 48px rgba(0,0,0,0.2)",padding:24,position:"relative"}} onClick={e=>e.stopPropagation()}>
       <button onClick={()=>{authReturnRef.current=null;setShowAuth(false);}} style={{position:"absolute",top:12,right:12,background:"none",border:"none",cursor:"pointer",color:t.mut,padding:4}}><I d={ic.x} s={20}/></button>
       {authScreen==="login"&&<>
-        <div style={{textAlign:"center",marginBottom:20}}><img src="/logo-full.png" alt="HomeBaked" style={{maxWidth:160,height:"auto",margin:"0 auto 8px"}} onError={e=>{e.target.style.display="none"}}/></div>
+        <div style={{textAlign:"center",marginBottom:20}}><picture><source type="image/webp" srcSet="/logo/logo-full-soft.webp"/><img src="/logo/logo-full-soft.png" alt="HomeBaked" width={419} height={373} style={{display:"block",maxWidth:160,height:"auto",margin:"0 auto 8px"}}/></picture></div>
         <div style={{fontWeight:700,fontSize:18,marginBottom:16}}>Sign in</div>
         <div style={{marginBottom:12}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Email</label><input style={s.inp} type="email" placeholder="you@example.com" value={authEmail} onChange={e=>{setAuthEmail(e.target.value);setAuthErr("");}}/></div>
         <div style={{marginBottom:16}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Password</label><input style={s.inp} type="password" placeholder="••••••••" value={authPass} onChange={e=>{setAuthPass(e.target.value);setAuthErr("");}} onKeyDown={e=>e.key==="Enter"&&handleLogin()}/></div>
@@ -264,7 +264,7 @@ export default function App(){
         </div>
       </>}
       {authScreen==="signup"&&<>
-        <div style={{textAlign:"center",marginBottom:16}}><img src="/logo-full.png" alt="HomeBaked" style={{maxWidth:140,height:"auto",margin:"0 auto 4px"}} onError={e=>{e.target.style.display="none"}}/></div>
+        <div style={{textAlign:"center",marginBottom:16}}><picture><source type="image/webp" srcSet="/logo/logo-full-soft.webp"/><img src="/logo/logo-full-soft.png" alt="HomeBaked" width={419} height={373} style={{display:"block",maxWidth:140,height:"auto",margin:"0 auto 4px"}}/></picture></div>
         <div style={{fontWeight:700,fontSize:18,marginBottom:16}}>Create Account</div>
         <div style={{display:"flex",gap:8,marginBottom:12}}><div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>First name *</label><input style={s.inp} placeholder="Sarah" value={authFirst} onChange={e=>setAuthFirst(e.target.value)}/></div><div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Last name *</label><input style={s.inp} placeholder="Smith" value={authLast} onChange={e=>setAuthLast(e.target.value)}/></div></div>
         <div style={{marginBottom:12}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Email *</label><input style={s.inp} type="email" placeholder="sarah@example.com" value={authEmail} onChange={e=>setAuthEmail(e.target.value)}/></div>
