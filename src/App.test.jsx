@@ -521,7 +521,7 @@ describe("known bugs (fix, then change test.fails → test)", () => {
     await u.click(await screen.findByRole("button", { name: "✓ Confirm" }));
     await screen.findByText(/Order confirmed/);
     // Still on Selling, now showing the next step for the confirmed order.
-    expect(await screen.findByRole("button", { name: "📦 Ready for Pickup" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Ready for Pickup" })).toBeTruthy();
   }, 15000);
 
   test("the browse search box keeps focus while the app updates (item 16)", async () => {

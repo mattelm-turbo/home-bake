@@ -153,7 +153,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
 
     // ─── Report Issue View ──────────────────────────────────────────────
     if(reportingOrder){
-      const reasons=[{id:"wrong_item",label:"Wrong item received",icon:"📦"},{id:"quality_issue",label:"Quality not as described",icon:"👎"},{id:"damaged",label:"Item arrived damaged",icon:"💔"},{id:"not_received",label:"Never received my order",icon:"❌"},{id:"other",label:"Other issue",icon:"❓"}];
+      const reasons=[{id:"wrong_item",label:"Wrong item received",icon:"bag"},{id:"quality_issue",label:"Quality not as described",icon:"thumbDown"},{id:"damaged",label:"Item arrived damaged",icon:"broken"},{id:"not_received",label:"Never received my order",icon:"xCircle"},{id:"other",label:"Other issue",icon:"help"}];
       return<>{mobileHeader}<div style={s.hdr}><button aria-label="Back" style={s.bck} onClick={()=>{setReportingOrder(null);setDisputeReason("");setDisputeDesc("");}}><I d={ic.back}/></button><span style={s.hdrT}>Report an Issue</span></div>
         <div style={{...s.sec,maxWidth:500,margin:"0 auto"}}>
           <div style={{...s.card,padding:14,marginBottom:16}}>
@@ -163,7 +163,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
           <div style={{fontWeight:600,fontSize:14,marginBottom:10}}>What went wrong?</div>
           <div style={{display:"flex",flexDirection:"column",gap:8,marginBottom:16}}>
             {reasons.map(r=><button key={r.id} onClick={()=>setDisputeReason(r.id)} style={{display:"flex",alignItems:"center",gap:12,padding:"14px 16px",borderRadius:t.rs,border:disputeReason===r.id?`2px solid ${t.pri}`:`1.5px solid ${t.bdr}`,background:disputeReason===r.id?t.priL:t.card,cursor:"pointer",textAlign:"left"}}>
-              <span style={{fontSize:22}}>{r.icon}</span>
+              <span aria-hidden="true" style={{display:"flex",color:"#44403c"}}><I d={ic[r.icon]} s={20}/></span>
               <span style={{fontSize:14,fontWeight:disputeReason===r.id?600:400,color:disputeReason===r.id?t.pri:t.txt}}>{r.label}</span>
             </button>)}
           </div>
@@ -205,7 +205,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
       const otherGone=!(isBuyer?activeOrder.seller_id:activeOrder.buyer_id);
       return<>{mobileHeader}<div style={s.hdr}><button aria-label="Back" style={s.bck} onClick={()=>setActiveOrder(null)}><I d={ic.back}/></button><span style={s.hdrT}>Chat with {otherGone?DELETED:(otherParty?.name||(isBuyer?"Seller":"Buyer"))}</span></div>
         <div style={{...s.sec,maxWidth:600,margin:"0 auto"}}>
-          <div style={{...s.card,padding:12,marginBottom:12}}>{fulfilLine(activeOrder)&&<div style={{fontSize:14,fontWeight:600,marginBottom:4}}>{fulfilLine(activeOrder)}</div>}<div style={{fontSize:12,color:t.mut}}>Order #{activeOrder.id.slice(0,8)} · {activeOrder.method==="pickup"?"📦 Pickup":"🚗 Delivery"} · {money(activeOrder.total)}</div>{activeOrder.notes&&<div style={{fontSize:13,marginTop:6,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}><b>Notes:</b> {activeOrder.notes}</div>}</div>
+          <div style={{...s.card,padding:12,marginBottom:12}}>{fulfilLine(activeOrder)&&<div style={{fontSize:14,fontWeight:600,marginBottom:4}}>{fulfilLine(activeOrder)}</div>}<div style={{fontSize:12,color:t.mut}}>Order #{activeOrder.id.slice(0,8)} · <span style={{display:"inline-flex",alignItems:"center",gap:4,verticalAlign:"middle"}}><I d={activeOrder.method==="pickup"?ic.bag:ic.truck} s={13}/>{activeOrder.method==="pickup"?"Pickup":"Delivery"}</span> · {money(activeOrder.total)}</div>{activeOrder.notes&&<div style={{fontSize:13,marginTop:6,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}><b>Notes:</b> {activeOrder.notes}</div>}</div>
           <div style={{minHeight:300,maxHeight:400,overflowY:"auto",marginBottom:12,padding:4}}>
             {messages.length===0&&<div style={{textAlign:"center",padding:40,color:t.mut}}><div style={{fontSize:32,marginBottom:8}}>💬</div><div style={{fontSize:13}}>No messages yet. Start the conversation!</div></div>}
             {messages.map(m=>{const team=!!m.from_admin;const mine=!team&&m.sender_id===session.user.id;return<div key={m.id} style={{display:"flex",justifyContent:mine?"flex-end":"flex-start",marginBottom:8}}>
@@ -234,18 +234,18 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
             <div style={{fontSize:13,color:t.mut,marginBottom:16}}>Choose which emails you'd like to receive. {notifSaving&&<span style={{color:t.acc}}>Saving...</span>}</div>
             {notifPrefs&&<div style={{display:"flex",flexDirection:"column",gap:4}}>
               {[
-                {key:"email_new_order",label:"New orders",desc:"Get notified when someone places an order from your kitchen",icon:"🛒"},
-                {key:"email_order_update",label:"Order updates",desc:"Status changes on your purchases (confirmed, ready, etc)",icon:"📦"},
-                {key:"email_new_message",label:"New messages",desc:"When a buyer or seller sends you a message",icon:"💬"},
-                {key:"email_dispute",label:"Disputes & issues",desc:"When a buyer reports an issue with your order",icon:"⚠️"},
-                {key:"email_marketing",label:"Tips & updates",desc:"Baking tips, new features, and HomeBaked news",icon:"📰"},
+                {key:"email_new_order",label:"New orders",desc:"Get notified when someone places an order from your kitchen",icon:"cart"},
+                {key:"email_order_update",label:"Order updates",desc:"Status changes on your purchases (confirmed, ready, etc)",icon:"bag"},
+                {key:"email_new_message",label:"New messages",desc:"When a buyer or seller sends you a message",icon:"msg"},
+                {key:"email_dispute",label:"Disputes & issues",desc:"When a buyer reports an issue with your order",icon:"alert"},
+                {key:"email_marketing",label:"Tips & updates",desc:"Baking tips, new features, and HomeBaked news",icon:"news"},
               ].map(pref=><label key={pref.key} style={{display:"flex",alignItems:"center",gap:12,padding:"14px 0",minHeight:44,borderBottom:`1px solid ${t.bdr}`,cursor:"pointer"}}>
                 <div style={{position:"relative",width:44,height:24,borderRadius:12,background:notifPrefs[pref.key]?t.ok:t.bdr,transition:"background 0.2s",flexShrink:0}}>
                   <div style={{position:"absolute",top:2,left:notifPrefs[pref.key]?22:2,width:20,height:20,borderRadius:10,background:"#fff",boxShadow:"0 1px 3px rgba(0,0,0,0.2)",transition:"left 0.2s"}}/>
                   <input type="checkbox" role="switch" checked={!!notifPrefs[pref.key]} onChange={e=>updateNotifPref(pref.key,e.target.checked)} style={{position:"absolute",inset:0,width:"100%",height:"100%",margin:0,opacity:0,cursor:"pointer"}}/>
                 </div>
                 <div style={{flex:1}}>
-                  <div style={{display:"flex",alignItems:"center",gap:6}}><span style={{fontSize:16}}>{pref.icon}</span><span style={{fontWeight:600,fontSize:14}}>{pref.label}</span></div>
+                  <div style={{display:"flex",alignItems:"center",gap:6}}><span aria-hidden="true" style={{display:"flex",color:"#44403c"}}><I d={ic[pref.icon]} s={16}/></span><span style={{fontWeight:600,fontSize:14}}>{pref.label}</span></div>
                   <div style={{fontSize:12,color:t.mut,marginTop:2}}>{pref.desc}</div>
                 </div>
               </label>)}
@@ -369,7 +369,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
                   <div style={{fontWeight:600,fontSize:13}}>{bought?`Bought from ${partyName(o,"seller")}`:`Sold to ${partyName(o,"buyer")}`}</div>
                   <div style={{fontWeight:700,fontSize:13,color:bought?t.pri:"#15803d",whiteSpace:"nowrap"}}>{money(o.total)}</div>
                 </div>
-                <div style={{fontSize:12,color:t.mut,margin:"2px 0 6px"}}>{o.order_items?.map(oi=>`${oi.quantity}x ${oi.item_name}`).join(", ")} · {o.method==="pickup"?"📦":"🚗"} {o.method}</div>
+                <div style={{fontSize:12,color:t.mut,margin:"2px 0 6px"}}>{o.order_items?.map(oi=>`${oi.quantity}x ${oi.item_name}`).join(", ")} · <span style={{display:"inline-flex",alignItems:"center",gap:4,verticalAlign:"middle"}}><I d={o.method==="pickup"?ic.bag:ic.truck} s={13}/>{o.method}</span></div>
                 <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:6}}>
                   <span style={{fontSize:11,color:t.mut}}>{new Date(o.created_at).toLocaleDateString("en-AU",{day:"numeric",month:"short",year:"numeric"})}</span>
                   <div style={{display:"flex",gap:6}}>
@@ -405,7 +405,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
                 <div style={{width:40,height:40,borderRadius:10,background:t.priL,display:"flex",alignItems:"center",justifyContent:"center",fontSize:20,overflow:"hidden"}}>{o.seller?.shop_image_url?<img src={o.seller.shop_image_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:<Food e={o.seller?.avatar_emoji} lazy/>}</div>
                 <div><div style={{fontWeight:600,fontSize:14}}>{partyName(o,"seller")}</div><div style={{fontSize:11,color:t.mut}}>{o.seller?.suburb}</div></div>
               </div>
-              <div style={{textAlign:"right"}}><div style={{fontWeight:700,color:t.pri}}>{money(o.total)}</div><div style={{fontSize:11,color:t.mut}}>{o.method==="pickup"?"📦":"🚗"} {o.method}</div></div>
+              <div style={{textAlign:"right"}}><div style={{fontWeight:700,color:t.pri}}>{money(o.total)}</div><div style={{fontSize:11,color:t.mut}}><span style={{display:"inline-flex",alignItems:"center",gap:4,verticalAlign:"middle"}}><I d={o.method==="pickup"?ic.bag:ic.truck} s={13}/>{o.method}</span></div></div>
             </div>
             {fulfilLine(o)&&<div style={{fontSize:13,fontWeight:600,marginBottom:4}}>{fulfilLine(o)}</div>}
             <div style={{fontSize:12,color:t.mut,marginBottom:8}}>{o.order_items?.map(oi=>`${oi.quantity}x ${oi.item_name}`).join(", ")}</div>
@@ -431,7 +431,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
           {openSales.map(o=><div key={o.id} style={{...s.card,padding:16,marginBottom:10}}>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
               <div><div style={{fontWeight:600,fontSize:14}}>Order from {partyName(o,"buyer")}</div><div style={{fontSize:11,color:t.mut}}>{o.method==="delivery"&&o.delivery_suburb?`${o.delivery_suburb}${o.delivery_km!=null?` · ${Number(o.delivery_km)} km`:""}`:o.buyer?.suburb}</div></div>
-              <div style={{textAlign:"right"}}><div style={{fontWeight:700,color:"#15803d"}}>{money(o.total)}</div><div style={{fontSize:11,color:t.mut}}>{o.method==="pickup"?"📦":"🚗"} {o.method}</div></div>
+              <div style={{textAlign:"right"}}><div style={{fontWeight:700,color:"#15803d"}}>{money(o.total)}</div><div style={{fontSize:11,color:t.mut}}><span style={{display:"inline-flex",alignItems:"center",gap:4,verticalAlign:"middle"}}><I d={o.method==="pickup"?ic.bag:ic.truck} s={13}/>{o.method}</span></div></div>
             </div>
             {fulfilLine(o)&&<div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",fontSize:13,fontWeight:600,marginBottom:4}}><span>{fulfilLine(o)}</span>{dueBadge(o,profile?.state)&&<span style={s.badge("#fef3c7","#92400e")}>{dueBadge(o,profile?.state)}</span>}</div>}
             <div style={{fontSize:12,color:t.mut,marginBottom:8}}>{o.order_items?.map(oi=>`${oi.quantity}x ${oi.item_name}`).join(", ")}</div>
@@ -452,14 +452,14 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
             {o.status!=="completed"&&o.status!=="cancelled"&&o.status!=="disputed"&&<div>
               <div style={{fontSize:12,fontWeight:600,marginBottom:6,color:t.mut}}>Update status</div>
               <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
-                {[{status:"confirmed",label:"✓ Confirm",bg:"#dbeafe",fg:"#1e40af"},{status:"ready",label:o.method==="pickup"?"📦 Ready for Pickup":"🚗 Out for Delivery",bg:"#fef3c7",fg:"#92400e"},{status:"completed",label:"✅ Completed",bg:t.okBg,fg:"#166534"},{status:"cancelled",label:"✕ Cancel",bg:"#fef2f2",fg:"#b91c1c"}]
+                {[{status:"confirmed",label:"✓ Confirm",bg:"#dbeafe",fg:"#1e40af"},{status:"ready",label:o.method==="pickup"?"Ready for Pickup":"Out for Delivery",icon:o.method==="pickup"?"bag":"truck",bg:"#fef3c7",fg:"#92400e"},{status:"completed",label:"✅ Completed",bg:t.okBg,fg:"#166534"},{status:"cancelled",label:"✕ Cancel",bg:"#fef2f2",fg:"#b91c1c"}]
                 // T-1: an order can't be marked completed before the day it's due (the server refuses too).
                 .filter(st=>nextStatuses(o.status).includes(st.status)&&!(st.status==="completed"&&o.fulfil_date&&o.fulfil_date>todayIn(stateTimezone(profile?.state))))
                 .map(st=><button key={st.status} onClick={async()=>{
                   const{ok,error}=await updateOrderStatus(supabase,{order:o,status:st.status,sellerId:session.user.id});
                   if(!ok){showError(error?.code==="22023"&&/^This order is due/.test(error.message||"")?error.message:"Couldn't update the order — please try again");loadOrders();return;}
                   loadOrders();showToast(`Order ${st.status}`);
-                }} style={{minHeight:44,padding:"10px 14px",borderRadius:22,fontSize:13,fontWeight:600,border:"none",cursor:"pointer",background:st.bg,color:st.fg}}>{st.label}</button>)}
+                }} style={{minHeight:44,padding:"10px 14px",borderRadius:22,fontSize:13,fontWeight:600,border:"none",cursor:"pointer",background:st.bg,color:st.fg}}>{st.icon&&<span aria-hidden="true" style={{display:"inline-flex",verticalAlign:"middle",marginRight:4}}><I d={ic[st.icon]} s={14}/></span>}{st.label}</button>)}
               </div>
               {o.fulfil_date&&o.fulfil_date>todayIn(stateTimezone(profile?.state))&&<div style={{fontSize:12,color:t.mut,marginTop:6}}>You can mark it completed from {fmtDate(o.fulfil_date)}.</div>}
             </div>}

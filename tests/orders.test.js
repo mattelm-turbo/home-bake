@@ -240,8 +240,8 @@ describe('nextStatuses', () => {
 describe('status chat messages', () => {
   it.each([
     ['confirmed', 'pickup', 'Your order has been confirmed! 🎉'],
-    ['ready', 'pickup', 'Your order is ready for pickup! 📦'],
-    ['ready', 'delivery', 'Your order is out for delivery! 🚗'],
+    ['ready', 'pickup', 'Your order is ready for pickup.'],
+    ['ready', 'delivery', 'Your order is out for delivery.'],
     ['completed', 'pickup', 'Order complete! Thanks for supporting local bakers 🍰'],
     ['cancelled', 'delivery', 'Unfortunately this order has been cancelled. Please message for details.'],
   ])('%s (%s)', (status, method, chat) => {
@@ -265,7 +265,7 @@ describe('updateOrderStatus', () => {
     expect(sb.calls.map(c => c.table)).toEqual(['rpc:set_order_status', 'messages'])
     expect(sb.calls[0].payload).toEqual({ order_id: 'order-1', status: 'ready' })
     expect(sb.find('messages', 'insert')[0].payload).toEqual({
-      order_id: 'order-1', sender_id: 'seller-ann', receiver_id: BUYER, body: 'Your order is ready for pickup! 📦',
+      order_id: 'order-1', sender_id: 'seller-ann', receiver_id: BUYER, body: 'Your order is ready for pickup.',
     })
     expect(sb.invokes.map(i => i.body)).toEqual([{ type: 'order_status', order_id: 'order-1' }])
   })
