@@ -3,6 +3,7 @@ import { AppCtx } from "../appContext.js";
 import { supabase } from "../supabaseClient";
 import { ALLERGENS, CATS, EMOJIS, ic, t } from "../theme.js";
 import { I } from "../ui.jsx";
+import { UNSUPPORTED_PHOTO, cleanPhoto, storagePath } from "../lib/images.js";
 
 export const MenuItemForm=({mf,setMf,s:_s})=>{const {session,showError}=useContext(AppCtx);
     const photoRef=useRef(null);
@@ -11,12 +12,14 @@ export const MenuItemForm=({mf,setMf,s:_s})=>{const {session,showError}=useConte
       const file=e.target.files?.[0];if(!file)return;
       if(file.size>5*1024*1024){showError("Image must be under 5MB");return;}
       setUploadingItemPhoto(true);
-      const ext=file.name.split(".").pop();
-      const path=`${session.user.id}/${Date.now()}.${ext}`;
-      let{error}=await supabase.storage.from("menu-images").upload(path,file,{upsert:true});
-      if(error){await supabase.storage.createBucket("menu-images",{public:true});const retry=await supabase.storage.from("menu-images").upload(path,file,{upsert:true});error=retry.error;}
+      // Security U-1/U-4: re-encode (drops EXIF/GPS); extension from the new type.
+      let clean;try{clean=await cleanPhoto(file);}catch(err){showError(err.message||UNSUPPORTED_PHOTO);setUploadingItemPhoto(false);if(photoRef.current)photoRef.current.value="";return;}
+      const path=`${session.user.id}/${Date.now()}.${clean.ext}`;
+      const{error}=await supabase.storage.from("menu-images").upload(path,clean.blob,{contentType:clean.type});
       if(error){showError("Upload failed");setUploadingItemPhoto(false);return;}
       const{data:urlData}=supabase.storage.from("menu-images").getPublicUrl(path);
+      // Security U-3: a photo replaced before saving is removed, not left public.
+      const prev=storagePath(mf.image_url,"menu-images");if(prev&&prev.startsWith(`${session.user.id}/`))supabase.storage.from("menu-images").remove([prev]);
       if(urlData?.publicUrl)setMf(p=>({...p,image_url:urlData.publicUrl}));
       setUploadingItemPhoto(false);
       if(photoRef.current)photoRef.current.value="";

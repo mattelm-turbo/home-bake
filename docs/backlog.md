@@ -1,6 +1,6 @@
 # Engineering backlog
 
-The single work queue is the QA doc **"HomeBaked: Order & Email Fixes"**
+The single work queue is the QA doc **"HomeBaked Backlog"**
 (https://claude.ai/artifact/69LX9aCRUEyWSgEEq9uE66). Item numbers in commits and tests refer to it.
 
 Process: the Developer session makes every change on `dev` (dev site + dev Supabase) and sets the
