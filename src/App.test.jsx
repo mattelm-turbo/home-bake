@@ -370,10 +370,10 @@ describe("seller order actions (items 4, 10, 21)", () => {
     seed({ orders: [sale("pending")] });
     const u = await renderSignedIn(nearSeller);
     await openSelling(u);
-    for (const name of ["✓ Confirm", "✕ Cancel"]) {
+    for (const name of ["Confirm", "Cancel"]) {
       expect((await screen.findByRole("button", { name })).style.minHeight).toBe("44px"); // Product P2: 44px targets
     }
-    await u.click(await screen.findByRole("button", { name: "✓ Confirm" }));
+    await u.click(await screen.findByRole("button", { name: "Confirm" }));
     await screen.findByText(/Order confirmed/);
     expect(fake.db.orders[0].status).toBe("confirmed");
     expect(fake.writes("rpc:set_order_status")[0].payload).toEqual({ order_id: "sale-1", status: "confirmed" });
@@ -385,7 +385,7 @@ describe("seller order actions (items 4, 10, 21)", () => {
     seed({ orders: [sale("pending")] });
     const u = await renderSignedIn(nearSeller);
     await openSelling(u);
-    const confirm = await screen.findByRole("button", { name: "✓ Confirm" });
+    const confirm = await screen.findByRole("button", { name: "Confirm" });
     fake.db.orders[0].status = "completed"; // changed elsewhere since the page loaded
     vi.spyOn(console, "error").mockImplementation(() => {});
     await u.click(confirm);
@@ -518,10 +518,35 @@ describe("known bugs (fix, then change test.fails → test)", () => {
     const u = await renderSignedIn(nearSeller);
     await u.click(screen.getAllByText("Account")[0]);
     await u.click(await screen.findByRole("button", { name: "Selling (1)" }));
-    await u.click(await screen.findByRole("button", { name: "✓ Confirm" }));
+    await u.click(await screen.findByRole("button", { name: "Confirm" }));
     await screen.findByText(/Order confirmed/);
     // Still on Selling, now showing the next step for the confirmed order.
     expect(await screen.findByRole("button", { name: "Ready for Pickup" })).toBeTruthy();
+  }, 15000);
+
+  // Luxe Block 4: one status pill, one solid next step, charcoal tabs.
+  test("seller order cards: sentence-case pill, Confirm solid, Cancel outlined red, Selling tab charcoal (Block 4)", async () => {
+    seed({ orders: [{ id: "sale-1", buyer_id: buyer.id, seller_id: nearSeller.id, method: "delivery", status: "pending", total: 6,
+      created_at: new Date().toISOString(), order_items: [{ quantity: 1, item_name: "Lamington" }] }] });
+    const u = await renderSignedIn(nearSeller);
+    await u.click(screen.getAllByText("Account")[0]);
+    const tab = await screen.findByRole("button", { name: "Selling (1)" });
+    await u.click(tab);
+    expect(tab.style.background).toBe("rgb(28, 25, 23)");
+    expect(await screen.findByText("Pending")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Confirm" }).style.background).toBe("rgb(194, 65, 12)");
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    expect(cancel.style.background).toBe("transparent");
+    expect(cancel.style.color).toBe("rgb(185, 28, 28)");
+    expect(screen.getByRole("heading", { name: "My Sales" })).toBeTruthy();
+  }, 15000);
+
+  test("the empty cart offers Browse bakers (Block 4)", async () => {
+    const u = await renderSignedIn();
+    await u.click(screen.getAllByRole("button", { name: /Order/ })[0]);
+    await screen.findByText("Nothing here yet");
+    await u.click(screen.getByRole("button", { name: "Browse bakers" }));
+    expect(await screen.findByPlaceholderText("Search suburb...")).toBeTruthy();
   }, 15000);
 
   test("the browse search box keeps focus while the app updates (item 16)", async () => {
@@ -1052,7 +1077,7 @@ describe("pause orders (owner request)", () => {
     expect(btn.style.minHeight).toBe("44px");
     expect(screen.getByText("Taking orders")).toBeTruthy();
     await u.click(btn);
-    await screen.findByText("Orders paused", { selector: "div" });
+    await screen.findByText("Orders paused", { selector: "h2" });
     expect(fake.db.profiles.find(p => p.id === seller.id).orders_paused).toBe(true);
     expect(screen.queryByRole("button", { name: /^Pause orders/ })).toBeNull();
     const pressed = screen.getByRole("button", { name: /^Resume orders/ });
@@ -1452,7 +1477,7 @@ describe("completion date (Security T-1)", () => {
     await u.click(screen.getAllByRole("button", { name: /Account/ })[0]);
     await u.click(await screen.findByRole("button", { name: /Selling/ }));
     expect(await screen.findByText(`You can mark it completed from ${fmtDate(later)}.`)).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: /Completed/ })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: /^Complete$/ })).toHaveLength(1);
     // The server refuses an early completion too (fake mirrors 20261214000500).
     const { error } = await fake.client.rpc("set_order_status", { order_id: "o-later", status: "completed" });
     expect(error.message).toBe(`This order is due ${fmtDate(later)}. You can mark it completed from that day.`);

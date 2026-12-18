@@ -61,3 +61,9 @@ export const Food = ({ e, size = "62%", alt = "", lazy = false }) => <img src={f
 // Photo or warm placeholder tile with the food icon (Luxe block 2). Decorative: alt="".
 export const Cover=({src,emoji,ratio="16 / 9",height,radius=0,iconSize=56})=><div style={{position:"relative",width:"100%",aspectRatio:height?undefined:ratio,height,background:"#f3e8d6",borderRadius:radius,overflow:"hidden",display:"flex",alignItems:"center",justifyContent:"center"}}>
   {src?<img src={src} alt="" width={640} height={360} loading="lazy" decoding="async" style={{position:"absolute",inset:0,width:"100%",height:"100%",objectFit:"cover"}}/>:<Food e={emoji} size={iconSize}/>}</div>;
+
+// Luxe Block 4: empty-state icon on the warm tile.
+export const EmptyIcon=({d})=><div aria-hidden="true" style={{width:64,height:64,borderRadius:18,background:"#f3e8d6",display:"flex",alignItems:"center",justifyContent:"center",margin:"0 auto 10px",color:"#57534e"}}><I d={d} s={28}/></div>;
+// Luxe Block 4: one status pill, sentence case. Ready reads "Out for delivery" on delivery orders.
+const STATUS_LABEL={pending:"Pending",confirmed:"Confirmed",completed:"Completed",cancelled:"Cancelled",disputed:"Disputed"};
+export const StatusPill=({o,s})=><span style={s.status(o.status)}>{o.status==="disputed"&&<I d={ic.alert} s={13}/>}{o.status==="ready"?(o.method==="delivery"?"Out for delivery":"Ready"):(STATUS_LABEL[o.status]||o.status)}</span>;

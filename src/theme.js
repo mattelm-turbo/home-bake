@@ -13,6 +13,7 @@ export const ic = {
   edit:"M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z",
   logout:"M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9",
   x:"M18 6L6 18M6 6l12 12",
+  chev:"M6 9l6 6 6-6",
   check:"M20 6L9 17l-5-5",
   bag:"M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4zM3 6h18M16 10a4 4 0 0 1-8 0",
   truck:"M1 3h15v13H1zM16 8h4l3 3v5h-7zM5.5 21a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM18.5 21a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z",
@@ -67,7 +68,18 @@ export const mkCss=bp=>{const mob=bp.mobile,px=mob?16:bp.tablet?24:32;return{
   bck:{background:"none",border:"none",cursor:"pointer",color:t.txt,padding:0,minWidth:44,minHeight:44,margin:"-10px 0 -10px -10px",display:"inline-flex",alignItems:"center",justifyContent:"center",flexShrink:0},sec:{padding:`0 ${px}px`},
   grid:{display:"grid",gridTemplateColumns:bp.desktop?"1fr 1fr":bp.tablet?"1fr 1fr":"1fr",gap:12},
   menuGrid:{display:"grid",gridTemplateColumns:bp.desktop?"1fr 1fr 1fr":bp.tablet?"1fr 1fr":"1fr",gap:12},
-  card:{background:t.card,borderRadius:t.r,boxShadow:t.sh,overflow:"hidden"},
+  // Luxe Block 4: shared styles so screens stop setting their own colours and fonts.
+  card:{background:t.card,borderRadius:18,boxShadow:"0 1px 2px rgba(28,25,23,.06), 0 8px 24px rgba(28,25,23,.07)",overflow:"hidden"},
+  panel:{background:t.card,borderRadius:18,boxShadow:"0 1px 2px rgba(28,25,23,.06), 0 8px 24px rgba(28,25,23,.07)",padding:16,marginBottom:14},
+  title:{fontFamily:DISPLAY,fontWeight:600,fontSize:20,lineHeight:1.3,color:"#1c1917",margin:0},
+  help:{fontSize:13,lineHeight:1.5,color:"#57534e"},
+  stat:{fontFamily:DISPLAY,fontWeight:600,fontSize:26,lineHeight:1.2,color:"#1c1917"},
+  price:{fontWeight:600,fontSize:16,color:t.pri,whiteSpace:"nowrap"},
+  // One status pill shape (sentence case). kind: pending | confirmed | ready | completed | cancelled | disputed | due | neutral
+  status:kind=>{const c={pending:["#fef3c7","#92400e"],due:["#fef3c7","#92400e"],confirmed:["#dbeafe","#1e40af"],ready:["#ede9fe","#5b21b6"],completed:["#dcfce7","#166534"],cancelled:["#f5f5f4","#57534e"],disputed:["#fef2f2","#b91c1c"],neutral:["#f5f5f4","#44403c"]}[kind]||["#f5f5f4","#44403c"];return{display:"inline-flex",alignItems:"center",gap:4,padding:"4px 10px",borderRadius:999,fontSize:12,fontWeight:600,lineHeight:1.3,whiteSpace:"nowrap",background:c[0],color:c[1]};},
+  btnPrimary:{minHeight:44,padding:"10px 16px",borderRadius:t.rs,border:"none",background:t.pri,color:"#fff",fontWeight:600,fontSize:13,cursor:"pointer",display:"inline-flex",alignItems:"center",justifyContent:"center",gap:6},
+  btnOutline:{minHeight:44,padding:"10px 16px",borderRadius:t.rs,border:`1.5px solid ${t.pri}`,background:"transparent",color:t.pri,fontWeight:600,fontSize:13,cursor:"pointer",display:"inline-flex",alignItems:"center",justifyContent:"center",gap:6,textDecoration:"none"},
+  btnDanger:{minHeight:44,padding:"10px 16px",borderRadius:t.rs,border:"1.5px solid #b91c1c",background:"transparent",color:"#b91c1c",fontWeight:600,fontSize:13,cursor:"pointer",display:"inline-flex",alignItems:"center",justifyContent:"center",gap:6},
   badge:(bg,fg)=>({display:"inline-flex",alignItems:"center",gap:4,padding:"3px 10px",borderRadius:20,fontSize:11,fontWeight:600,background:bg,color:fg}),
   btn:p=>({padding:mob?"12px 24px":"14px 28px",borderRadius:t.rs,border:"none",background:p?t.pri:t.card,color:p?"#fff":t.txt,fontWeight:600,fontSize:14,cursor:"pointer",boxShadow:p?"none":`inset 0 0 0 1.5px ${t.bdr}`,width:"100%"}),
   // Outlined button (Product look quick wins, 18 Dec): one solid button per screen; secondary actions use this.

@@ -7,7 +7,7 @@ import { supabase } from "../supabaseClient";
 import { badgeSrc } from "../lib/badges.js";
 import { COMPLETED_PAGE_SIZE, ic, t } from "../theme.js";
 import { ATTRIBUTION } from "../lib/suburbs.js";
-import { I, OrderCardSkeleton, Food } from "../ui.jsx";
+import { I, OrderCardSkeleton, Food, EmptyIcon, StatusPill } from "../ui.jsx";
 import { mapsUrl, telUrl } from "../lib/address.js";
 
 // Batch 2, 3(d): orders, messages and disputes outlive a deleted account, with the user link null.
@@ -120,11 +120,11 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
     if(reviewingOrder){
       return<>{mobileHeader}<div style={s.hdr}><button aria-label="Back" style={s.bck} onClick={()=>{setReviewingOrder(null);setReviewRating(0);setReviewComment("");}}><I d={ic.back}/></button><span style={s.hdrT}>Leave a Review</span></div>
         <div style={{...s.sec,maxWidth:500,margin:"0 auto"}}>
-          <div style={{...s.card,padding:14,marginBottom:16}}>
+          <div style={s.panel}>
             <div style={{fontSize:13,color:t.mut}}>Order from <strong>{reviewingOrder.seller?.name}</strong></div>
             <div style={{fontSize:12,color:t.mut,marginTop:2}}>{reviewingOrder.order_items?.map(oi=>`${oi.quantity}x ${oi.item_name}`).join(", ")}</div>
           </div>
-          <div style={{...s.card,padding:20,marginBottom:16}}>
+          <div style={s.panel}>
             <div style={{fontWeight:600,fontSize:15,marginBottom:16}}>How was your experience?</div>
             <div style={{marginBottom:20}}>
               <div style={{fontSize:13,color:t.mut,marginBottom:8}}>Rating *</div>
@@ -156,7 +156,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
       const reasons=[{id:"wrong_item",label:"Wrong item received",icon:"bag"},{id:"quality_issue",label:"Quality not as described",icon:"thumbDown"},{id:"damaged",label:"Item arrived damaged",icon:"broken"},{id:"not_received",label:"Never received my order",icon:"xCircle"},{id:"other",label:"Other issue",icon:"help"}];
       return<>{mobileHeader}<div style={s.hdr}><button aria-label="Back" style={s.bck} onClick={()=>{setReportingOrder(null);setDisputeReason("");setDisputeDesc("");}}><I d={ic.back}/></button><span style={s.hdrT}>Report an Issue</span></div>
         <div style={{...s.sec,maxWidth:500,margin:"0 auto"}}>
-          <div style={{...s.card,padding:14,marginBottom:16}}>
+          <div style={s.panel}>
             <div style={{fontSize:13,color:t.mut}}>Order #{reportingOrder.id.slice(0,8)} · {reportingOrder.seller?.name} · {money(reportingOrder.total)}</div>
             <div style={{fontSize:12,color:t.mut,marginTop:2}}>{reportingOrder.order_items?.map(oi=>`${oi.quantity}x ${oi.item_name}`).join(", ")}</div>
           </div>
@@ -207,7 +207,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
         <div style={{...s.sec,maxWidth:600,margin:"0 auto"}}>
           <div style={{...s.card,padding:12,marginBottom:12}}>{fulfilLine(activeOrder)&&<div style={{fontSize:14,fontWeight:600,marginBottom:4}}>{fulfilLine(activeOrder)}</div>}<div style={{fontSize:12,color:t.mut}}>Order #{activeOrder.id.slice(0,8)} · <span style={{display:"inline-flex",alignItems:"center",gap:4,verticalAlign:"middle"}}><I d={activeOrder.method==="pickup"?ic.bag:ic.truck} s={13}/>{activeOrder.method==="pickup"?"Pickup":"Delivery"}</span> · {money(activeOrder.total)}</div>{activeOrder.notes&&<div style={{fontSize:13,marginTop:6,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}><b>Notes:</b> {activeOrder.notes}</div>}</div>
           <div style={{minHeight:300,maxHeight:400,overflowY:"auto",marginBottom:12,padding:4}}>
-            {messages.length===0&&<div style={{textAlign:"center",padding:40,color:t.mut}}><div style={{fontSize:32,marginBottom:8}}>💬</div><div style={{fontSize:13}}>No messages yet. Start the conversation!</div></div>}
+            {messages.length===0&&<div style={{textAlign:"center",padding:40,color:t.mut}}><EmptyIcon d={ic.msg}/><div style={{fontSize:13}}>No messages yet. Start the conversation!</div></div>}
             {messages.map(m=>{const team=!!m.from_admin;const mine=!team&&m.sender_id===session.user.id;return<div key={m.id} style={{display:"flex",justifyContent:mine?"flex-end":"flex-start",marginBottom:8}}>
               <div style={{maxWidth:"75%",padding:"10px 14px",borderRadius:16,borderBottomRightRadius:mine?4:16,borderBottomLeftRadius:mine?16:4,background:mine?t.pri:team?"#fef3c7":"#e7e5e4",border:team?"1px solid #f59e0b":"none",color:mine?"#fff":t.txt,fontSize:14,lineHeight:1.5}}>
                 {team&&<div style={{fontSize:12,fontWeight:700,marginBottom:2,color:"#92400e"}}>HomeBaked</div>}
@@ -229,9 +229,9 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
     if(acctTab==="settings"){
       return<>{mobileHeader}<div style={s.hdr}><button aria-label="Back" style={s.bck} onClick={()=>setAcctTab("menu")}><I d={ic.back}/></button><span style={s.hdrT}>Settings</span></div>
         <div style={{...s.sec,maxWidth:500,margin:"0 auto"}}>
-          <div style={{...s.card,padding:20,marginBottom:16}}>
-            <div style={{fontWeight:700,fontSize:16,marginBottom:4}}>Email Notifications</div>
-            <div style={{fontSize:13,color:t.mut,marginBottom:16}}>Choose which emails you'd like to receive. {notifSaving&&<span style={{color:t.acc}}>Saving...</span>}</div>
+          <div style={s.panel}>
+            <h2 style={{...s.title,marginBottom:4}}>Email Notifications</h2>
+            <div style={{...s.help,marginBottom:16}}>Choose which emails you'd like to receive. {notifSaving&&<span style={{color:t.acc}}>Saving...</span>}</div>
             {notifPrefs&&<div style={{display:"flex",flexDirection:"column",gap:4}}>
               {[
                 {key:"email_new_order",label:"New orders",desc:"Get notified when someone places an order from your kitchen",icon:"cart"},
@@ -254,14 +254,14 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
           <div style={{...s.tip,background:"#eff6ff",color:"#1e40af",marginBottom:16}}>
             Email notifications will be sent to <strong>{session.user.email}</strong>. Push notifications are coming soon!
           </div>
-          <div style={{...s.card,padding:20,marginBottom:16}}>
-            <div style={{fontWeight:700,fontSize:16,marginBottom:12}}>Account</div>
+          <div style={s.panel}>
+            <h2 style={{...s.title,marginBottom:12}}>Account</h2>
             <button onClick={()=>{setEpFirst(profile?.first_name||"");setEpLast(profile?.last_name||"");setEpPhone(profile?.phone||"");setEpAddress(profile?.address||"");setEpSuburb(profile?.suburb||"");setEpState(profile?.state||"WA");setEpPostcode(profile?.postcode||"");setEditingProfile(true);}} style={{...s.btn(false),marginBottom:8,display:"flex",alignItems:"center",justifyContent:"center",gap:8}}><I d={ic.edit} s={16}/> Edit Profile</button>
             {bp.mobile&&<button style={{...s.btn(false),display:"flex",alignItems:"center",justifyContent:"center",gap:8,color:t.no}} onClick={handleLogout}><I d={ic.logout} s={16} c={t.no}/> Sign Out</button>}
           </div>
-          <div style={{...s.card,padding:20}}>
-            <div style={{fontWeight:700,fontSize:16,marginBottom:4,color:t.no}}>Danger zone</div>
-            {delReq?<div role="status" style={{fontSize:13,lineHeight:1.6,marginBottom:12,padding:12,borderRadius:t.rs,background:"#fef2f2",color:"#7f1d1d"}}>Deletion requested on {fmtDay(delReq)}. We'll delete your account by {fmtDay(deleteBy(delReq))}.</div>:<div style={{fontSize:13,color:t.mut,marginBottom:12}}>Ask us to delete your account and all associated data. We'll do it within 30 days.</div>}
+          <div style={s.panel}>
+            <h2 style={{...s.title,marginBottom:4}}>Danger zone</h2>
+            {delReq?<div role="status" style={{fontSize:13,lineHeight:1.6,marginBottom:12,padding:12,borderRadius:t.rs,background:"#fef2f2",color:"#7f1d1d"}}>Deletion requested on {fmtDay(delReq)}. We'll delete your account by {fmtDay(deleteBy(delReq))}.</div>:<div style={{...s.help,marginBottom:12}}>Ask us to delete your account and all associated data. We'll do it within 30 days.</div>}
             {delReq===undefined?null:delReq?<button disabled={delBusy} onClick={cancelDeletion} style={{...{padding:"10px 16px",borderRadius:t.rs,border:`1.5px solid ${t.no}`,background:"transparent",color:t.no,fontWeight:600,fontSize:13,cursor:"pointer"},borderColor:t.bdr,color:t.txt,opacity:delBusy?0.5:1}}>{delBusy?"Cancelling...":"Cancel request"}</button>:<button disabled={delBusy} onClick={requestDeletion} style={{...{padding:"10px 16px",borderRadius:t.rs,border:`1.5px solid ${t.no}`,background:"transparent",color:t.no,fontWeight:600,fontSize:13,cursor:"pointer"},opacity:delBusy?0.5:1}}>{delBusy?"Sending...":"Request account deletion"}</button>}
           </div>
         </div>
@@ -314,7 +314,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
     return<>{mobileHeader}<div style={s.hdr}><span style={s.hdrT}>Account</span></div>
       <div style={{...s.sec,maxWidth:600,margin:"0 auto"}}>
         {/* Profile card */}
-        <div style={{...s.card,padding:20,marginBottom:16}}>
+        <div style={s.panel}>
           <div style={{display:"flex",gap:14,alignItems:"center",marginBottom:12}}>
             <div style={{width:56,height:56,borderRadius:16,background:t.priL,display:"flex",alignItems:"center",justifyContent:"center",overflow:"hidden"}}>
               {profile?.shop_image_url?<img src={profile.shop_image_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:<I d={ic.user} s={24} c={t.pri}/>}
@@ -338,44 +338,44 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
         </button>;})()}
 
         {/* Admin entry (PM: its own row near the top, only for listed admins) */}
-        {amAdmin&&<button type="button" onClick={()=>setView({type:"admin"})} style={{...s.card,width:"100%",minHeight:52,padding:"12px 16px",marginBottom:16,display:"flex",alignItems:"center",gap:10,cursor:"pointer",border:`1px solid ${t.bdr}`,textAlign:"left",font:"inherit",color:t.txt}}>
+        {amAdmin&&<button type="button" onClick={()=>setView({type:"admin"})} style={{...s.card,width:"100%",minHeight:52,padding:"12px 16px",marginBottom:16,display:"flex",alignItems:"center",gap:10,cursor:"pointer",border:"none",textAlign:"left",font:"inherit",color:t.txt}}>
           <I d={ic.shield} s={18}/><span style={{flex:1}}><span style={{display:"block",fontWeight:700,fontSize:14}}>Admin</span><span style={{display:"block",fontSize:12,color:"#57534e"}}>Accounts, orders, moderation and deletions</span></span><span aria-hidden="true" style={{fontSize:18,color:"#57534e"}}>›</span>
         </button>}
 
         {/* Tabs */}
         <div style={{display:"flex",gap:4,marginBottom:16}}>
-          {acctTabs.map(at=><button key={at.id} onClick={()=>setAcctTab(at.id)} style={{...s.btnS(acctTab===at.id),flex:1,textAlign:"center",padding:"8px 4px",fontSize:bp.mobile?10:12,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{at.label}</button>)}
+          {acctTabs.map(at=><button key={at.id} onClick={()=>setAcctTab(at.id)} aria-pressed={acctTab===at.id} style={{...s.chip(acctTab===at.id),flex:1,flexShrink:1,minWidth:0,textAlign:"center",padding:"8px 4px",fontSize:bp.mobile?11:12,overflow:"hidden",textOverflow:"ellipsis"}}>{at.label}</button>)}
         </div>
 
         {/* Overview tab */}
         {acctTab==="menu"&&<>
-          <div style={{...s.card,padding:16,marginBottom:12}}>
-            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}><span style={{fontWeight:600,fontSize:14}}>Your Stats</span></div>
+          <div style={s.panel}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}><h2 style={s.title}>Your Stats</h2></div>
             <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:12}}>
-              <div style={{textAlign:"center"}}><div style={{fontSize:24,fontWeight:700,color:t.pri}}>{myPurchases.length}</div><div style={{fontSize:11,color:t.mut}}>Purchases</div></div>
-              <div style={{textAlign:"center"}}><div style={{fontSize:24,fontWeight:700,color:t.pri}}>{mySales.length}</div><div style={{fontSize:11,color:t.mut}}>Sales</div></div>
-              <div style={{textAlign:"center"}}><div style={{fontSize:24,fontWeight:700,color:t.pri}}>{unreadCount}</div><div style={{fontSize:11,color:t.mut}}>Unread</div></div>
+              <div style={{textAlign:"center"}}><div style={s.stat}>{myPurchases.length}</div><div style={{fontSize:12,color:"#57534e"}}>Purchases</div></div>
+              <div style={{textAlign:"center"}}><div style={s.stat}>{mySales.length}</div><div style={{fontSize:12,color:"#57534e"}}>Sales</div></div>
+              <div style={{textAlign:"center"}}><div style={s.stat}>{unreadCount}</div><div style={{fontSize:12,color:"#57534e"}}>Unread</div></div>
             </div>
           </div>
-          <div style={{...s.card,padding:16,marginBottom:12}}>
+          <div style={s.panel}>
             <button onClick={()=>setCompletedOpen(v=>!v)} aria-expanded={completedOpen} style={{display:"flex",justifyContent:"space-between",alignItems:"center",width:"100%",minHeight:44,background:"none",border:"none",padding:0,cursor:"pointer",font:"inherit",color:t.txt}}>
-              <span style={{fontWeight:600,fontSize:14}}>Completed orders ({completed.length})</span>
-              <span aria-hidden="true" style={{fontSize:12,color:"#57534e"}}>{completedOpen?"▲ Hide":"▼ Show"}</span>
+              <h2 style={s.title}>Completed orders ({completed.length})</h2>
+              <span aria-hidden="true" style={{display:"inline-flex",alignItems:"center",gap:4,fontSize:13,fontWeight:600,color:"#57534e"}}>{completedOpen?"Hide":"Show"}<span style={{display:"inline-flex",transform:completedOpen?"rotate(180deg)":"none"}}><I d={ic.chev} s={16}/></span></span>
             </button>
             {completedOpen&&<div style={{marginTop:12}}>
               {ordersLoading?<OrderCardSkeleton/>:completed.length===0?<div style={{fontSize:13,color:t.mut,textAlign:"center",padding:12}}>No completed orders yet.</div>:<>
               {completedShown.map(o=>{const bought=o.buyer_id===session.user.id;return<div key={o.id} style={{borderTop:`1px solid ${t.bdr}`,padding:"10px 0"}}>
                 <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",gap:8}}>
                   <div style={{fontWeight:600,fontSize:13}}>{bought?`Bought from ${partyName(o,"seller")}`:`Sold to ${partyName(o,"buyer")}`}</div>
-                  <div style={{fontWeight:700,fontSize:13,color:bought?t.pri:"#15803d",whiteSpace:"nowrap"}}>{money(o.total)}</div>
+                  <div style={s.price}>{money(o.total)}</div>
                 </div>
                 <div style={{fontSize:12,color:t.mut,margin:"2px 0 6px"}}>{o.order_items?.map(oi=>`${oi.quantity}x ${oi.item_name}`).join(", ")} · <span style={{display:"inline-flex",alignItems:"center",gap:4,verticalAlign:"middle"}}><I d={o.method==="pickup"?ic.bag:ic.truck} s={13}/>{o.method}</span></div>
                 <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:6}}>
                   <span style={{fontSize:11,color:t.mut}}>{new Date(o.created_at).toLocaleDateString("en-AU",{day:"numeric",month:"short",year:"numeric"})}</span>
                   <div style={{display:"flex",gap:6}}>
-                    {bought&&!reviewedOrderIds.includes(o.id)&&<button onClick={()=>{setReviewingOrder(o);setReviewRating(0);setReviewComment("");}} style={{...s.btnS(true),fontSize:11}}>⭐ Review</button>}
-                    {bought&&reviewedOrderIds.includes(o.id)&&<span style={{...s.badge(t.okBg,"#166534"),fontSize:11}}>✓ Reviewed</span>}
-                    <button onClick={()=>setActiveOrder(o)} style={{...s.btnS(false),fontSize:11}}>💬 Message</button>
+                    {bought&&!reviewedOrderIds.includes(o.id)&&<button onClick={()=>{setReviewingOrder(o);setReviewRating(0);setReviewComment("");}} style={s.btnPrimary}>Review</button>}
+                    {bought&&reviewedOrderIds.includes(o.id)&&<span style={s.status("completed")}><I d={ic.check} s={13}/>Reviewed</span>}
+                    <button onClick={()=>setActiveOrder(o)} style={s.btnOutline}><I d={ic.msg} s={14}/>Message</button>
                   </div>
                 </div>
               </div>;})}
@@ -387,7 +387,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
               </>}
             </div>}
           </div>
-          <div style={{...s.card,padding:16}}>
+          <div style={s.panel}>
             <div style={{fontSize:12,color:t.mut,marginBottom:4}}>App version</div>
             <div style={{fontWeight:600,fontSize:14}}>HomeBaked v0.3.0</div>
             <div style={{fontSize:12,color:t.mut,marginTop:8}}>{ATTRIBUTION}.</div>
@@ -396,26 +396,26 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
 
         {/* Purchases (Buying) tab */}
         {acctTab==="purchases"&&<>
-          <div style={{fontWeight:700,fontSize:15,marginBottom:12}}>My Purchases</div>
+          <h2 style={{...s.title,marginBottom:12}}>My Purchases</h2>
           {ordersLoading?<div style={{display:"flex",flexDirection:"column",gap:10}}>{[0,1].map(i=><OrderCardSkeleton key={i}/>)}</div>:<>
-          {openPurchases.length===0&&(myPurchases.length?<div style={{textAlign:"center",padding:40,color:t.mut}}><div style={{fontSize:40,marginBottom:8}}>✅</div><div style={{fontWeight:600}}>No open orders</div><div style={{fontSize:13,marginTop:4}}>Your completed orders are on the Overview tab.</div></div>:<div style={{textAlign:"center",padding:40,color:t.mut}}><div style={{fontSize:40,marginBottom:8}}>🛒</div><div style={{fontWeight:600}}>No purchases yet</div><div style={{fontSize:13,marginTop:4}}>Browse local bakers and place your first order!</div></div>)}
-          {openPurchases.map(o=><div key={o.id} style={{...s.card,padding:16,marginBottom:10}}>
+          {openPurchases.length===0&&(myPurchases.length?<div style={{textAlign:"center",padding:40,color:t.mut}}><EmptyIcon d={ic.check}/><div style={{fontWeight:600}}>No open orders</div><div style={{fontSize:13,marginTop:4}}>Your completed orders are on the Overview tab.</div></div>:<div style={{textAlign:"center",padding:40,color:t.mut}}><EmptyIcon d={ic.cart}/><div style={{fontWeight:600}}>No purchases yet</div><div style={{fontSize:13,marginTop:4}}>Browse local bakers and place your first order!</div></div>)}
+          {openPurchases.map(o=><div key={o.id} style={s.panel}>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
               <div style={{display:"flex",gap:10,alignItems:"center"}}>
                 <div style={{width:40,height:40,borderRadius:10,background:t.priL,display:"flex",alignItems:"center",justifyContent:"center",fontSize:20,overflow:"hidden"}}>{o.seller?.shop_image_url?<img src={o.seller.shop_image_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:<Food e={o.seller?.avatar_emoji} lazy/>}</div>
                 <div><div style={{fontWeight:600,fontSize:14}}>{partyName(o,"seller")}</div><div style={{fontSize:11,color:t.mut}}>{o.seller?.suburb}</div></div>
               </div>
-              <div style={{textAlign:"right"}}><div style={{fontWeight:700,color:t.pri}}>{money(o.total)}</div><div style={{fontSize:11,color:t.mut}}><span style={{display:"inline-flex",alignItems:"center",gap:4,verticalAlign:"middle"}}><I d={o.method==="pickup"?ic.bag:ic.truck} s={13}/>{o.method}</span></div></div>
+              <div style={{textAlign:"right"}}><div style={s.price}>{money(o.total)}</div><div style={{fontSize:11,color:t.mut}}><span style={{display:"inline-flex",alignItems:"center",gap:4,verticalAlign:"middle"}}><I d={o.method==="pickup"?ic.bag:ic.truck} s={13}/>{o.method}</span></div></div>
             </div>
             {fulfilLine(o)&&<div style={{fontSize:13,fontWeight:600,marginBottom:4}}>{fulfilLine(o)}</div>}
             <div style={{fontSize:12,color:t.mut,marginBottom:8}}>{o.order_items?.map(oi=>`${oi.quantity}x ${oi.item_name}`).join(", ")}</div>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-              <span style={{...s.badge(o.status==="completed"?t.okBg:o.status==="cancelled"?"#fef2f2":o.status==="disputed"?"#fef2f2":"#fefce8",o.status==="completed"?"#166534":o.status==="cancelled"?"#b91c1c":o.status==="disputed"?"#b91c1c":"#854d0e")}}>{o.status==="disputed"?"⚠️ disputed":o.status}</span>
+              <StatusPill o={o} s={s}/>
               <div style={{display:"flex",gap:6}}>
-                {o.status==="completed"&&!reviewedOrderIds.includes(o.id)&&<button onClick={()=>{setReviewingOrder(o);setReviewRating(0);setReviewComment("");}} style={{...s.btnS(true),display:"flex",alignItems:"center",gap:4,fontSize:11}}>⭐ Review</button>}
-                {o.status==="completed"&&reviewedOrderIds.includes(o.id)&&<span style={{...s.badge(t.okBg,"#166534"),fontSize:11}}>✓ Reviewed</span>}
-                <button onClick={()=>setActiveOrder(o)} style={{...s.btnS(false),display:"flex",alignItems:"center",gap:4,fontSize:11}}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> Message</button>
-                {o.status!=="cancelled"&&o.status!=="disputed"&&o.status!=="completed"&&<button onClick={()=>{setReportingOrder(o);setDisputeReason("");setDisputeDesc("");}} style={{...s.btnS(false),display:"flex",alignItems:"center",gap:4,fontSize:11,color:t.no}}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg> Report Issue</button>}
+                {o.status==="completed"&&!reviewedOrderIds.includes(o.id)&&<button onClick={()=>{setReviewingOrder(o);setReviewRating(0);setReviewComment("");}} style={s.btnPrimary}>Review</button>}
+                {o.status==="completed"&&reviewedOrderIds.includes(o.id)&&<span style={s.status("completed")}><I d={ic.check} s={13}/>Reviewed</span>}
+                <button onClick={()=>setActiveOrder(o)} style={s.btnOutline}><I d={ic.msg} s={14}/>Message</button>
+                {o.status!=="cancelled"&&o.status!=="disputed"&&o.status!=="completed"&&<button onClick={()=>{setReportingOrder(o);setDisputeReason("");setDisputeDesc("");}} style={s.btnDanger}><I d={ic.alert} s={14}/>Report Issue</button>}
               </div>
             </div>
             <div style={{fontSize:10,color:t.mut,marginTop:6}}>{new Date(o.created_at).toLocaleString("en-AU",{day:"numeric",month:"short",year:"numeric",hour:"numeric",minute:"2-digit"})}</div>
@@ -425,15 +425,15 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
 
         {/* Sales (Selling) tab */}
         {acctTab==="sales"&&<>
-          <div style={{fontWeight:700,fontSize:15,marginBottom:12}}>My Sales</div>
+          <h2 style={{...s.title,marginBottom:12}}>My Sales</h2>
           {ordersLoading?<div style={{display:"flex",flexDirection:"column",gap:10}}>{[0,1].map(i=><OrderCardSkeleton key={i}/>)}</div>:<>
-          {openSales.length===0&&(mySales.length?<div style={{textAlign:"center",padding:40,color:t.mut}}><div style={{fontSize:40,marginBottom:8}}>✅</div><div style={{fontWeight:600}}>No open orders</div><div style={{fontSize:13,marginTop:4}}>Your completed sales are on the Overview tab.</div></div>:<div style={{textAlign:"center",padding:40,color:t.mut}}><div style={{fontSize:40,marginBottom:8}}>🏪</div><div style={{fontWeight:600}}>No sales yet</div><div style={{fontSize:13,marginTop:4}}>Once customers order from your kitchen, they'll appear here.</div></div>)}
-          {openSales.map(o=><div key={o.id} style={{...s.card,padding:16,marginBottom:10}}>
+          {openSales.length===0&&(mySales.length?<div style={{textAlign:"center",padding:40,color:t.mut}}><EmptyIcon d={ic.check}/><div style={{fontWeight:600}}>No open orders</div><div style={{fontSize:13,marginTop:4}}>Your completed sales are on the Overview tab.</div></div>:<div style={{textAlign:"center",padding:40,color:t.mut}}><EmptyIcon d={ic.store}/><div style={{fontWeight:600}}>No sales yet</div><div style={{fontSize:13,marginTop:4}}>Once customers order from your kitchen, they'll appear here.</div></div>)}
+          {openSales.map(o=><div key={o.id} style={s.panel}>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
               <div><div style={{fontWeight:600,fontSize:14}}>Order from {partyName(o,"buyer")}</div><div style={{fontSize:11,color:t.mut}}>{o.method==="delivery"&&o.delivery_suburb?`${o.delivery_suburb}${o.delivery_km!=null?` · ${Number(o.delivery_km)} km`:""}`:o.buyer?.suburb}</div></div>
-              <div style={{textAlign:"right"}}><div style={{fontWeight:700,color:"#15803d"}}>{money(o.total)}</div><div style={{fontSize:11,color:t.mut}}><span style={{display:"inline-flex",alignItems:"center",gap:4,verticalAlign:"middle"}}><I d={o.method==="pickup"?ic.bag:ic.truck} s={13}/>{o.method}</span></div></div>
+              <div style={{textAlign:"right"}}><div style={s.price}>{money(o.total)}</div><div style={{fontSize:11,color:t.mut}}><span style={{display:"inline-flex",alignItems:"center",gap:4,verticalAlign:"middle"}}><I d={o.method==="pickup"?ic.bag:ic.truck} s={13}/>{o.method}</span></div></div>
             </div>
-            {fulfilLine(o)&&<div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",fontSize:13,fontWeight:600,marginBottom:4}}><span>{fulfilLine(o)}</span>{dueBadge(o,profile?.state)&&<span style={s.badge("#fef3c7","#92400e")}>{dueBadge(o,profile?.state)}</span>}</div>}
+            {fulfilLine(o)&&<div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",fontSize:13,fontWeight:600,marginBottom:4}}><span>{fulfilLine(o)}</span>{dueBadge(o,profile?.state)&&<span style={s.status("due")}>{dueBadge(o,profile?.state)}</span>}</div>}
             <div style={{fontSize:12,color:t.mut,marginBottom:8}}>{o.order_items?.map(oi=>`${oi.quantity}x ${oi.item_name}`).join(", ")}</div>
             {o.notes&&<div style={{fontSize:13,marginBottom:8,padding:"8px 10px",background:"#f5f5f4",borderRadius:t.rs,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}><b>Notes:</b> {o.notes}</div>}
             {/* Delivery address (16 Dec): the database shows the contact only while the order is open. */}
@@ -441,29 +441,29 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
               {o.method==="delivery"&&o.contact.address_line&&<><div style={{fontWeight:600,overflowWrap:"anywhere"}}>{o.contact.address_line}</div>
                 {o.contact.instructions&&<div style={{color:t.mut,marginTop:4,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}><b>Instructions:</b> {o.contact.instructions}</div>}</>}
               <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:o.method==="delivery"&&o.contact.address_line?8:0}}>
-                {o.method==="delivery"&&o.contact.address_line&&<a href={mapsUrl(o.contact.address_line)} target="_blank" rel="noopener noreferrer" style={{...s.btnS(false),minHeight:44,display:"inline-flex",alignItems:"center",textDecoration:"none"}}>Open in Maps</a>}
-                {o.contact.buyer_phone&&<a href={telUrl(o.contact.buyer_phone)} style={{...s.btnS(false),minHeight:44,display:"inline-flex",alignItems:"center",textDecoration:"none"}}>Call {partyName(o,"buyer")}</a>}
+                {o.method==="delivery"&&o.contact.address_line&&<a href={mapsUrl(o.contact.address_line)} target="_blank" rel="noopener noreferrer" style={s.btnOutline}>Open in Maps</a>}
+                {o.contact.buyer_phone&&<a href={telUrl(o.contact.buyer_phone)} style={s.btnOutline}>Call {partyName(o,"buyer")}</a>}
               </div>
             </div>}
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
-              <span style={{...s.badge(o.status==="completed"?t.okBg:o.status==="cancelled"?"#fef2f2":o.status==="disputed"?"#fef2f2":"#fefce8",o.status==="completed"?"#166534":o.status==="cancelled"?"#b91c1c":o.status==="disputed"?"#b91c1c":"#854d0e")}}>{o.status==="disputed"?"⚠️ disputed":o.status}</span>
-              <button onClick={()=>setActiveOrder(o)} style={{...s.btnS(false),display:"flex",alignItems:"center",gap:4,fontSize:11}}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> Message</button>
+              <StatusPill o={o} s={s}/>
+              <button onClick={()=>setActiveOrder(o)} style={s.btnOutline}><I d={ic.msg} s={14}/>Message</button>
             </div>
             {o.status!=="completed"&&o.status!=="cancelled"&&o.status!=="disputed"&&<div>
-              <div style={{fontSize:12,fontWeight:600,marginBottom:6,color:t.mut}}>Update status</div>
+              <div style={{...s.help,fontWeight:600,marginBottom:6}}>Update status</div>
               <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
-                {[{status:"confirmed",label:"✓ Confirm",bg:"#dbeafe",fg:"#1e40af"},{status:"ready",label:o.method==="pickup"?"Ready for Pickup":"Out for Delivery",icon:o.method==="pickup"?"bag":"truck",bg:"#fef3c7",fg:"#92400e"},{status:"completed",label:"✅ Completed",bg:t.okBg,fg:"#166534"},{status:"cancelled",label:"✕ Cancel",bg:"#fef2f2",fg:"#b91c1c"}]
+                {[{status:"confirmed",label:"Confirm",icon:"check"},{status:"ready",label:o.method==="pickup"?"Ready for Pickup":"Out for Delivery",icon:o.method==="pickup"?"bag":"truck"},{status:"completed",label:"Complete",icon:"check"},{status:"cancelled",label:"Cancel",icon:"x",danger:true}]
                 // T-1: an order can't be marked completed before the day it's due (the server refuses too).
                 .filter(st=>nextStatuses(o.status).includes(st.status)&&!(st.status==="completed"&&o.fulfil_date&&o.fulfil_date>todayIn(stateTimezone(profile?.state))))
                 .map(st=><button key={st.status} onClick={async()=>{
                   const{ok,error}=await updateOrderStatus(supabase,{order:o,status:st.status,sellerId:session.user.id});
                   if(!ok){showError(error?.code==="22023"&&/^This order is due/.test(error.message||"")?error.message:"Couldn't update the order — please try again");loadOrders();return;}
                   loadOrders();showToast(`Order ${st.status}`);
-                }} style={{minHeight:44,padding:"10px 14px",borderRadius:22,fontSize:13,fontWeight:600,border:"none",cursor:"pointer",background:st.bg,color:st.fg}}>{st.icon&&<span aria-hidden="true" style={{display:"inline-flex",verticalAlign:"middle",marginRight:4}}><I d={ic[st.icon]} s={14}/></span>}{st.label}</button>)}
+                }} style={st.danger?s.btnDanger:s.btnPrimary}>{st.icon&&<span aria-hidden="true" style={{display:"inline-flex"}}><I d={ic[st.icon]} s={14}/></span>}{st.label}</button>)}
               </div>
               {o.fulfil_date&&o.fulfil_date>todayIn(stateTimezone(profile?.state))&&<div style={{fontSize:12,color:t.mut,marginTop:6}}>You can mark it completed from {fmtDate(o.fulfil_date)}.</div>}
             </div>}
-            {o.status==="disputed"&&<div style={{marginTop:8,padding:12,background:"#fef2f2",borderRadius:t.rs}}>
+            {o.status==="disputed"&&<div style={{marginTop:8,padding:12,border:"1px solid #fecaca",borderRadius:t.rs}}>
               <div style={{fontSize:13,fontWeight:600,color:"#b91c1c",marginBottom:8,display:"flex",alignItems:"center",gap:6}}><I d={ic.alert} s={16}/>Buyer reported an issue</div>
               <div style={{fontSize:12,color:t.mut,marginBottom:10}}>Please message the buyer to resolve. Once agreed, choose an action:</div>
               <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
@@ -471,13 +471,13 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
                   const{ok}=await resolveDispute(supabase,{order:o,sellerId:session.user.id,outcome:"resolved"});
                   if(!ok){showError("Couldn't update the order — please try again");loadOrders();return;}
                   loadOrders();showToast("Dispute resolved");
-                }} style={{minHeight:44,padding:"10px 14px",borderRadius:22,fontSize:13,fontWeight:600,border:"none",cursor:"pointer",background:t.okBg,color:"#166534"}}>✅ Mark Resolved</button>
+                }} style={s.btnPrimary}><I d={ic.check} s={14}/>Mark Resolved</button>
                 <button onClick={async()=>{
                   const{ok}=await resolveDispute(supabase,{order:o,sellerId:session.user.id,outcome:"refund"});
                   if(!ok){showError("Couldn't update the order — please try again");loadOrders();return;}
                   loadOrders();showToast("Refund offered");
-                }} style={{minHeight:44,padding:"10px 14px",borderRadius:22,fontSize:13,fontWeight:600,border:"none",cursor:"pointer",background:"#dbeafe",color:"#1e40af"}}>💰 Offer Refund</button>
-                <button onClick={()=>setActiveOrder(o)} style={{minHeight:44,padding:"10px 14px",borderRadius:22,fontSize:13,fontWeight:600,border:"none",cursor:"pointer",background:t.card,color:t.acc,boxShadow:`inset 0 0 0 1.5px ${t.bdr}`}}>💬 Message Buyer</button>
+                }} style={s.btnOutline}>Offer Refund</button>
+                <button onClick={()=>setActiveOrder(o)} style={s.btnOutline}><I d={ic.msg} s={14}/>Message Buyer</button>
               </div>
             </div>}
             <div style={{fontSize:10,color:t.mut,marginTop:6}}>{new Date(o.created_at).toLocaleString("en-AU",{day:"numeric",month:"short",year:"numeric",hour:"numeric",minute:"2-digit"})}</div>
@@ -487,7 +487,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
 
         {/* Messages tab */}
         {acctTab==="messages"&&<>
-          {orders.length===0&&<div style={{textAlign:"center",padding:40,color:t.mut}}><div style={{fontSize:40,marginBottom:8}}>💬</div><div style={{fontWeight:600}}>No conversations yet</div><div style={{fontSize:13,marginTop:4}}>Messages will appear here after you place or receive an order.</div></div>}
+          {orders.length===0&&<div style={{textAlign:"center",padding:40,color:t.mut}}><EmptyIcon d={ic.msg}/><div style={{fontWeight:600}}>No conversations yet</div><div style={{fontSize:13,marginTop:4}}>Messages will appear here after you place or receive an order.</div></div>}
           {orders.map(o=>{
             const isBuyer=o.buyer_id===session.user.id;
             const other=isBuyer?o.seller:o.buyer;
@@ -500,7 +500,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
                 </div>
                 <div style={{textAlign:"right",flexShrink:0}}>
                   <div style={{fontSize:11,color:t.mut}}>{new Date(o.created_at).toLocaleDateString("en-AU",{day:"numeric",month:"short"})}</div>
-                  <span style={{fontSize:11,color:isBuyer?t.pri:"#15803d"}}>{isBuyer?"Purchased":"Sold"}</span>
+                  <span style={{...s.status("neutral"),marginTop:4}}>{isBuyer?"Purchased":"Sold"}</span>
                 </div>
               </div>
             </div>;
