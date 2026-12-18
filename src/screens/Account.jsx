@@ -464,7 +464,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
               {o.fulfil_date&&o.fulfil_date>todayIn(stateTimezone(profile?.state))&&<div style={{fontSize:12,color:t.mut,marginTop:6}}>You can mark it completed from {fmtDate(o.fulfil_date)}.</div>}
             </div>}
             {o.status==="disputed"&&<div style={{marginTop:8,padding:12,background:"#fef2f2",borderRadius:t.rs}}>
-              <div style={{fontSize:13,fontWeight:600,color:"#b91c1c",marginBottom:8,display:"flex",alignItems:"center",gap:6}}>⚠️ Buyer reported an issue</div>
+              <div style={{fontSize:13,fontWeight:600,color:"#b91c1c",marginBottom:8,display:"flex",alignItems:"center",gap:6}}><I d={ic.alert} s={16}/>Buyer reported an issue</div>
               <div style={{fontSize:12,color:t.mut,marginBottom:10}}>Please message the buyer to resolve. Once agreed, choose an action:</div>
               <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
                 <button onClick={async()=>{

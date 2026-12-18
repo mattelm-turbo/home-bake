@@ -1,10 +1,10 @@
 import { useContext } from "react";
 import { AppCtx } from "../appContext.js";
-import { CATS, CUISINES, t } from "../theme.js";
+import { CATS, CUISINES, DISPLAY, fs, t } from "../theme.js";
 import { kitchenTier, tierCardStyle } from "../lib/badges.js";
 import { useKitchenBadges } from "../lib/useKitchenBadges.js";
 import { BadgeAbout, BadgeIcons } from "./BadgeRow.jsx";
-import { ChipRow, SellerCardSkeleton, Stars } from "../ui.jsx";
+import { ChipRow, MethodPill, SellerCardSkeleton, Stars } from "../ui.jsx";
 
 const RADIUS_MAX = 50;
 
@@ -15,8 +15,8 @@ export const Browse=()=>{const {bp,catF,go,radius,s,sellersLoading,sellersBeyond
     const nextKm=(()=>{const d=sellersBeyond.filter(x=>catF==="All"||x.menu.some(m=>m.category===catF)).map(x=>x.dist).sort((a,b)=>a-b)[0];if(d==null)return null;const km=Math.max(1,Math.ceil(d));return{dist:d,km:Math.min(km,RADIUS_MAX),reach:km<=RADIUS_MAX};})();
     if(sort==="distance")list.sort((a,b)=>a.dist-b.dist);else list.sort((a,b)=>b.rating-a.rating);list.sort((a,b)=>(a.orders_paused?1:0)-(b.orders_paused?1:0));// paused kitchens last (Product P2)
     return<>
-      <ChipRow pad={s.px}>{["All",...CATS].map(c=><button key={c} onClick={()=>setCatF(c)} style={{...s.btnS(catF===c),whiteSpace:"nowrap",flexShrink:0}}>{c}</button>)}</ChipRow>
-      <div style={{padding:`8px ${s.px}px 4px`,display:"flex",gap:6,alignItems:"center"}}><span style={{fontSize:11,color:t.mut}}>Sort:</span>{[["distance","Nearest"],["rating","Top Rated"]].map(([k,l])=><button key={k} onClick={()=>setSort(k)} style={{...s.btnS(sort===k),padding:"3px 10px",fontSize:11}}>{l}</button>)}</div>
+      <ChipRow pad={s.px}>{["All",...CATS].map(c=><button key={c} onClick={()=>setCatF(c)} style={s.chip(catF===c)}>{c}</button>)}</ChipRow>
+      <div style={{padding:`8px ${s.px}px 4px`,display:"flex",gap:6,alignItems:"center"}}><span style={{fontSize:11,color:t.mut}}>Sort:</span>{[["distance","Nearest"],["rating","Top Rated"]].map(([k,l])=><button key={k} onClick={()=>setSort(k)} style={s.chip(sort===k)}>{l}</button>)}</div>
       <div style={{padding:`4px ${s.px}px 4px`,display:"flex",columnGap:10,alignItems:"center"}}>{/* Distance slider (owner request): snaps to 5, 10, 25 and 50 km,
         all on one line (owner, 15 Dec). */}
         <label htmlFor="browse-radius" style={{fontSize:13,fontWeight:600,whiteSpace:"nowrap",minWidth:bp.mobile?84:92}}>Within {radius} km</label>
@@ -36,7 +36,7 @@ export const Browse=()=>{const {bp,catF,go,radius,s,sellersLoading,sellersBeyond
 const KitchenCard=({x,s,go})=>{const tier=kitchenTier(x);const b=useKitchenBadges(x);
   return<div style={{...s.card,cursor:"pointer",...tierCardStyle(tier)}} onClick={()=>go({type:"seller",data:x})} onMouseEnter={e=>{const g=tierCardStyle(tier).boxShadow;e.currentTarget.style.boxShadow=g?`${g},${t.shLg}`:t.shLg}} onMouseLeave={e=>{e.currentTarget.style.boxShadow=tierCardStyle(tier).boxShadow||t.sh}}>
           <div style={{padding:16}}><div style={{display:"flex",gap:12,alignItems:"center"}}><div style={{width:52,height:52,borderRadius:14,background:t.priL,display:"flex",alignItems:"center",justifyContent:"center",fontSize:26,flexShrink:0,alignSelf:"flex-start",overflow:"hidden"}}>{x.shop_image_url?<img src={x.shop_image_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:(x.avatar_emoji||"🍰")}</div>
-            <div style={{flex:1,minWidth:0}}><div style={{fontWeight:700,fontSize:15,overflowWrap:"anywhere"}}><span>{x.name}</span><span style={{whiteSpace:"nowrap"}}>{"\u2060"/* word joiner: icons wrap with the last word */}<BadgeIcons b={b}/>{x.cuisine&&<span style={{fontSize:14,fontWeight:400,marginLeft:4}}>{CUISINES.find(c=>c.name===x.cuisine)?.flag}</span>}</span></div><BadgeAbout b={b}/><div style={{fontSize:12,color:t.mut,marginTop:1}}>{x.suburb}{x.dist>0&&x.dist<999?` · ${x.dist}km`:""}</div>                <div style={{marginTop:3}}><Stars r={x.rating}/> <span style={{fontSize:11,color:t.mut}}>{x.reviewCount>0?`(${x.reviewCount})`:""}</span></div></div></div>
-            <div style={{display:"flex",gap:5,marginTop:10,flexWrap:"wrap"}}>{x.orders_paused&&<span style={s.badge("#fef3c7","#92400e")}>Not taking orders</span>}{x.pickup&&<span style={s.badge(t.okBg,"#166534")}>Pickup</span>}{x.delivery&&<span style={s.badge("#dbeafe","#1e40af")}>Delivery</span>}</div>
+            <div style={{flex:1,minWidth:0}}><div style={{fontWeight:600,fontSize:fs.md,fontFamily:DISPLAY,overflowWrap:"anywhere"}}><span>{x.name}</span><span style={{whiteSpace:"nowrap"}}>{"\u2060"/* word joiner: icons wrap with the last word */}<BadgeIcons b={b}/>{x.cuisine&&<span style={{fontSize:14,fontWeight:400,marginLeft:4}}>{CUISINES.find(c=>c.name===x.cuisine)?.flag}</span>}</span></div><BadgeAbout b={b}/><div style={{fontSize:12,color:t.mut,marginTop:1}}>{x.suburb}{x.dist>0&&x.dist<999?` · ${x.dist}km`:""}</div>                <div style={{marginTop:3}}><Stars r={x.rating}/> <span style={{fontSize:11,color:t.mut}}>{x.reviewCount>0?`(${x.reviewCount})`:""}</span></div></div></div>
+            <div style={{display:"flex",gap:5,marginTop:10,flexWrap:"wrap"}}>{x.orders_paused&&<span style={s.badge("#fef3c7","#92400e")}>Not taking orders</span>}{x.pickup&&<MethodPill kind="pickup" s={s}>Pickup</MethodPill>}{x.delivery&&<MethodPill kind="delivery" s={s}>Delivery</MethodPill>}</div>
             <div style={{display:"flex",gap:4,marginTop:8}}>{x.menu.slice(0,3).map(m=><div key={m.id} style={{width:40,height:40,borderRadius:8,background:"#fef3c7",display:"flex",alignItems:"center",justifyContent:"center",fontSize:20,overflow:"hidden"}}>{m.image_url?<img src={m.image_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:m.emoji}</div>)}{x.menu.length>3&&<div style={{width:40,height:40,borderRadius:8,background:t.bg,display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,color:t.mut,fontWeight:600}}>+{x.menu.length-3}</div>}</div>
           </div></div>;};

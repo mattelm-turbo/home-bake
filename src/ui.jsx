@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { t } from "./theme.js";
+import { ic, t } from "./theme.js";
 
 // Small shared components used by App and the screens (item 16).
 export const I = ({ d, s = 20, c = "currentColor" }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={d}/></svg>;
@@ -50,3 +50,6 @@ export function ChipRow({ children, pad = 0, style = {} }) {
 
 // Allergens as one plain line: "Contains: gluten, eggs, dairy" (food-safety info: always visible, read in full by screen readers).
 export const Contains = ({ list, style = {} }) => <p style={{ fontSize: 13, color: t.txt, lineHeight: 1.45, margin: 0, ...style }}><strong>Contains:</strong> {list.map(a => a.toLowerCase()).join(", ")}</p>;
+
+// Pickup / Delivery pill: neutral, with a line icon instead of an emoji (Luxe look block 1).
+export const MethodPill = ({ kind, children, s }) => <span style={s.pill}><I d={kind === "pickup" ? ic.bag : ic.truck} s={14} c="currentColor"/>{children}</span>;

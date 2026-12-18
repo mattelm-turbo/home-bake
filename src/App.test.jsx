@@ -1370,7 +1370,7 @@ describe("delivery fee, radius and daily limit (delivery spec)", () => {
     seed({ profiles: [buyer, { ...nearSeller, delivery_fee: 6, delivery_radius_km: 10 }, farSeller] });
     const u = await renderSignedIn();
     await u.click(screen.getByText("Nell's Kitchen"));
-    expect(await screen.findByText("🚗 Delivery $6.00 · within 10 km")).toBeTruthy();
+    expect(await screen.findByText("Delivery $6.00 · within 10 km")).toBeTruthy();
     await u.click(await screen.findByRole("button", { name: "Add" }));
     await waitFor(() => expect(screen.queryByText(/Added Lamington/)).toBeNull(), { timeout: 3000 });
     await u.click(screen.getByRole("button", { name: /Order \(1\)/ }));
@@ -1412,7 +1412,7 @@ describe("delivery fee, radius and daily limit (delivery spec)", () => {
     seed({ profiles: [buyer, { ...nearSeller, lat: PERTH.lat + 0.08, delivery_radius_km: 5 }, farSeller] });
     const u = await renderSignedIn();
     await u.click(screen.getByText("Nell's Kitchen"));
-    expect(await screen.findByText("🚗 Doesn't deliver to Perth")).toBeTruthy();
+    expect(await screen.findByText("Doesn't deliver to Perth")).toBeTruthy();
     await u.click(await screen.findByRole("button", { name: "Add" }));
     await waitFor(() => expect(screen.queryByText(/Added Lamington/)).toBeNull(), { timeout: 3000 });
     await u.click(screen.getByRole("button", { name: /Order \(1\)/ }));

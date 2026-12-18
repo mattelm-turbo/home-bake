@@ -13,6 +13,9 @@ export const ic = {
   edit:"M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z",
   logout:"M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9",
   x:"M18 6L6 18M6 6l12 12",
+  bag:"M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4zM3 6h18M16 10a4 4 0 0 1-8 0",
+  truck:"M1 3h15v13H1zM16 8h4l3 3v5h-7zM5.5 21a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM18.5 21a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z",
+  alert:"M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 8v4M12 16h.01",
   cog:"M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z",
 };
 
@@ -43,13 +46,16 @@ export function useBreakpoint(){const[w,setW]=useState(typeof window!=="undefine
 
 // Completed orders shown per page on the account Overview.
 export const COMPLETED_PAGE_SIZE=10;
+// Type scale and display face (Luxe look block 1).
+export const fs={xl:28,lg:22,md:18,base:15,sm:13,xs:12};
+export const DISPLAY="'Playfair Display',Georgia,serif";
 export const t={bg:"#faf7f2",card:"#fff",pri:"#c2410c",priL:"#fed7aa",acc:"#c2410c",txt:"#1c1917",mut:"#736c67",lit:"#a8a29e",bdr:"#e7e5e4",ok:"#16a34a",okBg:"#dcfce7",no:"#dc2626",r:"14px",rs:"10px",sh:"0 1px 3px rgba(0,0,0,0.06)",shLg:"0 4px 16px rgba(0,0,0,0.08)"};
 export const mkCss=bp=>{const mob=bp.mobile,px=mob?16:bp.tablet?24:32;return{
   page:{fontFamily:"'Inter',-apple-system,sans-serif",background:t.bg,minHeight:"100vh",color:t.txt,paddingBottom:mob?"calc(92px + env(safe-area-inset-bottom, 0px))":24},
   shell:{maxWidth:bp.desktop?1200:bp.tablet?768:"100%",margin:"0 auto",padding:mob?0:"0 16px"},
   nav:mob?{position:"fixed",bottom:0,left:0,right:0,background:t.card,borderTop:`1px solid ${t.bdr}`,display:"flex",zIndex:100,padding:"6px 0 env(safe-area-inset-bottom,8px)"}:{position:"sticky",top:0,background:"rgba(250,247,242,0.95)",backdropFilter:"blur(12px)",borderBottom:`1px solid ${t.bdr}`,display:"flex",alignItems:"center",gap:8,padding:"12px 32px",zIndex:100,marginBottom:16},
   navB:a=>mob?{flex:1,display:"flex",flexDirection:"column",alignItems:"center",gap:2,padding:"6px 0",border:"none",background:"none",color:a?t.pri:"#57534e",fontSize:10,fontWeight:a?600:400,cursor:"pointer"}:{display:"flex",alignItems:"center",gap:6,padding:"8px 16px",borderRadius:t.rs,border:"none",background:a?t.priL:"transparent",color:a?"#9a3412":"#57534e",fontSize:14,fontWeight:a?600:500,cursor:"pointer"},
-  hdr:{padding:`16px ${px}px`,display:"flex",alignItems:"center",gap:12},hdrT:{fontSize:mob?20:24,fontWeight:700,flex:1},
+  hdr:{padding:`16px ${px}px`,display:"flex",alignItems:"center",gap:12},hdrT:{fontSize:mob?fs.lg:fs.xl,fontWeight:600,fontFamily:DISPLAY,flex:1},
   bck:{background:"none",border:"none",cursor:"pointer",color:t.txt,padding:0,minWidth:44,minHeight:44,margin:"-10px 0 -10px -10px",display:"inline-flex",alignItems:"center",justifyContent:"center",flexShrink:0},sec:{padding:`0 ${px}px`},
   grid:{display:"grid",gridTemplateColumns:bp.desktop?"1fr 1fr":bp.tablet?"1fr 1fr":"1fr",gap:12},
   menuGrid:{display:"grid",gridTemplateColumns:bp.desktop?"1fr 1fr 1fr":bp.tablet?"1fr 1fr":"1fr",gap:12},
@@ -58,6 +64,10 @@ export const mkCss=bp=>{const mob=bp.mobile,px=mob?16:bp.tablet?24:32;return{
   btn:p=>({padding:mob?"12px 24px":"14px 28px",borderRadius:t.rs,border:"none",background:p?t.pri:t.card,color:p?"#fff":t.txt,fontWeight:600,fontSize:14,cursor:"pointer",boxShadow:p?"none":`inset 0 0 0 1.5px ${t.bdr}`,width:"100%"}),
   // Outlined button (Product look quick wins, 18 Dec): one solid button per screen; secondary actions use this.
   btnO:()=>({padding:"8px 14px",minHeight:44,borderRadius:t.rs,border:`1.5px solid ${t.pri}`,background:"transparent",color:t.pri,fontWeight:600,fontSize:12,cursor:"pointer"}),
+  // Chips (categories, sort, menu): neutral when off, near-black when on; orange is for actions and prices.
+  chip:on=>({padding:"8px 14px",minHeight:44,borderRadius:t.rs,border:`1px solid ${on?"#1c1917":"#e7e5e4"}`,background:on?"#1c1917":"#fff",color:on?"#faf7f2":"#44403c",fontWeight:600,fontSize:fs.xs,cursor:"pointer",whiteSpace:"nowrap",flexShrink:0}),
+  // Pickup/Delivery pills: neutral.
+  pill:{display:"inline-flex",alignItems:"center",gap:5,padding:"3px 10px",borderRadius:20,fontSize:11,fontWeight:600,background:"#f5f5f4",color:"#44403c"},
   btnS:p=>({padding:"8px 14px",minHeight:44,borderRadius:t.rs,border:"none",background:p?t.pri:"transparent",color:p?"#fff":t.acc,fontWeight:600,fontSize:12,cursor:"pointer",boxShadow:p?"none":`inset 0 0 0 1.5px ${t.bdr}`}),
   inp:{width:"100%",padding:"12px 14px",borderRadius:t.rs,border:`1.5px solid ${t.bdr}`,fontSize:14,background:t.card,outline:"none",boxSizing:"border-box",fontFamily:"inherit"},
   ta:{width:"100%",padding:"12px 14px",borderRadius:t.rs,border:`1.5px solid ${t.bdr}`,fontSize:14,background:t.card,outline:"none",boxSizing:"border-box",fontFamily:"inherit",minHeight:70,resize:"vertical"},
