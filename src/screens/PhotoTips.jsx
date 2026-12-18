@@ -16,7 +16,7 @@ export const PhotoTips = () => {
   useEffect(() => {
     if (!open) return;
     close.current?.focus();
-    const onKey = e => { if (e.key === "Escape") setOpen(false); };
+    const onKey = e => { if (e.key === "Escape") { setOpen(false); btn.current?.focus(); } };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);

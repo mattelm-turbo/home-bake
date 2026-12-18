@@ -1074,6 +1074,7 @@ describe("pause orders (owner request)", () => {
       expect(within(card).getByText(/Item photos: \d+ of \d+/)).toBeTruthy();
       const add = within(card).getByRole("button", { name: "Add cover photo" });
       expect(add.style.minHeight).toBe("44px");
+      expect(add.style.backgroundColor).not.toBe("rgb(194, 65, 12)");
       await u.click(add);
       await screen.findByText("Customize Kitchen");
       const cover = screen.getByRole("button", { name: /Add cover photo/ });
@@ -1123,6 +1124,8 @@ describe("pause orders (owner request)", () => {
       expect(close.style.width).toBe("44px");
       await u.keyboard("{Escape}");
       expect(screen.queryByRole("dialog", { name: "Photo tips" })).toBeNull();
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Photo tips" }));
+      expect(screen.getByText("Shop icon")).toBeTruthy();
     }, 20000);
 
     test("a cover photo shows Change and Remove; Remove clears it", async () => {
