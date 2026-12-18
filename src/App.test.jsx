@@ -535,6 +535,8 @@ describe("known bugs (fix, then change test.fails → test)", () => {
     expect(tab.style.background).toBe("rgb(28, 25, 23)");
     expect(await screen.findByText("Pending")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Confirm" }).style.background).toBe("rgb(194, 65, 12)");
+    // Product P1: only the next step is solid while pending.
+    expect(screen.getByRole("button", { name: "Out for Delivery" }).style.background).toBe("transparent");
     const cancel = screen.getByRole("button", { name: "Cancel" });
     expect(cancel.style.background).toBe("transparent");
     expect(cancel.style.color).toBe("rgb(185, 28, 28)");

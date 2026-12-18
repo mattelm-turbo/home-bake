@@ -256,13 +256,13 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
           </div>
           <div style={s.panel}>
             <h2 style={{...s.title,marginBottom:12}}>Account</h2>
-            <button onClick={()=>{setEpFirst(profile?.first_name||"");setEpLast(profile?.last_name||"");setEpPhone(profile?.phone||"");setEpAddress(profile?.address||"");setEpSuburb(profile?.suburb||"");setEpState(profile?.state||"WA");setEpPostcode(profile?.postcode||"");setEditingProfile(true);}} style={{...s.btn(false),marginBottom:8,display:"flex",alignItems:"center",justifyContent:"center",gap:8}}><I d={ic.edit} s={16}/> Edit Profile</button>
-            {bp.mobile&&<button style={{...s.btn(false),display:"flex",alignItems:"center",justifyContent:"center",gap:8,color:t.no}} onClick={handleLogout}><I d={ic.logout} s={16} c={t.no}/> Sign Out</button>}
+            <button onClick={()=>{setEpFirst(profile?.first_name||"");setEpLast(profile?.last_name||"");setEpPhone(profile?.phone||"");setEpAddress(profile?.address||"");setEpSuburb(profile?.suburb||"");setEpState(profile?.state||"WA");setEpPostcode(profile?.postcode||"");setEditingProfile(true);}} style={{...s.btnOutline,width:"100%",marginBottom:8}}><I d={ic.edit} s={16}/> Edit Profile</button>
+            {bp.mobile&&<button style={{...s.btnDanger,width:"100%"}} onClick={handleLogout}><I d={ic.logout} s={16}/> Sign Out</button>}
           </div>
           <div style={s.panel}>
             <h2 style={{...s.title,marginBottom:4}}>Danger zone</h2>
             {delReq?<div role="status" style={{fontSize:13,lineHeight:1.6,marginBottom:12,padding:12,borderRadius:t.rs,background:"#fef2f2",color:"#7f1d1d"}}>Deletion requested on {fmtDay(delReq)}. We'll delete your account by {fmtDay(deleteBy(delReq))}.</div>:<div style={{...s.help,marginBottom:12}}>Ask us to delete your account and all associated data. We'll do it within 30 days.</div>}
-            {delReq===undefined?null:delReq?<button disabled={delBusy} onClick={cancelDeletion} style={{...{padding:"10px 16px",borderRadius:t.rs,border:`1.5px solid ${t.no}`,background:"transparent",color:t.no,fontWeight:600,fontSize:13,cursor:"pointer"},borderColor:t.bdr,color:t.txt,opacity:delBusy?0.5:1}}>{delBusy?"Cancelling...":"Cancel request"}</button>:<button disabled={delBusy} onClick={requestDeletion} style={{...{padding:"10px 16px",borderRadius:t.rs,border:`1.5px solid ${t.no}`,background:"transparent",color:t.no,fontWeight:600,fontSize:13,cursor:"pointer"},opacity:delBusy?0.5:1}}>{delBusy?"Sending...":"Request account deletion"}</button>}
+            {delReq===undefined?null:delReq?<button disabled={delBusy} onClick={cancelDeletion} style={{...s.btnOutline,opacity:delBusy?0.5:1}}>{delBusy?"Cancelling...":"Cancel request"}</button>:<button disabled={delBusy} onClick={requestDeletion} style={{...s.btnDanger,opacity:delBusy?0.5:1}}>{delBusy?"Sending...":"Request account deletion"}</button>}
           </div>
         </div>
       </>;
@@ -455,11 +455,11 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
                 {[{status:"confirmed",label:"Confirm",icon:"check"},{status:"ready",label:o.method==="pickup"?"Ready for Pickup":"Out for Delivery",icon:o.method==="pickup"?"bag":"truck"},{status:"completed",label:"Complete",icon:"check"},{status:"cancelled",label:"Cancel",icon:"x",danger:true}]
                 // T-1: an order can't be marked completed before the day it's due (the server refuses too).
                 .filter(st=>nextStatuses(o.status).includes(st.status)&&!(st.status==="completed"&&o.fulfil_date&&o.fulfil_date>todayIn(stateTimezone(profile?.state))))
-                .map(st=><button key={st.status} onClick={async()=>{
+                .map((st,i)=><button key={st.status} onClick={async()=>{
                   const{ok,error}=await updateOrderStatus(supabase,{order:o,status:st.status,sellerId:session.user.id});
                   if(!ok){showError(error?.code==="22023"&&/^This order is due/.test(error.message||"")?error.message:"Couldn't update the order — please try again");loadOrders();return;}
                   loadOrders();showToast(`Order ${st.status}`);
-                }} style={st.danger?s.btnDanger:s.btnPrimary}>{st.icon&&<span aria-hidden="true" style={{display:"inline-flex"}}><I d={ic[st.icon]} s={14}/></span>}{st.label}</button>)}
+                }} style={st.danger?s.btnDanger:i===0?s.btnPrimary:s.btnOutline}>{st.icon&&<span aria-hidden="true" style={{display:"inline-flex"}}><I d={ic[st.icon]} s={14}/></span>}{st.label}</button>)}
               </div>
               {o.fulfil_date&&o.fulfil_date>todayIn(stateTimezone(profile?.state))&&<div style={{fontSize:12,color:t.mut,marginTop:6}}>You can mark it completed from {fmtDate(o.fulfil_date)}.</div>}
             </div>}
