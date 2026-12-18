@@ -7,7 +7,7 @@ import { supabase } from "../supabaseClient";
 import { badgeSrc } from "../lib/badges.js";
 import { COMPLETED_PAGE_SIZE, ic, t } from "../theme.js";
 import { ATTRIBUTION } from "../lib/suburbs.js";
-import { I, OrderCardSkeleton } from "../ui.jsx";
+import { I, OrderCardSkeleton, Food } from "../ui.jsx";
 import { mapsUrl, telUrl } from "../lib/address.js";
 
 // Batch 2, 3(d): orders, messages and disputes outlive a deleted account, with the user link null.
@@ -402,7 +402,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
           {openPurchases.map(o=><div key={o.id} style={{...s.card,padding:16,marginBottom:10}}>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
               <div style={{display:"flex",gap:10,alignItems:"center"}}>
-                <div style={{width:40,height:40,borderRadius:10,background:t.priL,display:"flex",alignItems:"center",justifyContent:"center",fontSize:20,overflow:"hidden"}}>{o.seller?.shop_image_url?<img src={o.seller.shop_image_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:(o.seller?.avatar_emoji||"🍰")}</div>
+                <div style={{width:40,height:40,borderRadius:10,background:t.priL,display:"flex",alignItems:"center",justifyContent:"center",fontSize:20,overflow:"hidden"}}>{o.seller?.shop_image_url?<img src={o.seller.shop_image_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:<Food e={o.seller?.avatar_emoji} lazy/>}</div>
                 <div><div style={{fontWeight:600,fontSize:14}}>{partyName(o,"seller")}</div><div style={{fontSize:11,color:t.mut}}>{o.seller?.suburb}</div></div>
               </div>
               <div style={{textAlign:"right"}}><div style={{fontWeight:700,color:t.pri}}>{money(o.total)}</div><div style={{fontSize:11,color:t.mut}}>{o.method==="pickup"?"📦":"🚗"} {o.method}</div></div>
@@ -493,7 +493,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
             const other=isBuyer?o.seller:o.buyer;
             return<div key={o.id} style={{...s.card,padding:14,marginBottom:8,cursor:"pointer"}} onClick={()=>setActiveOrder(o)}>
               <div style={{display:"flex",gap:10,alignItems:"center"}}>
-                <div style={{width:44,height:44,borderRadius:12,background:t.priL,display:"flex",alignItems:"center",justifyContent:"center",fontSize:20,overflow:"hidden",flexShrink:0}}>{other?.shop_image_url?<img src={other.shop_image_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:(other?.avatar_emoji||"🍰")}</div>
+                <div style={{width:44,height:44,borderRadius:12,background:t.priL,display:"flex",alignItems:"center",justifyContent:"center",fontSize:20,overflow:"hidden",flexShrink:0}}>{other?.shop_image_url?<img src={other.shop_image_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:<Food e={other?.avatar_emoji} lazy/>}</div>
                 <div style={{flex:1,minWidth:0}}>
                   <div style={{fontWeight:600,fontSize:14}}>{partyName(o,isBuyer?"seller":"buyer")}</div>
                   <div style={{fontSize:12,color:t.mut,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>Order #{o.id.slice(0,8)} · {money(o.total)} · {o.order_items?.map(oi=>oi.item_name).join(", ")}</div>

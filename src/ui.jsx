@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ic, t } from "./theme.js";
+import { foodIcon } from "./lib/food.js";
 
 // Small shared components used by App and the screens (item 16).
 export const I = ({ d, s = 20, c = "currentColor" }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={d}/></svg>;
@@ -53,3 +54,6 @@ export const Contains = ({ list, style = {} }) => <p style={{ fontSize: 13, colo
 
 // Pickup / Delivery pill: neutral, with a line icon instead of an emoji (Luxe look block 1).
 export const MethodPill = ({ kind, children, s }) => <span style={s.pill}><I d={kind === "pickup" ? ic.bag : ic.truck} s={14} c="currentColor"/>{children}</span>;
+
+// Food icon for a stored emoji. Decorative by default (the item or shop name sits next to it).
+export const Food = ({ e, size = "62%", alt = "", lazy = false }) => <img src={foodIcon(e)} width={64} height={64} alt={alt} loading={lazy ? "lazy" : undefined} decoding="async" style={{ width: size, height: size, display: "block" }}/>;

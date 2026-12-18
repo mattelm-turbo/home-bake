@@ -2,8 +2,9 @@ import { useContext, useRef, useState } from "react";
 import { AppCtx } from "../appContext.js";
 import { supabase } from "../supabaseClient";
 import { ALLERGENS, CATS, EMOJIS, ic, t } from "../theme.js";
-import { I } from "../ui.jsx";
+import { I, Food } from "../ui.jsx";
 import { UNSUPPORTED_PHOTO, cleanPhoto, storagePath } from "../lib/images.js";
+import { foodLabel } from "../lib/food.js";
 
 export const MenuItemForm=({mf,setMf,s:_s})=>{const {session,showError}=useContext(AppCtx);
     const photoRef=useRef(null);
@@ -28,7 +29,7 @@ export const MenuItemForm=({mf,setMf,s:_s})=>{const {session,showError}=useConte
     <div style={{marginBottom:12}}><label style={{fontSize:13,fontWeight:600,display:"block",marginBottom:4}}>Item name *</label><input style={_s.inp} placeholder="e.g. Lemon Drizzle Cake" value={mf.name} onChange={e=>setMf(p=>({...p,name:e.target.value}))}/></div>
     <div style={{display:"flex",gap:8,marginBottom:12}}><div style={{flex:1}}><label style={{fontSize:13,fontWeight:600,display:"block",marginBottom:4}} htmlFor="item-cat">Category</label><select id="item-cat" style={_s.sel} aria-describedby="item-cat-hint" value={mf.cat} onChange={e=>setMf(p=>({...p,cat:e.target.value}))}>{CATS.map(c=><option key={c}>{c}</option>)}</select><div id="item-cat-hint" style={{fontSize:12,color:t.mut,marginTop:4,lineHeight:1.4}}>Only list foods that keep at room temperature (no refrigeration needed).</div></div><div style={{width:100}}><label style={{fontSize:13,fontWeight:600,display:"block",marginBottom:4}}>Price *</label><input style={_s.inp} type="number" step="0.50" placeholder="$" value={mf.price} onChange={e=>setMf(p=>({...p,price:e.target.value}))}/></div></div>
     <div style={{marginBottom:12}}><label style={{fontSize:13,fontWeight:600,display:"block",marginBottom:4}}>Description</label><input style={_s.inp} placeholder="e.g. Rich & fudgy" value={mf.desc} onChange={e=>setMf(p=>({...p,desc:e.target.value}))}/></div>
-    <div style={{marginBottom:12}}><label style={{fontSize:13,fontWeight:600,display:"block",marginBottom:4}}>Emoji</label><div style={{display:"flex",gap:6,flexWrap:"wrap"}}>{EMOJIS.map(e=><button key={e} onClick={()=>setMf(p=>({...p,emoji:e}))} style={{width:40,height:40,borderRadius:10,border:mf.emoji===e?`2px solid ${t.pri}`:`1.5px solid ${t.bdr}`,background:mf.emoji===e?t.priL:t.card,fontSize:20,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}>{e}</button>)}</div></div>
+    <div style={{marginBottom:12}}><label style={{fontSize:13,fontWeight:600,display:"block",marginBottom:4}}>Emoji</label><div style={{display:"flex",gap:6,flexWrap:"wrap"}}>{EMOJIS.map(e=><button key={e} type="button" aria-label={foodLabel(e)} aria-pressed={mf.emoji===e} onClick={()=>setMf(p=>({...p,emoji:e}))} style={{width:44,height:44,padding:0,borderRadius:10,border:mf.emoji===e?`2px solid ${t.pri}`:`1.5px solid ${t.bdr}`,background:mf.emoji===e?t.priL:t.card,fontSize:20,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}><Food e={e} size={28}/></button>)}</div></div>
     <div style={{marginBottom:12}}><label style={{fontSize:13,fontWeight:600,display:"block",marginBottom:4}}>Photo <span style={{fontWeight:400,color:t.mut}}>(optional)</span></label>
       {mf.image_url
         ? <div style={{position:"relative",height:140,borderRadius:t.rs,overflow:"hidden",background:t.bg}}>
