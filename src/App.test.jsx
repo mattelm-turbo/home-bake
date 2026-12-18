@@ -1264,6 +1264,9 @@ describe("look quick wins (Product, 18 Dec)", () => {
     expect(add.style.background).toBe("transparent");
     expect(add.style.border).toMatch(/1.5px solid/);
     expect(screen.getAllByText("Nell's Kitchen")).toHaveLength(1);
+    // Product P2: the Back button has a 44 px tap area.
+    const backBtn = screen.getByRole("button", { name: "Back" });
+    expect([backBtn.style.minWidth, backBtn.style.minHeight]).toEqual(["44px", "44px"]);
   }, 20000);
 });
 
