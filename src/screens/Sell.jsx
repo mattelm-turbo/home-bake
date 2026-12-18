@@ -94,7 +94,7 @@ export const Sell=()=>{const {addMenuItem,suburbCoords,loadMyMenu,loadProfile,lo
             </button>}
           {uploadingPhoto&&<div aria-live="polite" style={{position:"absolute",inset:0,borderRadius:18,background:"rgba(255,255,255,0.8)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,color:t.pri,fontWeight:600}}>Uploading...</div>}
         </div>
-        {src&&<div style={{display:"flex",gap:8,marginTop:8}}><button ref={coverBtnRef} type="button" aria-describedby="cover-hint" disabled={uploadingPhoto} onClick={()=>fileInputRef.current?.click()} style={{...s.btnS(false),minHeight:44,flex:1}}>Change</button><button type="button" disabled={uploadingPhoto} onClick={removeCover} style={{...s.btnS(false),minHeight:44,flex:1}}>Remove</button></div>}
+        {src&&<div style={{display:"flex",gap:8,marginTop:8}}><button ref={coverBtnRef} type="button" aria-describedby="cover-hint" disabled={uploadingPhoto} onClick={()=>fileInputRef.current?.click()} aria-label="Change cover photo" style={{...s.btnS(false),minHeight:44,flex:1}}>Change</button><button type="button" disabled={uploadingPhoto} onClick={removeCover} aria-label="Remove cover photo" style={{...s.btnS(false),minHeight:44,flex:1}}>Remove</button></div>}
         <input ref={fileInputRef} type="file" accept="image/*" aria-labelledby="cover-label" tabIndex={-1} style={{display:"none"}} onChange={handlePhotoUpload}/>
       </div>;})()}
       <div style={{marginBottom:14}}><label style={{fontSize:13,fontWeight:600,display:"block",marginBottom:4}}>Kitchen name *</label><input style={s.inp} value={sf.name} onChange={e=>setStoreForm(p=>({...p,name:e.target.value}))}/></div>

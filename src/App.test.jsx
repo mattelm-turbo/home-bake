@@ -1131,8 +1131,8 @@ describe("pause orders (owner request)", () => {
       const u = await renderSignedIn(has);
       await u.click(screen.getAllByRole("button", { name: /Sell/ })[0]);
       await u.click(await screen.findByRole("button", { name: /^Edit$/ }));
-      expect(screen.getByRole("button", { name: "Change" }).style.minHeight).toBe("44px");
-      await u.click(screen.getByRole("button", { name: "Remove" }));
+      expect(screen.getByRole("button", { name: "Change cover photo" }).style.minHeight).toBe("44px");
+      await u.click(screen.getByRole("button", { name: "Remove cover photo" }));
       await screen.findByRole("button", { name: /Add cover photo/ });
       expect(fake.db.profiles.find(p => p.id === "seller-near").shop_image_url).toBeNull();
     }, 20000);
