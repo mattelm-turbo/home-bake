@@ -163,8 +163,8 @@ export default function App(){
       setLightbox(null);setTab(to.tab);setView(to.view);};
     window.addEventListener("popstate",onPop);return()=>window.removeEventListener("popstate",onPop);},[]);
 
-  // Reset scroll to top when switching tabs or opening/closing the seller page
-  useEffect(()=>{window.scrollTo(0,0);},[tab,viewKey]);
+  // Reset scroll to top when switching tabs, opening/closing a shop, or placing an order
+  useEffect(()=>{window.scrollTo(0,0);},[tab,viewKey,order]);
 
   // ─── DB Functions ─────────────────────────────────────────────────────────
   async function loadProfile(){const data=await loadMyProfile(supabase);if(data){setProfile(data);setProfileIncomplete(!data.phone||!data.suburb||!data.first_name);}else{setProfile(null);setProfileIncomplete(false);}}

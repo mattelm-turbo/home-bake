@@ -160,8 +160,10 @@ describe("item 4: a failed save never says it worked", () => {
 test("item 5: a second order isn't hidden behind the last confirmation", async () => {
   const { u } = await open();
   await addLamington(u); await nav(u, /^Order/); await pickTimes(u);
+  const scroll = vi.spyOn(window, "scrollTo");
   await u.click(await screen.findByRole("button", { name: /Place Order/ }));
   await screen.findByText("Order Placed");
+  expect(scroll).toHaveBeenCalledWith(0, 0); // the confirmation opens at the top
   await nav(u, /^Browse$/); await addLamington(u); await nav(u, /^Order/);
   expect(await screen.findByRole("button", { name: /Place Order/ })).toBeTruthy();
   expect(screen.queryByText("Order Placed")).toBeNull();
