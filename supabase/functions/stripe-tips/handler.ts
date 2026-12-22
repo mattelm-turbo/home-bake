@@ -76,7 +76,7 @@ export function createHandler({ db, stripe, allowedOrigins = DEFAULT_ALLOWED_ORI
             },
             capabilities: { card_payments: { requested: true }, transfers: { requested: true } },
             metadata: { seller_id: me.id },
-          });
+          }, { idempotencyKey: `acct-${me.id}` }); // a double tap gets the same account
           account = await db.saveAccount(me.id, made.id);
         }
         const link = await stripe("POST", "/account_links", {

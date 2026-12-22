@@ -61,6 +61,13 @@ select public.tip_refunded('pi_test_tips', 'acct_test_tips', 400);
 insert into t_checks select 'a part refund stays paid', status = 'paid' and refunded_cents = 400 from public.tips where id = '7f000000-0000-4000-8000-0000000000f1';
 select public.tip_refunded('pi_test_tips', 'acct_test_tips', 1000);
 insert into t_checks select 'a full refund', status = 'refunded' from public.tips where id = '7f000000-0000-4000-8000-0000000000f1';
+-- Security L-2: paid after it was marked expired, with a newer tip open for the same order.
+insert into public.tips (id, order_id, buyer_id, seller_id, amount_cents, status, stripe_account_id, stripe_session_id)
+  select ('7f000000-0000-4000-8000-0000000000' || k)::uuid, '7f000000-0000-4000-8000-0000000000e2', '7f000000-0000-4000-8000-00000000000b', '7f000000-0000-4000-8000-00000000000a', 500, st, 'acct_test_tips', 'cs_' || k
+    from (values ('f2', 'expired'), ('f3', 'pending')) v(k, st);
+insert into t_checks select 'a late payment is recorded', public.tip_paid('7f000000-0000-4000-8000-0000000000f2','cs_f2','acct_test_tips',500,'aud','pi_f2',39,461);
+insert into t_checks select 'and closes the newer open tip', status = 'expired' from public.tips where id = '7f000000-0000-4000-8000-0000000000f3';
+insert into t_checks select 'even a second payment is never lost', public.tip_paid('7f000000-0000-4000-8000-0000000000f3','cs_f3','acct_test_tips',500,'aud','pi_f3',39,461);
 select public.tip_account_removed('acct_test_tips');
 insert into t_checks select 'disconnecting Stripe switches tips off', not tips_enabled from public.profiles where id = '7f000000-0000-4000-8000-00000000000a';
 select set_config('request.jwt.claims', '', true);

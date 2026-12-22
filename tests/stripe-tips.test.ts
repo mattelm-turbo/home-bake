@@ -105,6 +105,7 @@ describe('stripe-tips', () => {
     expect((await t.call({ action: 'onboard' }, 'jwt', 'https://evil.test')).body.url).toBe('https://connect.stripe.com/s/1')
     const calls = t.stripe.mock.calls as unknown as [string, string, Record<string, any>][]
     expect(calls[0][2].controller).toEqual({ fees: { payer: 'account' }, losses: { payments: 'stripe' }, requirement_collection: 'stripe', stripe_dashboard: { type: 'full' } })
+    expect(t.stripe.mock.calls[0][3 as never]).toEqual({ idempotencyKey: `acct-${USER}` })
     expect(calls[1][2]).toMatchObject({ account: 'acct_new', return_url: 'https://home-bake.pages.dev/sell' })
     const again = setup({ account: async () => 'acct_1' }, { 'POST /account_links': { url: 'https://connect.stripe.com/s/2' } })
     await again.call({ action: 'onboard' })
