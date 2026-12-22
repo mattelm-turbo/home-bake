@@ -21,7 +21,7 @@ export function ResetPassword({ s, email, onDone, onCancel }) {
   }
   async function save() {
     if (busy) return;
-    if (pass.length < 6) { setErr("Password must be at least 6 characters."); return; }
+    if (pass.length < 8) { setErr("Password must be at least 8 characters."); return; }
     if (pass !== again) { setErr("The passwords don't match."); return; }
     setErr(""); setBusy(true);
     try {
@@ -39,7 +39,7 @@ export function ResetPassword({ s, email, onDone, onCancel }) {
     <div style={{ ...s.card, width: "100%", maxWidth: 440, padding: 24 }}>
       <h1 style={{ fontSize: 20, margin: "0 0 4px" }}>Set a new password</h1>
       <div style={{ fontSize: 13, color: t.mut, marginBottom: 16, overflowWrap: "anywhere" }}>For {email}</div>
-      <div style={{ marginBottom: 12 }}><label htmlFor="rp-new" style={lab}>New password (min 6 characters)</label>
+      <div style={{ marginBottom: 12 }}><label htmlFor="rp-new" style={lab}>New password (min 8 characters)</label>
         <input id="rp-new" type="password" autoComplete="new-password" style={{ ...s.inp, minHeight: 44 }} value={pass} onChange={e => setPass(e.target.value)} onKeyDown={onKeyDown}/></div>
       <div style={{ marginBottom: 16 }}><label htmlFor="rp-again" style={lab}>Type it again</label>
         <input id="rp-again" type="password" autoComplete="new-password" style={{ ...s.inp, minHeight: 44 }} value={again} onChange={e => setAgain(e.target.value)} onKeyDown={onKeyDown}/></div>

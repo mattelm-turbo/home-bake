@@ -24,7 +24,7 @@ export function SuburbPicker({ label, hideLabel = false, placeholder = "Search s
     if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true); setActive(a => Math.min(results.length - 1, a + 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setActive(a => Math.max(0, a - 1)); }
     else if (e.key === "Enter") { e.preventDefault(); if (open && results.length) pick(results[Math.max(0, active)]); else ref.current?.blur(); }
-    else if (e.key === "Escape") { setOpen(false); setActive(-1); }
+    else if (e.key === "Escape") { if (open) e.preventDefault(); setOpen(false); setActive(-1); }
   };
   const status = !typed || !open ? "" : loadErr ? "Couldn't load the suburb list. Check your connection and try again."
     : !list ? "Loading suburbs…" : results.length ? `${results.length} suburb${results.length === 1 ? "" : "s"} found` : `No suburb called '${text.trim()}'. Check the spelling, or pick a nearby suburb.`;

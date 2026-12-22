@@ -27,7 +27,7 @@ export const Account=()=>{const {bp,suburbCoords,handleLogout,loadProfile,loadSe
     const[completedOpen,setCompletedOpen]=useState(false);
     const[completedPage,setCompletedPage]=useState(0);
     const[orders,setOrders]=useState([]);
-    const[ordersLoading,setOrdersLoading]=useState(true);
+    const[ordersLoading,setOrdersLoading]=useState(true);const[ordersError,setOrdersError]=useState(false);
     const[messages,setMessages]=useState([]);
     const[msgInput,setMsgInput]=useState("");
     const[activeOrder,setActiveOrder]=useState(null);
@@ -67,12 +67,20 @@ export const Account=()=>{const {bp,suburbCoords,handleLogout,loadProfile,loadSe
     const deleteBy=d=>new Date(new Date(d).getTime()+30*24*60*60*1000);
     const requestDeletion=async()=>{if(!window.confirm(DELETION_CONFIRM))return;setDelBusy(true);const{data,error}=await supabase.rpc("request_account_deletion");setDelBusy(false);if(error){showError(error.code==="54000"?"Too many requests today — please try again tomorrow":"Couldn't send your request — please try again");return;}setDelReq(data||new Date().toISOString());notify(supabase,"account_deletion",{});showToast("Request received — we'll delete your account within 30 days");};
     const cancelDeletion=async()=>{if(!window.confirm("Cancel your account deletion request? Your account will stay open."))return;setDelBusy(true);const{error}=await supabase.rpc("cancel_account_deletion");setDelBusy(false);if(error){showError("Couldn't cancel your request — please try again");return;}setDelReq(null);notify(supabase,"account_deletion_cancelled",{});showToast("Deletion request cancelled");};
-    // eslint-disable-next-line react-hooks/immutability, react-hooks/exhaustive-deps -- unchanged since before item 16; the linter only sees it now that this is a module-level component. Effects run after render, when the loaders exist.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- unchanged since before item 16; the linter only sees it now that this is a module-level component. Effects run after render, when the loaders exist.
     useEffect(()=>{loadOrders();loadUnread();loadNotifPrefs();loadDelReq();loadTeam();},[]);
-    // eslint-disable-next-line react-hooks/immutability, react-hooks/exhaustive-deps -- unchanged since before item 16; the linter only sees it now that this is a module-level component. Effects run after render, when the loaders exist.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- unchanged since before item 16; the linter only sees it now that this is a module-level component. Effects run after render, when the loaders exist.
     useEffect(()=>{if(activeOrder)loadMessages(activeOrder.id);},[activeOrder]);
+    // An open chat checks for new messages every 8 seconds while it's on screen (item 16).
+    const messagesRef=useRef([]);useEffect(()=>{messagesRef.current=messages;},[messages]);
+    const activeId=activeOrder?.id;
+    useEffect(()=>{if(!activeId)return;const check=()=>{if(document.visibilityState==="visible")loadMessages(activeId,true);};
+      const timer=setInterval(check,8000);document.addEventListener("visibilitychange",check);
+      return()=>{clearInterval(timer);document.removeEventListener("visibilitychange",check);};
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- restarts only when a different chat opens.
+    },[activeId]);
     useEffect(()=>{msgEndRef.current?.scrollIntoView({behavior:"smooth"});},[messages]);
-    // eslint-disable-next-line react-hooks/immutability, react-hooks/exhaustive-deps -- unchanged since before item 16; the linter only sees it now that this is a module-level component. Effects run after render, when the loaders exist.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- unchanged since before item 16; the linter only sees it now that this is a module-level component. Effects run after render, when the loaders exist.
     useEffect(()=>{if(orders.length)loadReviewedOrders();},[orders]);
 
     const loadReviewedOrders=async()=>{
@@ -83,16 +91,20 @@ export const Account=()=>{const {bp,suburbCoords,handleLogout,loadProfile,loadSe
     };
 
     const loadOrders=async()=>{
-      const{data}=await supabase.from("orders").select(`*,order_items(*),contact:order_contacts(*),buyer:profiles!orders_buyer_id_fkey(name,suburb),seller:profiles!orders_seller_id_fkey(name,suburb,avatar_emoji,shop_image_url)`).or(`buyer_id.eq.${session.user.id},seller_id.eq.${session.user.id}`).order("created_at",{ascending:false});
-      setOrders(data||[]);
+      const{data,error}=await supabase.from("orders").select(`*,order_items(*),contact:order_contacts(*),buyer:profiles!orders_buyer_id_fkey(name,suburb),seller:profiles!orders_seller_id_fkey(name,suburb,avatar_emoji,shop_image_url)`).or(`buyer_id.eq.${session.user.id},seller_id.eq.${session.user.id}`).order("created_at",{ascending:false});
+      setOrdersError(!!error);if(!error)setOrders(data||[]);
       setOrdersLoading(false);
     };
-    const loadMessages=async(orderId)=>{
+    const retryOrders=<div role="alert" style={{textAlign:"center",padding:16,fontSize:13,color:"#b91c1c"}}>Couldn't load your orders. <button type="button" onClick={()=>{setOrdersLoading(true);loadOrders();}} style={{...s.btnS(false),minHeight:44,marginLeft:6}}>Try again</button></div>;
+    // `quiet` is the check for new messages while a chat is open: it changes nothing unless something is new.
+    const loadMessages=async(orderId,quiet=false)=>{
       const req=++msgReq.current;
       const{data,error}=await supabase.from("messages").select("*").eq("order_id",orderId).order("created_at",{ascending:true});
       if(req!==msgReq.current)return;
-      if(error){setMsgState("error");return;}
-      setMessages(data||[]);setMsgState("ok");
+      if(error){if(!quiet)setMsgState("error");return;}
+      setMsgState("ok");
+      if(quiet&&data.length===messagesRef.current.length)return;
+      setMessages(data||[]);
       await supabase.from("messages").update({read:true}).eq("order_id",orderId).eq("receiver_id",session.user.id).eq("read",false);
       loadUnread();
     };
@@ -382,7 +394,7 @@ export const Account=()=>{const {bp,suburbCoords,handleLogout,loadProfile,loadSe
               <span aria-hidden="true" style={{display:"inline-flex",alignItems:"center",gap:4,fontSize:13,fontWeight:600,color:"#57534e"}}>{completedOpen?"Hide":"Show"}<span style={{display:"inline-flex",transform:completedOpen?"rotate(180deg)":"none"}}><I d={ic.chev} s={16}/></span></span>
             </button>
             {completedOpen&&<div style={{marginTop:12}}>
-              {ordersLoading?<OrderCardSkeleton/>:completed.length===0?<div style={{fontSize:13,color:t.mut,textAlign:"center",padding:12}}>No completed orders yet.</div>:<>
+              {ordersLoading?<OrderCardSkeleton/>:ordersError?retryOrders:completed.length===0?<div style={{fontSize:13,color:t.mut,textAlign:"center",padding:12}}>No completed orders yet.</div>:<>
               {completedShown.map(o=>{const bought=o.buyer_id===session.user.id;return<div key={o.id} style={{borderTop:`1px solid ${t.bdr}`,padding:"10px 0"}}>
                 <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",gap:8}}>
                   <div style={{fontWeight:600,fontSize:13}}>{bought?`Bought from ${partyName(o,"seller")}`:`Sold to ${partyName(o,"buyer")}`}</div>
@@ -416,7 +428,7 @@ export const Account=()=>{const {bp,suburbCoords,handleLogout,loadProfile,loadSe
         {/* Purchases (Buying) tab */}
         {acctTab==="purchases"&&<>
           <h2 style={{...s.title,marginBottom:12}}>My Purchases</h2>
-          {ordersLoading?<div style={{display:"flex",flexDirection:"column",gap:10}}>{[0,1].map(i=><OrderCardSkeleton key={i}/>)}</div>:<>
+          {ordersLoading?<div style={{display:"flex",flexDirection:"column",gap:10}}>{[0,1].map(i=><OrderCardSkeleton key={i}/>)}</div>:ordersError?retryOrders:<>
           {openPurchases.length===0&&(myPurchases.length?<div style={{textAlign:"center",padding:40,color:t.mut}}><EmptyIcon d={ic.check}/><div style={{fontWeight:600}}>No open orders</div><div style={{fontSize:13,marginTop:4}}>Your completed orders are on the Overview tab.</div></div>:<div style={{textAlign:"center",padding:40,color:t.mut}}><EmptyIcon d={ic.cart}/><div style={{fontWeight:600}}>No purchases yet</div><div style={{fontSize:13,marginTop:4}}>Browse local bakers and place your first order!</div></div>)}
           {openPurchases.map(o=><div key={o.id} style={s.panel}>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
@@ -445,7 +457,7 @@ export const Account=()=>{const {bp,suburbCoords,handleLogout,loadProfile,loadSe
         {/* Sales (Selling) tab */}
         {acctTab==="sales"&&<>
           <h2 style={{...s.title,marginBottom:12}}>My Sales</h2>
-          {ordersLoading?<div style={{display:"flex",flexDirection:"column",gap:10}}>{[0,1].map(i=><OrderCardSkeleton key={i}/>)}</div>:<>
+          {ordersLoading?<div style={{display:"flex",flexDirection:"column",gap:10}}>{[0,1].map(i=><OrderCardSkeleton key={i}/>)}</div>:ordersError?retryOrders:<>
           {openSales.length===0&&(mySales.length?<div style={{textAlign:"center",padding:40,color:t.mut}}><EmptyIcon d={ic.check}/><div style={{fontWeight:600}}>No open orders</div><div style={{fontSize:13,marginTop:4}}>Your completed sales are on the Overview tab.</div></div>:<div style={{textAlign:"center",padding:40,color:t.mut}}><EmptyIcon d={ic.store}/><div style={{fontWeight:600}}>No sales yet</div><div style={{fontSize:13,marginTop:4}}>Once customers order from your kitchen, they'll appear here.</div></div>)}
           {openSales.map(o=><div key={o.id} style={s.panel}>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
@@ -508,7 +520,7 @@ export const Account=()=>{const {bp,suburbCoords,handleLogout,loadProfile,loadSe
 
         {/* Messages tab */}
         {acctTab==="messages"&&<>
-          {orders.length===0&&<div style={{textAlign:"center",padding:40,color:t.mut}}><EmptyIcon d={ic.msg}/><div style={{fontWeight:600}}>No conversations yet</div><div style={{fontSize:13,marginTop:4}}>Messages will appear here after you place or receive an order.</div></div>}
+          {ordersError&&retryOrders}{!ordersError&&orders.length===0&&<div style={{textAlign:"center",padding:40,color:t.mut}}><EmptyIcon d={ic.msg}/><div style={{fontWeight:600}}>No conversations yet</div><div style={{fontSize:13,marginTop:4}}>Messages will appear here after you place or receive an order.</div></div>}
           {orders.map(o=>{
             const isBuyer=o.buyer_id===session.user.id;
             const other=isBuyer?o.seller:o.buyer;

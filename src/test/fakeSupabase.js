@@ -40,7 +40,8 @@ export function createFakeSupabase(initial = {}) {
           (["order_items", "disputes"].includes(st.table) && st.op !== "select")) {
         return { data: null, error: { code: "42501", message: `permission denied for table ${st.table}` } };
       }
-      const match = r => st.filters.every(([k, v, kind]) => kind === "in" ? v.includes(r[k]) : kind === "is" ? (v === null ? r[k] == null : r[k] === v) : r[k] === v);
+      // "menu_items.active" with menu_items!inner: only profiles that have such an item.
+      const match = r => st.filters.every(([k, v, kind]) => k.startsWith("menu_items.") ? db.menu_items.some(m => m.seller_id === r.id && m[k.slice(11)] === v) : kind === "in" ? v.includes(r[k]) : kind === "is" ? (v === null ? r[k] == null : r[k] === v) : r[k] === v);
       if (st.op === "insert") {
         const items = (Array.isArray(st.payload) ? st.payload : [st.payload]).map(p => ({ id: `id-${nextId++}`, created_at: new Date().toISOString(), active: true, ...p }));
         rows.push(...items);

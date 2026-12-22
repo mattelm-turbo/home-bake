@@ -20,6 +20,7 @@ const seed = (extra = {}) => { fake = createFakeSupabase({ profiles: [buyer, nel
 const signIn = (u = buyer) => fake.signIn({ id: u.id, email: u.email, user_metadata: {} });
 const nav = (u, re) => u.click(screen.getAllByRole("button", { name: re }).at(-1));
 async function open(user = buyer) {
+  window.history.replaceState(null, "", "/");
   signIn(user);
   const u = userEvent.setup();
   const r = render(<App />);
@@ -106,7 +107,7 @@ test("item 3: signing in before confirming explains it and can resend the email"
 test("item 3: a new account is told to check its email", async () => {
   const u = userEvent.setup(); render(<App />);
   await u.click(await screen.findByRole("button", { name: "Create account" }));
-  for (const [ph, v] of [["Sarah", "Sam"], ["Smith", "New"], ["sarah@example.com", "sam@test.dev"], ["0412 345 678", "0400111222"], ["••••••••", "secret1"]]) await u.type(screen.getByPlaceholderText(ph), v);
+  for (const [ph, v] of [["Sarah", "Sam"], ["Smith", "New"], ["sarah@example.com", "sam@test.dev"], ["0412 345 678", "0400111222"], ["••••••••", "secret12"]]) await u.type(screen.getByPlaceholderText(ph), v);
   await u.type(screen.getByLabelText("Suburb *"), "Subi");
   fireEvent.mouseDown((await screen.findAllByRole("option"))[0]);
   await u.click(screen.getByRole("button", { name: "Create Account" }));
@@ -278,4 +279,118 @@ test("an item with no allergens says so on the menu and in its sheet (Product P1
   expect(lines()[0].querySelector("strong").textContent).toBe("Allergens:");
   await u.click(screen.getByText("Lamington"));
   expect(lines()).toHaveLength(2);
+});
+
+describe("item 13: addresses and the Back button", () => {
+  const back = () => act(async () => { window.history.back(); await new Promise(r => setTimeout(r, 30)); });
+  test("each screen has an address, and Back returns to the one before", async () => {
+    const { u } = await open();
+    await u.click(screen.getByText("Nell's Kitchen"));
+    expect(window.location.pathname).toBe("/shop/seller-near");
+    await nav(u, /^Account$/);
+    expect(window.location.pathname).toBe("/account");
+    await back();
+    expect(await screen.findByRole("heading", { level: 1, name: "Nell's Kitchen" })).toBeTruthy();
+    await back();
+    expect(await screen.findByText(/baker near you/)).toBeTruthy();
+  });
+  test("a shared shop link opens the shop for a signed-out visitor", async () => {
+    window.history.replaceState(null, "", "/shop/seller-near");
+    render(<App />);
+    expect(await screen.findByRole("heading", { level: 1, name: "Nell's Kitchen" })).toBeTruthy();
+    expect(window.location.pathname).toBe("/shop/seller-near");
+  });
+  test("a link to a shop that's gone says so, and offers Browse", async () => {
+    window.history.replaceState(null, "", "/shop/nobody");
+    const u = userEvent.setup(); render(<App />);
+    expect(await screen.findByText("This shop isn't available right now.")).toBeTruthy();
+    await u.click(screen.getByRole("button", { name: "Browse bakers" }));
+    expect(await screen.findByText("Nell's Kitchen")).toBeTruthy();
+  });
+  test("a private address needs sign-in; signed in, a refresh stays there", async () => {
+    window.history.replaceState(null, "", "/account");
+    const r = render(<App />);
+    await screen.findByPlaceholderText("Enter your suburb...");
+    expect(window.location.pathname).toBe("/");
+    r.unmount();
+    signIn(); window.history.replaceState(null, "", "/account");
+    render(<App />);
+    expect(await screen.findByRole("button", { name: "Settings" })).toBeTruthy();
+    expect(window.location.pathname).toBe("/account");
+  });
+});
+
+describe("item 14: loading problems aren't shown as empty", () => {
+  test("Browse", async () => {
+    localStorage.setItem("hb.suburb", JSON.stringify({ id: 1, name: "Perth", state: "WA", ...P }));
+    fake.fail("profiles", "select");
+    const u = userEvent.setup(); render(<App />);
+    expect(await screen.findByText(/Couldn't load bakers/)).toBeTruthy();
+    expect(screen.queryByText("No bakers found nearby")).toBeNull();
+    fake.fix("profiles", "select");
+    await u.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Nell's Kitchen")).toBeTruthy();
+  });
+  test("orders and the seller's menu", async () => {
+    fake.fail("orders", "select"); fake.fail("menu_items", "select");
+    const { u } = await open();
+    await nav(u, /^Account$/);
+    await u.click(await screen.findByRole("button", { name: /^Buying/ }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Couldn't load your orders/);
+    await nav(u, /^Sell$/);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Couldn't load your menu/);
+    expect(screen.queryByText("No items yet")).toBeNull();
+  });
+  test("a crash shows a message with Reload, not a blank page", async () => {
+    const { ErrorScreen } = await import("./screens/ErrorScreen.jsx");
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const Broken = () => { throw new Error("boom"); };
+    render(<ErrorScreen><Broken /></ErrorScreen>);
+    expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
+    quiet.mockRestore();
+  });
+});
+
+test("item 15: pop-ups take focus, keep Tab inside, close with Escape and give focus back", async () => {
+  const u = userEvent.setup(); render(<App />);
+  const opener = await screen.findByRole("button", { name: "Sign in" });
+  await u.click(opener);
+  const dlg = screen.getByRole("dialog", { name: "Sign in" });
+  expect(document.activeElement).toBe(dlg);
+  for (let i = 0; i < 12; i++) { await u.tab(); expect(dlg.contains(document.activeElement)).toBe(true); }
+  await u.tab({ shift: true }); expect(dlg.contains(document.activeElement)).toBe(true);
+  expect(within(dlg).getByLabelText("Password").type).toBe("password");
+  await u.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(opener);
+});
+
+test("item 15: a shop and its items open from the keyboard", async () => {
+  const { u } = await open();
+  screen.getByRole("link", { name: "Nell's Kitchen" }).focus();
+  await u.keyboard("{Enter}");
+  const item = await screen.findByRole("button", { name: "Lamington" });
+  item.focus(); await u.keyboard("{Enter}");
+  expect(screen.getByRole("dialog", { name: "Lamington" })).toBeTruthy();
+});
+
+test("item 16: an open chat shows a new message by itself", async () => {
+  seed({ orders: [order("order-01")], messages: [{ id: "m1", order_id: "order-01", sender_id: "seller-near", receiver_id: "buyer-1", body: "first", read: true, created_at: "2026-12-01" }] });
+  const { u } = await open();
+  await nav(u, /^Account$/);
+  await u.click(await screen.findByRole("button", { name: /^Messages/ }));
+  await u.click(await screen.findByText(/Order #order-0/));
+  await screen.findByText("first");
+  fake.db.messages.push({ id: "m2", order_id: "order-01", sender_id: "seller-near", receiver_id: "buyer-1", body: "are you there?", read: false, created_at: "2026-12-02" });
+  act(() => { document.dispatchEvent(new Event("visibilitychange")); }); // same check as the 8-second timer
+  expect(await screen.findByText("are you there?")).toBeTruthy();
+});
+
+test("item 17: a new password needs 8 characters", async () => {
+  const { u } = await open();
+  act(() => fake.emitAuth("PASSWORD_RECOVERY"));
+  await u.type(await screen.findByLabelText(/New password/), "short12");
+  await u.type(screen.getByLabelText("Type it again"), "short12");
+  await u.click(screen.getByRole("button", { name: "Save password" }));
+  expect(screen.getByRole("alert").textContent).toMatch(/at least 8/);
 });

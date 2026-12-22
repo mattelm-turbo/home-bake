@@ -13,7 +13,7 @@ export const MenuItemForm=({mf,setMf,s:_s,keepUrl=null})=>{const {session,showEr
     const[uploadingItemPhoto,setUploadingItemPhoto]=useState(false);
     const handleItemPhoto=async(e)=>{
       const file=e.target.files?.[0];if(!file)return;
-      if(file.size>5*1024*1024){showError("Image must be under 5MB");return;}
+      if(file.size>20*1024*1024){showError("Image must be under 20MB");return;}
       setUploadingItemPhoto(true);
       // Security U-1/U-4: re-encode (drops EXIF/GPS); extension from the new type.
       let clean;try{clean=await cleanPhoto(file);}catch(err){showError(err.message||UNSUPPORTED_PHOTO);setUploadingItemPhoto(false);if(photoRef.current)photoRef.current.value="";return;}
