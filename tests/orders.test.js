@@ -239,10 +239,10 @@ describe('nextStatuses', () => {
 
 describe('status chat messages', () => {
   it.each([
-    ['confirmed', 'pickup', 'Your order has been confirmed! 🎉'],
+    ['confirmed', 'pickup', 'Your order has been confirmed!'],
     ['ready', 'pickup', 'Your order is ready for pickup.'],
     ['ready', 'delivery', 'Your order is out for delivery.'],
-    ['completed', 'pickup', 'Order complete! Thanks for supporting local bakers 🍰'],
+    ['completed', 'pickup', 'Order complete! Thanks for supporting local bakers.'],
     ['cancelled', 'delivery', 'Unfortunately this order has been cancelled. Please message for details.'],
   ])('%s (%s)', (status, method, chat) => {
     expect(statusChatMessage(status, method)).toBe(chat)
@@ -339,7 +339,7 @@ describe('reportIssue', () => {
     expect((await report(sb)).ok).toBe(true)
     expect(sb.calls.map(c => c.table)).toEqual(['rpc:report_issue', 'messages'])
     expect(sb.calls[0].payload).toEqual({ order_id: 'order-1', reason: 'damaged', description: 'Squashed' })
-    expect(sb.find('messages', 'insert')[0].payload.body).toBe('⚠️ Issue reported: item arrived damaged. "Squashed". Please respond to resolve this.')
+    expect(sb.find('messages', 'insert')[0].payload.body).toBe('Issue reported: item arrived damaged. "Squashed". Please respond to resolve this.')
     expect(sb.invokes.map(i => i.body)).toEqual([{ type: 'dispute', order_id: 'order-1' }])
   })
 

@@ -156,7 +156,7 @@ export const Account=()=>{const {bp,suburbCoords,handleLogout,loadProfile,loadSe
             await loadSellers();
             setReviewedOrderIds(p=>[...p,reviewingOrder.id]);
             setReviewSubmitting(false);setReviewingOrder(null);setReviewRating(0);setReviewComment("");
-            showToast("Review submitted! ⭐");
+            showToast("Review submitted!");
           }}>{reviewSubmitting?"Submitting...":"Submit Review"}</button>
         </div>
       </>;
@@ -352,7 +352,7 @@ export const Account=()=>{const {bp,suburbCoords,handleLogout,loadProfile,loadSe
         </div>
 
         {teamMsgs.length>0&&(()=>{const unread=teamMsgs.filter(m=>!m.read).length;return<button onClick={openTeam} style={{...s.card,width:"100%",padding:"12px 16px",marginBottom:16,minHeight:44,display:"flex",alignItems:"center",gap:10,border:"1px solid #f59e0b",background:"#fffbeb",cursor:"pointer",font:"inherit",textAlign:"left",color:t.txt}}>
-          <span style={{fontSize:20}} aria-hidden="true">🎉</span><span style={{flex:1,fontWeight:600,fontSize:14}}>Messages from HomeBaked</span>
+          <I d={ic.msg} s={20} c={t.pri}/><span style={{flex:1,fontWeight:600,fontSize:14}}>Messages from HomeBaked</span>
           {unread>0&&<span style={s.badge("#b91c1c","#fff")}>{unread} new</span>}
         </button>;})()}
 

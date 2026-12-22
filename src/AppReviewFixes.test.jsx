@@ -269,3 +269,13 @@ test("item 10: Cancel asks first", async () => {
   await u.click(screen.getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(fake.db.orders[0].status).toBe("cancelled"));
 });
+
+test("an item with no allergens says so on the menu and in its sheet (Product P1)", async () => {
+  const { u } = await open();
+  await u.click(await screen.findByText("Nell's Kitchen"));
+  const lines = () => screen.getAllByText((_, el) => el.tagName === "P" && el.textContent === "Allergens: none listed. Ask the baker.");
+  await waitFor(() => expect(lines()).toHaveLength(1));
+  expect(lines()[0].querySelector("strong").textContent).toBe("Allergens:");
+  await u.click(screen.getByText("Lamington"));
+  expect(lines()).toHaveLength(2);
+});

@@ -9,7 +9,7 @@ import { addLine, clearPending, readCart, rebuildCart, saveCart, savePending, ta
 import { AppCtx } from "./appContext.js";
 import { supabase } from "./supabaseClient";
 import { getDistance, ic, mkCss, t, useBreakpoint } from "./theme.js";
-import { GoogleIcon, I, SkStyle, Toast } from "./ui.jsx";
+import { GoogleIcon, I, EmptyIcon, SkStyle, Toast } from "./ui.jsx";
 import { Account } from "./screens/Account.jsx";
 import { Browse } from "./screens/Browse.jsx";
 import { Cart } from "./screens/Cart.jsx";
@@ -271,7 +271,7 @@ export default function App(){
   </div>;
 
   // ━━━ LOADING ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-  if(initialLoading)return<div style={{...s.page,display:"flex",alignItems:"center",justifyContent:"center"}}><div style={{textAlign:"center"}}><div style={{fontSize:48}}>🍰</div><div style={{marginTop:12,color:t.mut}}>Loading...</div></div></div>;
+  if(initialLoading)return<div style={{...s.page,display:"flex",alignItems:"center",justifyContent:"center"}}><div style={{textAlign:"center"}}><EmptyIcon/><div style={{marginTop:12,color:t.mut}}>Loading...</div></div></div>;
 
   // ━━━ NEW PASSWORD (from the reset email) ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   if(recovery&&session)return<ResetPassword s={s} email={session.user.email} onDone={()=>{setRecovery(false);showToast("Password updated");}} onCancel={handleLogout}/>;

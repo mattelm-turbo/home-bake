@@ -97,9 +97,9 @@ export function nextStatuses(current) {
 // In-app message posted to the buyer on a status change.
 export function statusChatMessage(status, method) {
   const msgs = {
-    confirmed: "Your order has been confirmed! 🎉",
+    confirmed: "Your order has been confirmed!",
     ready: method === "pickup" ? "Your order is ready for pickup." : "Your order is out for delivery.",
-    completed: "Order complete! Thanks for supporting local bakers 🍰",
+    completed: "Order complete! Thanks for supporting local bakers.",
     cancelled: "Unfortunately this order has been cancelled. Please message for details.",
   };
   return msgs[status] || `Order status updated to ${status}`;
@@ -122,8 +122,8 @@ export async function updateOrderStatus(supabase, { order, status, sellerId }) {
 }
 
 const DISPUTE_MESSAGES = {
-  resolved: "✅ This issue has been resolved. Thank you for your patience!",
-  refund: "💰 A refund has been offered for this order. Please arrange directly.",
+  resolved: "This issue has been resolved. Thank you for your patience!",
+  refund: "A refund has been offered for this order. Please arrange directly.",
 };
 
 // Seller closes a dispute: "resolved" completes the order, "refund" cancels it. The
@@ -155,7 +155,7 @@ export async function reportIssue(supabase, { order, buyerId, reason, descriptio
     return { ok: false, error };
   }
   const { error: msgErr } = await supabase.from("messages").insert({ order_id: order.id, sender_id: buyerId, receiver_id: order.seller_id,
-    body: `⚠️ Issue reported: ${REASON_LABELS[reason] || "an issue"}. "${text.slice(0, 200)}". Please respond to resolve this.` });
+    body: `Issue reported: ${REASON_LABELS[reason] || "an issue"}. "${text.slice(0, 200)}". Please respond to resolve this.` });
   if (msgErr) console.error("Issue chat message failed:", msgErr);
   await notify(supabase, "dispute", { order_id: order.id });
   return { ok: true };
