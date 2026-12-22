@@ -23,9 +23,9 @@ describe("delivery helpers", () => {
     expect(inRange(k, null)).toBe(true);
   });
   test("badge and message text", () => {
-    expect(deliveryBadge({ ...k, delivery_fee: 6, delivery_radius_km: 10 }, perth, money).text).toBe("🚗 Delivery $6.00 · within 10 km");
-    expect(deliveryBadge({ ...k, delivery_fee: 0, delivery_radius_km: 10 }, perth, money).text).toBe("🚗 Free delivery · within 10 km");
-    expect(deliveryBadge({ ...k, delivery_radius_km: 5 }, perth, money)).toEqual({ out: true, text: "🚗 Doesn't deliver to Perth" });
+    expect(deliveryBadge({ ...k, delivery_fee: 6, delivery_radius_km: 10 }, perth, money).text).toBe("Delivery $6.00 · within 10 km");
+    expect(deliveryBadge({ ...k, delivery_fee: 0, delivery_radius_km: 10 }, perth, money).text).toBe("Free delivery · within 10 km");
+    expect(deliveryBadge({ ...k, delivery_radius_km: 5 }, perth, money)).toEqual({ out: true, text: "Doesn't deliver to Perth" });
     expect(outOfRangeMessage({ ...k, delivery_radius_km: 5 }, perth)).toBe("Nell's Kitchen doesn't deliver to Perth (delivers within 5 km). Choose Pickup or remove their items.");
   });
   test("cart charges each kitchen's own fee once", () => {

@@ -98,7 +98,7 @@ export function nextStatuses(current) {
 export function statusChatMessage(status, method) {
   const msgs = {
     confirmed: "Your order has been confirmed! 🎉",
-    ready: method === "pickup" ? "Your order is ready for pickup! 📦" : "Your order is out for delivery! 🚗",
+    ready: method === "pickup" ? "Your order is ready for pickup." : "Your order is out for delivery.",
     completed: "Order complete! Thanks for supporting local bakers 🍰",
     cancelled: "Unfortunately this order has been cancelled. Please message for details.",
   };

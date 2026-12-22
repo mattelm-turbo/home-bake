@@ -97,7 +97,7 @@ describe("browse", () => {
     await renderSignedIn();
     expect(screen.getByText("Nell's Kitchen")).toBeTruthy();
     expect(screen.queryByText("Faraway Bakes")).toBeNull(); // ~34km away, default radius 25km
-    expect(screen.getByText("1 baker")).toBeTruthy();
+    expect(screen.getByText("1 baker near you")).toBeTruthy();
   });
 
   test("widening the radius brings in further sellers", async () => {
@@ -370,10 +370,10 @@ describe("seller order actions (items 4, 10, 21)", () => {
     seed({ orders: [sale("pending")] });
     const u = await renderSignedIn(nearSeller);
     await openSelling(u);
-    for (const name of ["✓ Confirm", "✕ Cancel"]) {
+    for (const name of ["Confirm", "Cancel"]) {
       expect((await screen.findByRole("button", { name })).style.minHeight).toBe("44px"); // Product P2: 44px targets
     }
-    await u.click(await screen.findByRole("button", { name: "✓ Confirm" }));
+    await u.click(await screen.findByRole("button", { name: "Confirm" }));
     await screen.findByText(/Order confirmed/);
     expect(fake.db.orders[0].status).toBe("confirmed");
     expect(fake.writes("rpc:set_order_status")[0].payload).toEqual({ order_id: "sale-1", status: "confirmed" });
@@ -385,7 +385,7 @@ describe("seller order actions (items 4, 10, 21)", () => {
     seed({ orders: [sale("pending")] });
     const u = await renderSignedIn(nearSeller);
     await openSelling(u);
-    const confirm = await screen.findByRole("button", { name: "✓ Confirm" });
+    const confirm = await screen.findByRole("button", { name: "Confirm" });
     fake.db.orders[0].status = "completed"; // changed elsewhere since the page loaded
     vi.spyOn(console, "error").mockImplementation(() => {});
     await u.click(confirm);
@@ -518,10 +518,37 @@ describe("known bugs (fix, then change test.fails → test)", () => {
     const u = await renderSignedIn(nearSeller);
     await u.click(screen.getAllByText("Account")[0]);
     await u.click(await screen.findByRole("button", { name: "Selling (1)" }));
-    await u.click(await screen.findByRole("button", { name: "✓ Confirm" }));
+    await u.click(await screen.findByRole("button", { name: "Confirm" }));
     await screen.findByText(/Order confirmed/);
     // Still on Selling, now showing the next step for the confirmed order.
-    expect(await screen.findByRole("button", { name: "📦 Ready for Pickup" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Ready for Pickup" })).toBeTruthy();
+  }, 15000);
+
+  // Luxe Block 4: one status pill, one solid next step, charcoal tabs.
+  test("seller order cards: sentence-case pill, Confirm solid, Cancel outlined red, Selling tab charcoal (Block 4)", async () => {
+    seed({ orders: [{ id: "sale-1", buyer_id: buyer.id, seller_id: nearSeller.id, method: "delivery", status: "pending", total: 6,
+      created_at: new Date().toISOString(), order_items: [{ quantity: 1, item_name: "Lamington" }] }] });
+    const u = await renderSignedIn(nearSeller);
+    await u.click(screen.getAllByText("Account")[0]);
+    const tab = await screen.findByRole("button", { name: "Selling (1)" });
+    await u.click(tab);
+    expect(tab.style.background).toBe("rgb(28, 25, 23)");
+    expect(await screen.findByText("Pending")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Confirm" }).style.background).toBe("rgb(194, 65, 12)");
+    // Product P1: only the next step is solid while pending.
+    expect(screen.getByRole("button", { name: "Out for Delivery" }).style.background).toBe("transparent");
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    expect(cancel.style.background).toBe("transparent");
+    expect(cancel.style.color).toBe("rgb(185, 28, 28)");
+    expect(screen.getByRole("heading", { name: "My Sales" })).toBeTruthy();
+  }, 15000);
+
+  test("the empty cart offers Browse bakers (Block 4)", async () => {
+    const u = await renderSignedIn();
+    await u.click(screen.getAllByRole("button", { name: /Order/ })[0]);
+    await screen.findByText("Nothing here yet");
+    await u.click(screen.getByRole("button", { name: "Browse bakers" }));
+    expect(await screen.findByPlaceholderText("Search suburb...")).toBeTruthy();
   }, 15000);
 
   test("the browse search box keeps focus while the app updates (item 16)", async () => {
@@ -1052,7 +1079,7 @@ describe("pause orders (owner request)", () => {
     expect(btn.style.minHeight).toBe("44px");
     expect(screen.getByText("Taking orders")).toBeTruthy();
     await u.click(btn);
-    await screen.findByText("Orders paused", { selector: "div" });
+    await screen.findByText("Orders paused", { selector: "h2" });
     expect(fake.db.profiles.find(p => p.id === seller.id).orders_paused).toBe(true);
     expect(screen.queryByRole("button", { name: /^Pause orders/ })).toBeNull();
     const pressed = screen.getByRole("button", { name: /^Resume orders/ });
@@ -1062,6 +1089,84 @@ describe("pause orders (owner request)", () => {
     await screen.findByText("Taking orders");
     expect(fake.db.profiles.find(p => p.id === seller.id).orders_paused).toBe(false);
   }, 20000);
+
+  // Luxe Block 3: encourage photos, never require them.
+  describe("seller photos (Block 3)", () => {
+    const seller = () => ({ ...nearSeller, council_declared_at: "2026-12-01T00:00:00Z", shop_image_url: null });
+    test("the checklist shows what's missing and hides once both are done", async () => {
+      seed({ profiles: [buyer, seller(), farSeller] });
+      const u = await renderSignedIn(seller());
+      await u.click(screen.getAllByRole("button", { name: /Sell/ })[0]);
+      const card = await screen.findByRole("region", { name: "Make your shop stand out" });
+      expect(within(card).getByText(/Item photos: \d+ of \d+/)).toBeTruthy();
+      const add = within(card).getByRole("button", { name: "Add cover photo" });
+      expect(add.style.minHeight).toBe("44px");
+      expect(add.style.backgroundColor).not.toBe("rgb(194, 65, 12)");
+      await u.click(add);
+      await screen.findByText("Customize Kitchen");
+      const cover = screen.getByRole("button", { name: /Add cover photo/ });
+      expect(cover.tagName).toBe("BUTTON");
+      expect(document.activeElement).toBe(cover);
+      expect(screen.getByText(/A landscape photo of your bakes or kitchen works best/)).toBeTruthy();
+    }, 20000);
+
+    test("no checklist when the cover and every item have photos", async () => {
+      const done = { ...seller(), shop_image_url: "https://cdn.test/shop-icons/seller-near.jpg" };
+      seed({ profiles: [buyer, done, farSeller], menu_items: [{ ...lamington, image_url: "https://cdn.test/a.jpg" }, { ...scones, image_url: "https://cdn.test/b.jpg" }] });
+      const u = await renderSignedIn(done);
+      await u.click(screen.getAllByRole("button", { name: /Sell/ })[0]);
+      await screen.findByText("Taking orders");
+      expect(screen.queryByRole("region", { name: "Make your shop stand out" })).toBeNull();
+    }, 20000);
+
+    test("Add on item photos opens the first item without a photo, and saving an edit works", async () => {
+      seed({ profiles: [buyer, seller(), farSeller] });
+      const u = await renderSignedIn(seller());
+      await u.click(screen.getAllByRole("button", { name: /Sell/ })[0]);
+      const card = await screen.findByRole("region", { name: "Make your shop stand out" });
+      const first = fake.db.menu_items.filter(m => m.seller_id === "seller-near" && m.active !== false && !m.image_url)[0];
+      await u.click(within(card).getByRole("button", { name: new RegExp(`Add a photo to`) }));
+      await screen.findByText("Edit Item");
+      const upload = screen.getByRole("button", { name: /Tap to upload/ });
+      expect(upload.tagName).toBe("BUTTON");
+      expect(upload.style.width).toBe("96px");
+      expect(screen.getByText("Items with a photo stand out. No photo? We'll show the food icon.")).toBeTruthy();
+      const name = screen.getByPlaceholderText("e.g. Lemon Drizzle Cake");
+      expect(name.value).toBe(first.name);
+      await u.clear(name); await u.type(name, "Renamed bake");
+      await u.click(screen.getByRole("button", { name: "Save Changes" }));
+      await screen.findByText("Taking orders");
+      expect(fake.db.menu_items.find(m => m.id === first.id).name).toBe("Renamed bake");
+    }, 20000);
+
+    test("Photo tips opens a dialog that Escape closes", async () => {
+      seed({ profiles: [buyer, seller(), farSeller] });
+      const u = await renderSignedIn(seller());
+      await u.click(screen.getAllByRole("button", { name: /Sell/ })[0]);
+      await u.click(await screen.findByRole("button", { name: /^Edit$/ }));
+      await u.click(screen.getByRole("button", { name: "Photo tips" }));
+      const dlg = screen.getByRole("dialog", { name: "Photo tips" });
+      expect(within(dlg).getByText("Your own bakes only: no stock or internet photos.")).toBeTruthy();
+      const close = within(dlg).getByRole("button", { name: "Close" });
+      expect(close.style.width).toBe("44px");
+      await u.keyboard("{Escape}");
+      expect(screen.queryByRole("dialog", { name: "Photo tips" })).toBeNull();
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Photo tips" }));
+      expect(screen.getByText("Shop icon")).toBeTruthy();
+    }, 20000);
+
+    test("a cover photo shows Change and Remove; Remove clears it", async () => {
+      const has = { ...seller(), shop_image_url: "https://cdn.test/storage/v1/object/public/shop-images/shop-icons/seller-near.jpg" };
+      seed({ profiles: [buyer, has, farSeller] });
+      const u = await renderSignedIn(has);
+      await u.click(screen.getAllByRole("button", { name: /Sell/ })[0]);
+      await u.click(await screen.findByRole("button", { name: /^Edit$/ }));
+      expect(screen.getByRole("button", { name: "Change cover photo" }).style.minHeight).toBe("44px");
+      await u.click(screen.getByRole("button", { name: "Remove cover photo" }));
+      await screen.findByRole("button", { name: /Add cover photo/ });
+      expect(fake.db.profiles.find(p => p.id === "seller-near").shop_image_url).toBeNull();
+    }, 20000);
+  });
 
   // QA, dev f840f7c: a failed save must not show the kitchen as paused.
   test("if pausing fails to save, the kitchen stays open and the seller sees an error (QA)", async () => {
@@ -1257,6 +1362,22 @@ describe("look quick wins (Product, 18 Dec)", () => {
     expect(screen.getAllByText((_, el) => el.tagName === "P" && el.textContent === "Contains: gluten, eggs, dairy")).toHaveLength(2);
   }, 20000);
 
+  test("the shop page shows the cuisine flag after the badges, like Browse (Product P2)", async () => {
+    const { CUISINES } = await import("./theme.js");
+    const c = CUISINES[0];
+    seed({ profiles: [buyer, { ...nearSeller, cuisine: c.name, completed_orders: 12 }, farSeller] });
+    const u = await renderSignedIn();
+    expect(screen.getByRole("img", { name: c.name })).toBeTruthy();
+    await u.click(screen.getByText("Nell's Kitchen"));
+    expect(await screen.findByText("Silver baker")).toBeTruthy();
+    expect(screen.getByRole("img", { name: c.name }).textContent).toBe(c.flag);
+  }, 20000);
+
+  test("photo clean-up ignores photos that aren't in our storage (e.g. stock images)", async () => {
+    const { storagePath } = await import("./lib/images.js");
+    expect(storagePath("https://images.unsplash.com/photo-123?w=800", "menu-images")).toBeNull();
+  });
+
   test("the shop name shows once, and Add is an outlined button", async () => {
     const u = await renderSignedIn();
     await u.click(screen.getByText("Nell's Kitchen"));
@@ -1266,7 +1387,7 @@ describe("look quick wins (Product, 18 Dec)", () => {
     expect(screen.getAllByText("Nell's Kitchen")).toHaveLength(1);
     // Product P2: the Back button has a 44 px tap area.
     const backBtn = screen.getByRole("button", { name: "Back" });
-    expect([backBtn.style.minWidth, backBtn.style.minHeight]).toEqual(["44px", "44px"]);
+    expect([backBtn.style.width, backBtn.style.height]).toEqual(["44px", "44px"]);
     // Product P2: the item sheet's Close and "+ Add to Order" are 44 px too.
     await u.click(screen.getByText("Lamington"));
     const close = await screen.findByRole("button", { name: "Close" });
@@ -1280,8 +1401,8 @@ describe("baker badges (preview from the database)", () => {
     seed({ profiles: [buyer, { ...nearSeller, completed_orders: 120, verified: true }, farSeller] });
     const u = await renderSignedIn();
     // Browse: icons only, named for screen readers.
-    expect(await screen.findByRole("button", { name: "Gold baker" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Verified" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Gold baker: what does this mean?" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Verified: what does this mean?" })).toBeTruthy();
     expect(screen.queryByText("Gold baker")).toBeNull();
     await u.click(screen.getByText("Nell's Kitchen"));
     // Shop page: full text pills.
@@ -1292,13 +1413,13 @@ describe("baker badges (preview from the database)", () => {
   test("tapping a badge says what it means, without opening the shop", async () => {
     seed({ profiles: [buyer, { ...nearSeller, completed_orders: 120, verified: true }, farSeller] });
     const u = await renderSignedIn();
-    const gold = await screen.findByRole("button", { name: "Gold baker" });
+    const gold = await screen.findByRole("button", { name: "Gold baker: what does this mean?" });
     expect(gold.getAttribute("aria-expanded")).toBe("false");
     await u.click(gold);
     expect(gold.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByText("This kitchen has completed 100+ orders on HomeBaked.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull(); // still on Browse
-    await u.click(screen.getByRole("button", { name: "Verified" }));
+    await u.click(screen.getByRole("button", { name: "Verified: what does this mean?" }));
     expect(screen.getByText("HomeBaked has seen this baker's council registration or notification. We don't inspect kitchens.")).toBeTruthy();
     expect(screen.queryByText(/completed 100\+ orders/)).toBeNull();
     await u.keyboard("{Escape}");
@@ -1358,7 +1479,7 @@ describe("completion date (Security T-1)", () => {
     await u.click(screen.getAllByRole("button", { name: /Account/ })[0]);
     await u.click(await screen.findByRole("button", { name: /Selling/ }));
     expect(await screen.findByText(`You can mark it completed from ${fmtDate(later)}.`)).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: /Completed/ })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: /^Complete$/ })).toHaveLength(1);
     // The server refuses an early completion too (fake mirrors 20261214000500).
     const { error } = await fake.client.rpc("set_order_status", { order_id: "o-later", status: "completed" });
     expect(error.message).toBe(`This order is due ${fmtDate(later)}. You can mark it completed from that day.`);
@@ -1370,7 +1491,7 @@ describe("delivery fee, radius and daily limit (delivery spec)", () => {
     seed({ profiles: [buyer, { ...nearSeller, delivery_fee: 6, delivery_radius_km: 10 }, farSeller] });
     const u = await renderSignedIn();
     await u.click(screen.getByText("Nell's Kitchen"));
-    expect(await screen.findByText("🚗 Delivery $6.00 · within 10 km")).toBeTruthy();
+    expect(await screen.findByText("Delivery $6.00 · within 10 km")).toBeTruthy();
     await u.click(await screen.findByRole("button", { name: "Add" }));
     await waitFor(() => expect(screen.queryByText(/Added Lamington/)).toBeNull(), { timeout: 3000 });
     await u.click(screen.getByRole("button", { name: /Order \(1\)/ }));
@@ -1412,7 +1533,7 @@ describe("delivery fee, radius and daily limit (delivery spec)", () => {
     seed({ profiles: [buyer, { ...nearSeller, lat: PERTH.lat + 0.08, delivery_radius_km: 5 }, farSeller] });
     const u = await renderSignedIn();
     await u.click(screen.getByText("Nell's Kitchen"));
-    expect(await screen.findByText("🚗 Doesn't deliver to Perth")).toBeTruthy();
+    expect(await screen.findByText("Doesn't deliver to Perth")).toBeTruthy();
     await u.click(await screen.findByRole("button", { name: "Add" }));
     await waitFor(() => expect(screen.queryByText(/Added Lamington/)).toBeNull(), { timeout: 3000 });
     await u.click(screen.getByRole("button", { name: /Order \(1\)/ }));
@@ -1751,7 +1872,7 @@ describe("suburb search (built-in list)", () => {
     expect(options.map(o => o.textContent)).toContain("Richmond, VIC");
     expect(screen.getByText("4 suburbs found")).toBeTruthy();
     await u.keyboard("{ArrowDown}{Enter}");
-    await waitFor(() => expect(screen.queryByRole("option")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
     expect(box.value).toMatch(/^Richmond, /);
     expect(document.activeElement).not.toBe(box); // keyboard closes on phones
     await u.clear(box); await u.type(box, "zzqx");
