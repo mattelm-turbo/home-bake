@@ -607,6 +607,7 @@ function SellerRecord({ r }) {
     ["Reported problems", x => x.problem_pct != null && x.problems > 0 ? `${x.problems} (${Number(x.problem_pct)}%)` : x.problems],
     ["Cancelled by the baker", x => x.cancelled_by_baker],
     ["Never marked completed", x => x.never_completed],
+    ["Problems not answered in 24 h", x => x.unanswered ?? 0],
     ["Average reply to a problem", x => x.avg_reply_hours != null ? `${Number(x.avg_reply_hours)} h` : "—"],
   ];
   return <><H>Seller record</H>

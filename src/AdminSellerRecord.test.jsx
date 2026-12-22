@@ -9,7 +9,7 @@ vi.mock("./supabaseClient", () => ({ get supabase() { return fake.client; } }));
 const { default: App } = await import("./App.jsx");
 
 const me = { id: "admin-1", first_name: "Ada", name: "Ada", phone: "0400000000", suburb: "Perth", state: "WA", lat: -31.95, lng: 115.86 };
-const rec = (x = {}) => ({ orders: 12, completed: 8, problems: 3, problem_pct: 25.0, cancelled_by_baker: 1, never_completed: 2, avg_reply_hours: 4.5, ...x });
+const rec = (x = {}) => ({ orders: 12, completed: 8, problems: 3, problem_pct: 25.0, cancelled_by_baker: 1, never_completed: 2, unanswered: 1, avg_reply_hours: 4.5, ...x });
 const counts = { orders_today: {}, orders_7d: {}, orders_all: {}, gmv_7d: 0, gmv_30d: 0, gmv_all: 0 };
 const old = h => new Date(Date.now() - h * 3600000 - 60000).toISOString();
 
@@ -43,6 +43,7 @@ test("the overview tile leads to the sellers needing a look, and their record", 
   const row = async n => (await screen.findByRole("row", { name: n })).textContent;
   expect(await row(/^Reported problems/)).toBe("Reported problems3 (25%)3 (7.5%)");
   expect(await row(/^Average reply/)).toBe("Average reply to a problem4.5 h—");
+  expect(await row(/^Problems not answered/)).toBe("Problems not answered in 24 h11");
   expect(await row(/^Never marked/)).toBe("Never marked completed22");
 });
 

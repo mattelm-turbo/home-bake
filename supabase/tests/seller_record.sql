@@ -11,8 +11,8 @@ insert into public.orders (id, buyer_id, seller_id, method, delivery_address, no
     from (values ('e1', 'completed', interval '3 days'), ('e2', 'cancelled', interval '3 days'), ('e3', 'confirmed', interval '9 days'),
                  ('e4', 'disputed', interval '4 days'), ('e5', 'disputed', interval '4 days'), ('e6', 'cancelled', interval '3 days'),
                  ('e7', 'completed', interval '200 days'), ('e8', 'disputed', interval '4 days')) v(k, st, age);
-insert into public.disputes (order_id, buyer_id, seller_id, reason, description, status, created_at, resolved_at)
-  select ('8a000000-0000-4000-8000-0000000000' || k)::uuid, '8a000000-0000-4000-8000-00000000000b', '8a000000-0000-4000-8000-00000000000c', 'other', k, st, now() - age, done
+insert into public.disputes (order_id, buyer_id, seller_id, reason, description, status, created_at, resolved_at, resolution)
+  select ('8a000000-0000-4000-8000-0000000000' || k)::uuid, '8a000000-0000-4000-8000-00000000000b', '8a000000-0000-4000-8000-00000000000c', 'other', k, st, now() - age, done, case when done is not null then 'refund_offered' end
     from (values ('e4', 'open', interval '30 hours', null::timestamptz), ('e5', 'open', interval '2 hours', null), ('e6', 'resolved', interval '10 hours', now() - interval '6 hours')) v(k, st, age, done);
 create temp table t_checks (name text, ok boolean) on commit drop;
 grant insert, select on t_checks to authenticated, anon;
@@ -32,6 +32,16 @@ insert into t_checks select 'never completed', pg_temp.rec('never_completed') = 
 insert into t_checks select 'reply time counts the resolution', pg_temp.rec('avg_reply_hours')::numeric = 4;
 insert into t_checks select 'no reply after 24 h waits on the admin', pg_temp.state('e4') = 'you!';
 insert into t_checks select 'a new report waits on the baker', pg_temp.state('e5') = 'baker';
+insert into t_checks select 'unanswered after 24 h is counted', pg_temp.rec('unanswered') = '1';
+insert into public.disputes (order_id, buyer_id, seller_id, reason, description, status, resolution, created_at, resolved_at) values
+  ('8a000000-0000-4000-8000-0000000000e8', '8a000000-0000-4000-8000-00000000000b', '8a000000-0000-4000-8000-00000000000c', 'other', 'x', 'closed', 'admin_cancelled', now() - interval '50 hours', now() - interval '10 hours');
+insert into t_checks select 'an admin closing it doesn''t count as the baker''s answer', pg_temp.rec('unanswered') = '2' and pg_temp.rec('avg_reply_hours')::numeric = 4;
+delete from public.disputes where order_id = '8a000000-0000-4000-8000-0000000000e8';
+select pg_temp.say('e5', 'c', interval '49 hours');
+update public.disputes set created_at = now() - interval '50 hours' where order_id = '8a000000-0000-4000-8000-0000000000e5';
+insert into t_checks select 'a buyer quiet for 48 h: waits on the admin, not as No reply', pg_temp.state('e5') = 'you';
+update public.disputes set created_at = now() - interval '2 hours' where order_id = '8a000000-0000-4000-8000-0000000000e5';
+delete from public.messages where order_id = '8a000000-0000-4000-8000-0000000000e5';
 select pg_temp.say('e4', 'c', interval '20 hours');
 insert into t_checks select 'the baker answered: waits on the buyer', pg_temp.state('e4') = 'buyer';
 select pg_temp.say('e4', 'b', interval '1 hour');
