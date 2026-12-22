@@ -142,7 +142,7 @@ describe('stripe-webhook', () => {
   const sign = (body: string, t = NOW / 1000, secret = SECRET) => `t=${t},v1=${createHmac('sha256', secret).update(`${t}.${body}`).digest('hex')}`
   const paid = { type: 'checkout.session.completed', account: 'acct_1', livemode: false, data: { object: { id: 'cs_1', payment_status: 'paid', payment_intent: 'pi_1', amount_total: 500, currency: 'aud', metadata: { tip_id: TIP } } } }
   function hook(bt: unknown = { fee: 39, net: 461 }) {
-    const db = { tipPaid: vi.fn(async (): Promise<string[]> => []), tipExpired: vi.fn(async () => {}), tipFee: vi.fn(async () => {}), tipRefunded: vi.fn(async () => {}), syncAccount: vi.fn(async () => {}), accountRemoved: vi.fn(async () => {}) }
+    const db = { tipPaid: vi.fn(async (): Promise<{ session: string; account: string }[]> => []), tipExpired: vi.fn(async () => {}), tipFee: vi.fn(async () => {}), tipRefunded: vi.fn(async () => {}), syncAccount: vi.fn(async () => {}), accountRemoved: vi.fn(async () => {}) }
     const stripe = vi.fn(async () => ({ latest_charge: { balance_transaction: bt } }))
     const handler = createWebhook({ db, stripe, secret: SECRET, live: false, now: () => NOW })
     const send = (event: unknown, header?: string) => { const body = JSON.stringify(event); return handler(new Request('https://fn.local/', { method: 'POST', headers: { 'Stripe-Signature': header ?? sign(body) }, body })) }
@@ -196,12 +196,14 @@ describe('stripe-webhook', () => {
 
   it('closes the order\'s other payment page at Stripe, and retries if that fails', async () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const h = hook(); h.db.tipPaid.mockResolvedValue(['cs_2'])
+    const h = hook(); h.db.tipPaid.mockResolvedValue([{ session: 'cs_2', account: 'acct_old' }])
     const fee = { latest_charge: { balance_transaction: { fee: 39, net: 461 } } }
     expect((await h.send(paid)).status).toBe(200)
-    expect(h.stripe).toHaveBeenLastCalledWith('POST', '/checkout/sessions/cs_2/expire', {}, { account: 'acct_1' })
-    h.stripe.mockResolvedValueOnce(fee).mockRejectedValueOnce(new StripeError(400, null, 'already expired'))
-    expect((await h.send(paid)).status).toBe(200)
+    expect(h.stripe).toHaveBeenLastCalledWith('POST', '/checkout/sessions/cs_2/expire', {}, { account: 'acct_old' })
+    for (const status of [400, 403, 404]) {
+      h.stripe.mockResolvedValueOnce(fee).mockRejectedValueOnce(new StripeError(status, null, 'nothing to close'))
+      expect((await h.send(paid)).status).toBe(200)
+    }
     h.stripe.mockResolvedValueOnce(fee).mockRejectedValueOnce(new StripeError(503, null, 'down'))
     expect((await h.send(paid)).status).toBe(500)
     quiet.mockRestore()

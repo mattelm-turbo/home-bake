@@ -4,7 +4,7 @@
 import { feeOfIntent, StripeError, validSignature, type Stripe } from "../_shared/stripe.ts";
 
 export interface Db {
-  tipPaid(t: { tip: string; session: string; account: string; amount: number; currency: string; intent: string; fee: number | null; net: number | null }): Promise<string[]>; // other payment pages to close for that order
+  tipPaid(t: { tip: string; session: string; account: string; amount: number; currency: string; intent: string; fee: number | null; net: number | null }): Promise<{ session: string; account: string }[]>; // other payment pages to close for that order
   tipExpired(session: string, account: string): Promise<void>;
   tipFee(intent: string, account: string, fee: number, net: number): Promise<void>;
   tipRefunded(intent: string, account: string, refunded: number): Promise<void>;
@@ -37,10 +37,10 @@ export function createHandler({ db, stripe, secret, live, now = Date.now }: Deps
           // The fee is nice to have; never lose a payment over it.
           const f = await feeOfIntent(stripe, intent, account).catch(() => null);
           const close = await db.tipPaid({ tip, session: o.id, account, amount: o.amount_total, currency: o.currency, intent, fee: f?.fee ?? null, net: f?.net ?? null });
-          for (const session of close) {
-            // Stripe answers 400 when the page is already closed or paid: nothing left to do. Anything else is retried.
-            await stripe("POST", `/checkout/sessions/${encodeURIComponent(session)}/expire`, {}, { account })
-              .catch(e => { if (!(e instanceof StripeError && e.status === 400)) throw e; });
+          for (const other of close) {
+            // 400: already closed or paid. 403/404: that account has since been disconnected. Nothing left to do; anything else is retried.
+            await stripe("POST", `/checkout/sessions/${encodeURIComponent(other.session)}/expire`, {}, { account: other.account })
+              .catch(e => { if (!(e instanceof StripeError && [400, 403, 404].includes(e.status))) throw e; });
           }
           break;
         }

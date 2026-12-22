@@ -66,7 +66,7 @@ insert into public.tips (id, order_id, buyer_id, seller_id, amount_cents, status
   select ('7f000000-0000-4000-8000-0000000000' || k)::uuid, '7f000000-0000-4000-8000-0000000000e2', '7f000000-0000-4000-8000-00000000000b', '7f000000-0000-4000-8000-00000000000a', 500, st, 'acct_test_tips', 'cs_' || k
     from (values ('f2', 'expired'), ('f3', 'pending')) v(k, st);
 insert into t_checks select 'a late payment is recorded', (public.tip_paid('7f000000-0000-4000-8000-0000000000f2','cs_f2','acct_test_tips',500,'aud','pi_f2',39,461) ->> 'recorded')::boolean;
-insert into t_checks select 'a repeat still names the page to close', public.tip_paid('7f000000-0000-4000-8000-0000000000f2','cs_f2','acct_test_tips',500,'aud','pi_f2',39,461) -> 'close' = '["cs_f3"]'::jsonb;
+insert into t_checks select 'a repeat still names the page to close', public.tip_paid('7f000000-0000-4000-8000-0000000000f2','cs_f2','acct_test_tips',500,'aud','pi_f2',39,461) -> 'close' = '[{"session":"cs_f3","account":"acct_test_tips"}]'::jsonb;
 insert into t_checks select 'and closes the newer open tip', status = 'expired' from public.tips where id = '7f000000-0000-4000-8000-0000000000f3';
 insert into t_checks select 'even a second payment is never lost', (public.tip_paid('7f000000-0000-4000-8000-0000000000f3','cs_f3','acct_test_tips',500,'aud','pi_f3',39,461) ->> 'recorded')::boolean;
 select public.tip_account_removed('acct_test_tips');
