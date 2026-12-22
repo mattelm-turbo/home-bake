@@ -261,6 +261,9 @@ export default function App(){
 
   // Pop-ups (item 15): focus, Escape and Tab handling. The hooks sit above the early returns below.
   const authRef=useDialog(showAuth&&!initialLoading,closeAuth);
+  // Changing screen inside the sign-in box (e.g. to Create account) moves focus to the new screen, not the page.
+  const lastAuthScreen=useRef(authScreen);
+  useEffect(()=>{if(lastAuthScreen.current!==authScreen){lastAuthScreen.current=authScreen;authRef.current?.focus();}},[authScreen,authRef]);
   const lbRef=useDialog(!!lightbox,()=>setLightbox(null));
   const sellersAllDist=sellers.map(sv=>{
     const dist=(chosenSuburb&&sv.lat&&sv.lng)?Math.round(getDistance(chosenSuburb.lat,chosenSuburb.lng,sv.lat,sv.lng)*10)/10:-1;
@@ -308,7 +311,7 @@ export default function App(){
         <div style={{fontWeight:700,fontSize:18,marginBottom:16}}>Sign in</div>
         <div style={{marginBottom:12}}><label htmlFor="li-email" style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Email</label><input id="li-email" autoComplete="email" style={s.inp} type="email" placeholder="you@example.com" value={authEmail} onChange={e=>{setAuthEmail(e.target.value);setAuthErr("");}}/></div>
         <div style={{marginBottom:16}}><label htmlFor="li-pass" style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Password</label><input id="li-pass" autoComplete="current-password" style={s.inp} type="password" placeholder="••••••••" value={authPass} onChange={e=>{setAuthPass(e.target.value);setAuthErr("");}} onKeyDown={e=>e.key==="Enter"&&handleLogin()}/></div>
-        {authErr&&<div role="alert" style={{padding:"10px 14px",background:"#fef2f2",borderRadius:t.rs,color:t.no,fontSize:13,marginBottom:12}}>{authErr}</div>}
+        {authErr&&<div role="alert" style={{padding:"10px 14px",background:"#fef2f2",borderRadius:t.rs,color:"#b91c1c",fontSize:13,marginBottom:12}}>{authErr}</div>}
         <button style={{...s.btn(true),opacity:authLoading?0.6:1}} onClick={handleLogin} disabled={authLoading}>{authLoading?"Signing in...":"Sign In"}</button>
         <div style={{display:"flex",alignItems:"center",gap:12,margin:"16px 0"}}><div style={{flex:1,height:1,background:t.bdr}}/><span style={{fontSize:12,color:t.mut}}>or</span><div style={{flex:1,height:1,background:t.bdr}}/></div>
         <button style={{...s.btn(false),display:"flex",alignItems:"center",justifyContent:"center",gap:10}} onClick={handleGoogleLogin}><GoogleIcon/> Continue with Google</button>
@@ -330,7 +333,7 @@ export default function App(){
         <div style={{display:"flex",gap:8,marginBottom:12}}><div style={{flex:2}}><SuburbPicker label="Suburb *" placeholder="Start typing, e.g. Subiaco" initial={authSbInit} onPick={x=>{setAuthSuburb(x.name);setAuthState(x.state);}} onEdit={()=>setAuthSuburb("")} inputStyle={{...s.inp,minHeight:44}}/></div>
           <div style={{flex:1}}><label htmlFor="su-pc" style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Postcode</label><input id="su-pc" style={s.inp} inputMode="numeric" maxLength={4} placeholder="6008" value={authPostcode} onChange={e=>setAuthPostcode(e.target.value.replace(/\D/g,"").slice(0,4))}/></div></div>
         <div style={{marginBottom:16}}><label htmlFor="su-pass" style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Password * (min {MIN_PASSWORD} characters)</label><input id="su-pass" autoComplete="new-password" style={s.inp} type="password" placeholder="••••••••" value={authPass} onChange={e=>setAuthPass(e.target.value)}/></div>
-        {authErr&&<div role="alert" style={{padding:"10px 14px",background:"#fef2f2",borderRadius:t.rs,color:t.no,fontSize:13,marginBottom:12}}>{authErr}</div>}
+        {authErr&&<div role="alert" style={{padding:"10px 14px",background:"#fef2f2",borderRadius:t.rs,color:"#b91c1c",fontSize:13,marginBottom:12}}>{authErr}</div>}
         <button style={{...s.btn(true),opacity:authLoading?0.6:1}} onClick={handleSignup} disabled={authLoading}>{authLoading?"Creating...":"Create Account"}</button>
         <div style={{display:"flex",alignItems:"center",gap:12,margin:"16px 0"}}><div style={{flex:1,height:1,background:t.bdr}}/><span style={{fontSize:12,color:t.mut}}>or</span><div style={{flex:1,height:1,background:t.bdr}}/></div>
         <button style={{...s.btn(false),display:"flex",alignItems:"center",justifyContent:"center",gap:10}} onClick={handleGoogleLogin}><GoogleIcon/> Continue with Google</button>
@@ -340,7 +343,7 @@ export default function App(){
         <div style={{fontWeight:700,fontSize:18,marginBottom:16}}>Reset Password</div>
         <label htmlFor="fp-email" style={{fontSize:13,fontWeight:600,display:"block",marginBottom:4}}>Email</label>
         <input id="fp-email" style={{...s.inp,marginBottom:12}} type="email" autoComplete="email" placeholder="you@example.com" value={authEmail} onChange={e=>{setAuthEmail(e.target.value);setAuthErr("");}} onKeyDown={e=>e.key==="Enter"&&sendReset()}/>
-        {authErr&&<div role="alert" style={{padding:"10px 14px",background:"#fef2f2",borderRadius:t.rs,color:t.no,fontSize:13,marginBottom:12}}>{authErr}</div>}
+        {authErr&&<div role="alert" style={{padding:"10px 14px",background:"#fef2f2",borderRadius:t.rs,color:"#b91c1c",fontSize:13,marginBottom:12}}>{authErr}</div>}
         <button style={{...s.btn(true),opacity:authLoading?0.6:1}} disabled={authLoading} onClick={sendReset}>{authLoading?"Sending...":"Send Reset Link"}</button>
         <button style={{background:"none",border:"none",color:t.acc,cursor:"pointer",fontSize:13,padding:0,marginTop:12}} onClick={()=>{setAuthErr("");setAuthScreen("login");}}>← Back</button>
       </>}
@@ -348,7 +351,7 @@ export default function App(){
         <div style={{fontWeight:700,fontSize:18,marginBottom:8}}>Check your email</div>
         <p style={{fontSize:14,lineHeight:1.5,margin:"0 0 8px",overflowWrap:"anywhere"}}>{authScreen==="confirm"?<>Open the link we sent to <b>{authEmail}</b> to confirm your account, then sign in.</>:<>If <b>{authEmail}</b> has an account, we've sent a link to set a new password.</>}</p>
         <p style={{fontSize:13,color:t.mut,lineHeight:1.5,margin:"0 0 16px"}}>Can't see it? Check your spam folder.</p>
-        {authErr&&<div role="alert" style={{padding:"10px 14px",background:"#fef2f2",borderRadius:t.rs,color:t.no,fontSize:13,marginBottom:12}}>{authErr}</div>}
+        {authErr&&<div role="alert" style={{padding:"10px 14px",background:"#fef2f2",borderRadius:t.rs,color:"#b91c1c",fontSize:13,marginBottom:12}}>{authErr}</div>}
         <button style={{...s.btn(true),minHeight:44}} onClick={()=>{setAuthErr("");setAuthScreen("login");}}>Go to sign in</button>
         <button style={{...s.btn(false),minHeight:44,marginTop:8,opacity:authLoading?0.6:1}} disabled={authLoading} onClick={authScreen==="confirm"?resendConfirm:sendReset}>{authLoading?"Sending...":"Send it again"}</button>
       </div>}

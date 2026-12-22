@@ -251,7 +251,8 @@ export const Account=()=>{const {bp,suburbCoords,handleLogout,loadProfile,loadSe
     }
 
     // ─── Settings Page View ─────────────────────────────────────────────
-    if(acctTab==="settings"){
+    // Edit Profile opens over Settings too; Back and Save return to it.
+    if(acctTab==="settings"&&!editingProfile){
       return<>{mobileHeader}<div style={s.hdr}><button aria-label="Back" style={s.bck} onClick={()=>setAcctTab("menu")}><I d={ic.back}/></button><span style={s.hdrT}>Settings</span></div>
         <div style={{...s.sec,maxWidth:500,margin:"0 auto"}}>
           <div style={s.panel}>
@@ -297,10 +298,10 @@ export const Account=()=>{const {bp,suburbCoords,handleLogout,loadProfile,loadSe
     if(editingProfile){
       return<>{mobileHeader}<div style={s.hdr}><button aria-label="Back" style={s.bck} onClick={()=>setEditingProfile(false)}><I d={ic.back}/></button><span style={s.hdrT}>Edit Profile</span></div>
         <div style={{...s.sec,maxWidth:500,margin:"0 auto"}}>
-          <div style={{display:"flex",gap:8,marginBottom:12}}><div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>First name *</label><input style={s.inp} value={epFirst} onChange={e=>setEpFirst(e.target.value)}/></div><div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Last name *</label><input style={s.inp} value={epLast} onChange={e=>setEpLast(e.target.value)}/></div></div>
-          <div style={{marginBottom:12}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Email</label><input style={{...s.inp,background:t.bg,color:t.mut}} value={session.user.email} disabled/></div>
-          <div style={{marginBottom:12}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Phone *</label><input style={s.inp} type="tel" value={epPhone} onChange={e=>setEpPhone(e.target.value)}/></div>
-          <div style={{marginBottom:12}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Street address (optional)</label><input style={s.inp} value={epAddress} onChange={e=>setEpAddress(e.target.value)}/></div>
+          <div style={{display:"flex",gap:8,marginBottom:12}}><div style={{flex:1}}><label htmlFor="ep-first" style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>First name *</label><input id="ep-first" autoComplete="given-name" style={s.inp} value={epFirst} onChange={e=>setEpFirst(e.target.value)}/></div><div style={{flex:1}}><label htmlFor="ep-last" style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Last name *</label><input id="ep-last" autoComplete="family-name" style={s.inp} value={epLast} onChange={e=>setEpLast(e.target.value)}/></div></div>
+          <div style={{marginBottom:12}}><label htmlFor="ep-email" style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Email</label><input id="ep-email" style={{...s.inp,background:t.bg,color:t.mut}} value={session.user.email} disabled/></div>
+          <div style={{marginBottom:12}}><label htmlFor="ep-phone" style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Phone *</label><input id="ep-phone" autoComplete="tel" style={s.inp} type="tel" value={epPhone} onChange={e=>setEpPhone(e.target.value)}/></div>
+          <div style={{marginBottom:12}}><label htmlFor="ep-addr" style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Street address (optional)</label><input id="ep-addr" style={s.inp} value={epAddress} onChange={e=>setEpAddress(e.target.value)}/></div>
           <div style={{display:"flex",gap:8,marginBottom:16}}>
             {/* The suburb is picked from the list, like sign-up: it sets the map location used for distances and delivery prices. */}
             <div style={{flex:2}}><SuburbPicker label="Suburb *" placeholder="Start typing, e.g. Subiaco" initial={profile?.suburb?`${profile.suburb}, ${profile.state||"WA"}`:""} onPick={x=>{setEpSuburb(x.name);setEpState(x.state);}} onEdit={()=>setEpSuburb("")} inputStyle={{...s.inp,minHeight:44}}/></div>

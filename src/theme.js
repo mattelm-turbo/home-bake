@@ -81,7 +81,7 @@ export const mkCss=bp=>{const mob=bp.mobile,px=mob?16:bp.tablet?24:32;return{
   btnOutline:{minHeight:44,padding:"10px 16px",borderRadius:t.rs,border:`1.5px solid ${t.pri}`,background:"transparent",color:t.pri,fontWeight:600,fontSize:13,cursor:"pointer",display:"inline-flex",alignItems:"center",justifyContent:"center",gap:6,textDecoration:"none"},
   btnDanger:{minHeight:44,padding:"10px 16px",borderRadius:t.rs,border:"1.5px solid #b91c1c",background:"transparent",color:"#b91c1c",fontWeight:600,fontSize:13,cursor:"pointer",display:"inline-flex",alignItems:"center",justifyContent:"center",gap:6},
   badge:(bg,fg)=>({display:"inline-flex",alignItems:"center",gap:4,padding:"3px 10px",borderRadius:20,fontSize:11,fontWeight:600,background:bg,color:fg}),
-  btn:p=>({padding:mob?"12px 24px":"14px 28px",borderRadius:t.rs,border:"none",background:p?t.pri:t.card,color:p?"#fff":t.txt,fontWeight:600,fontSize:14,cursor:"pointer",boxShadow:p?"none":`inset 0 0 0 1.5px ${t.bdr}`,width:"100%"}),
+  btn:p=>({minHeight:44,padding:mob?"12px 24px":"14px 28px",borderRadius:t.rs,border:"none",background:p?t.pri:t.card,color:p?"#fff":t.txt,fontWeight:600,fontSize:14,cursor:"pointer",boxShadow:p?"none":`inset 0 0 0 1.5px ${t.bdr}`,width:"100%"}),
   // Outlined button (Product look quick wins, 18 Dec): one solid button per screen; secondary actions use this.
   btnO:()=>({padding:"8px 14px",minHeight:44,borderRadius:t.rs,border:`1.5px solid ${t.pri}`,background:"transparent",color:t.pri,fontWeight:600,fontSize:12,cursor:"pointer"}),
   // Chips (categories, sort, menu): neutral when off, near-black when on; orange is for actions and prices.

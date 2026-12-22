@@ -396,3 +396,24 @@ test("item 17: a new password needs 8 characters", async () => {
   await u.click(screen.getByRole("button", { name: "Save password" }));
   expect(screen.getByRole("alert").textContent).toMatch(/at least 8/);
 });
+
+test("Edit Profile opens from Settings, and Back and Save return there (Product, 22 Dec)", async () => {
+  const { u } = await open();
+  await nav(u, /^Account$/);
+  await u.click(await screen.findByRole("button", { name: "Settings" }));
+  await u.click(screen.getByRole("button", { name: "Edit Profile" }));
+  await u.click(screen.getByRole("button", { name: "Back" }));
+  await u.click(screen.getByRole("button", { name: "Edit Profile" }));
+  await u.clear(screen.getByLabelText("First name *"));
+  await u.type(screen.getByLabelText("First name *"), "Bee");
+  await u.click(screen.getByRole("button", { name: "Save Changes" }));
+  expect(await screen.findByText("Email Notifications")).toBeTruthy();
+  expect(fake.db.profiles.find(p => p.id === "buyer-1").first_name).toBe("Bee");
+});
+
+test("switching to Create account keeps focus in the pop-up (Product, 22 Dec)", async () => {
+  const u = userEvent.setup(); render(<App />);
+  await u.click(await screen.findByRole("button", { name: "Sign in" }));
+  await u.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Create account" }));
+  expect(document.activeElement).toBe(screen.getByRole("dialog", { name: "Create account" }));
+});
