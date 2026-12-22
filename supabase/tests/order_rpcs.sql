@@ -57,6 +57,12 @@ do $$ begin
 exception when insufficient_privilege then insert into t_checks values ('direct dispute insert refused', true);
 end $$;
 
+-- Since 20261223000400 a completed order can be reported for 2 days: put a1 past that.
+reset role;
+select set_config('request.jwt.claims', '', true);
+update public.orders set completed_at = now() - interval '10 days', fulfil_date = null, fulfil_window = null where id = '0dd40000-0000-4000-8000-0000000000a1';
+select pg_temp.as_user('0dd40000-0000-4000-8000-000000000002');
+set local role authenticated;
 -- Buyer reports an issue: one call records the dispute and marks the order disputed.
 do $$ begin
   begin
@@ -70,8 +76,8 @@ do $$ begin
     and exists (select 1 from public.disputes where order_id = '0dd40000-0000-4000-8000-0000000000a2' and status = 'open' and description = 'Squashed');
   begin
     perform public.report_issue('0dd40000-0000-4000-8000-0000000000a1', 'damaged', 'too late');
-    insert into t_checks values ('no issue on a completed order', false);
-  exception when sqlstate '22023' then insert into t_checks values ('no issue on a completed order', true);
+    insert into t_checks values ('no issue on an order completed over 2 days ago', false);
+  exception when sqlstate '22023' then insert into t_checks values ('no issue on an order completed over 2 days ago', true);
   end;
 end $$;
 select pg_temp.as_user('0dd40000-0000-4000-8000-000000000003');
