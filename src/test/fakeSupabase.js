@@ -20,6 +20,7 @@ export function createFakeSupabase(initial = {}) {
   const db = structuredClone({ profiles: [], menu_items: [], gallery_images: [], reviews: [], orders: [],
     order_items: [], order_contacts: [], messages: [], notification_prefs: [], disputes: [], ...initial });
   const calls = [];
+  const failing = new Set();
   let session = null;
   // MFA and admin state for the Admin Dashboard tests.
   const mfa = { aal: "aal1", factors: [], code: "123456", ipMismatch: 0 };
@@ -32,6 +33,7 @@ export function createFakeSupabase(initial = {}) {
     const st = { table, op: "select", filters: [], payload: null, single: false, maybe: false, head: false, columns: null };
     const run = () => {
       calls.push({ table: st.table, op: st.op, payload: st.payload, filters: st.filters });
+      if (failing.has(`${st.table}.${st.op}`)) return { data: null, error: { message: "network error" } };
       const rows = db[st.table] || (db[st.table] = []);
       // Like dev after item 4: no direct writes to orders, order_items or disputes.
       if ((st.table === "orders" && ["insert", "update", "upsert", "delete"].includes(st.op)) ||
@@ -325,6 +327,8 @@ export function createFakeSupabase(initial = {}) {
       signInWithOAuth: vi.fn(async () => ({ error: null })),
       signOut: vi.fn(async () => { await new Promise(r => setTimeout(r, 0)); session = null; authListeners.forEach(cb => cb("SIGNED_OUT", null)); }),
       resetPasswordForEmail: vi.fn(async () => ({ error: null })),
+      resend: vi.fn(async () => ({ error: null })),
+      updateUser: vi.fn(async () => ({ error: null })),
       mfa: {
         getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: mfa.aal, nextLevel: mfa.factors.some(f => f.status === "verified") ? "aal2" : mfa.aal }, error: null }),
         listFactors: async () => ({ data: { all: mfa.factors, totp: mfa.factors.filter(f => f.status === "verified") }, error: null }),
@@ -346,6 +350,9 @@ export function createFakeSupabase(initial = {}) {
 
   return {
     client, db, calls, mfa, adminIds, adminRpc,
+    /** Make every `op` on `table` fail, as a dropped connection would; `fix` undoes it. */
+    fail(table, op) { failing.add(`${table}.${op}`); },
+    fix(table, op) { failing.delete(`${table}.${op}`); },
     signIn(user) { session = { user }; },
     /** Fire an auth event (e.g. TOKEN_REFRESHED) to every onAuthStateChange listener. */
     emitAuth(event) { authListeners.forEach(cb => cb(event, session)); },

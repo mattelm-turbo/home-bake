@@ -1455,13 +1455,13 @@ describe("accessibility batch (A-series)", () => {
     expect(sw.checked).toBe(!before);
   }, 20000);
 
-  test("State is a labelled select and the back button has a name", async () => {
+  test("Suburb is a labelled picker and the back button has a name", async () => {
     const u = await renderSignedIn();
     await u.click(screen.getAllByRole("button", { name: /Account/ })[0]);
     await u.click(await screen.findByRole("button", { name: /Settings/ }));
     await u.click(screen.getByRole("button", { name: "Back" })); // the named back button works
     await u.click(await screen.findByRole("button", { name: /^\s*Profile$/ }));
-    expect((await screen.findByLabelText("State")).tagName).toBe("SELECT");
+    expect((await screen.findByLabelText("Suburb *")).getAttribute("role")).toBe("combobox");
   }, 20000);
 });
 

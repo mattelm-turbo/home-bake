@@ -5,6 +5,7 @@ import { placesAvailable, streetLine } from "./lib/places.js";
 import { PERTH, currentPosition, loadSuburbs, matchSuburb, nearestSuburb, rememberSuburb, savedSuburb, suburbLabel } from "./lib/suburbs.js";
 import { createOrders, sendOrderEmails } from "./lib/orders.js";
 import { PUBLIC_PROFILE_COLUMNS, loadMyProfile } from "./lib/profiles.js";
+import { addLine, clearPending, readCart, rebuildCart, saveCart, savePending, takePending } from "./lib/cartStore.js";
 import { AppCtx } from "./appContext.js";
 import { supabase } from "./supabaseClient";
 import { getDistance, ic, mkCss, t, useBreakpoint } from "./theme.js";
@@ -13,6 +14,7 @@ import { Account } from "./screens/Account.jsx";
 import { Browse } from "./screens/Browse.jsx";
 import { Cart } from "./screens/Cart.jsx";
 import { CompleteProfile } from "./screens/CompleteProfile.jsx";
+import { ResetPassword } from "./screens/ResetPassword.jsx";
 import { NavBar } from "./screens/NavBar.jsx";
 import { Sell } from "./screens/Sell.jsx";
 import { SellerPage } from "./screens/SellerPage.jsx";
@@ -28,13 +30,18 @@ function readOAuthReturn(){try{const v=sessionStorage.getItem(OAUTH_RETURN_KEY);
 // Read once per page load (after the Google redirect), then cleared.
 const OAUTH_RETURN_ON_LOAD=readOAuthReturn();
 
+// Links in our account emails come back with their result after the # (read once, before Supabase clears it).
+const LINK_HASH=typeof window==="undefined"?"":window.location.hash;
+const RECOVERY_ON_LOAD=/[#&]type=recovery(&|$)/.test(LINK_HASH);
+const EXPIRED_LINK_ON_LOAD=/[#&]error_code=otp_expired(&|$)/.test(LINK_HASH);
 const EMPTY_SELL_FORM={name:"",suburb:"",state:"WA",bio:"",delivery:true,pickup:true};
 
 export default function App(){
   const bp=useBreakpoint();const s=mkCss(bp);
   const[session,setSession]=useState(null);
-  const[showAuth,setShowAuth]=useState(false);
-  const[authScreen,setAuthScreen]=useState("login");
+  const[recovery,setRecovery]=useState(RECOVERY_ON_LOAD);
+  const[showAuth,setShowAuth]=useState(EXPIRED_LINK_ON_LOAD);
+  const[authScreen,setAuthScreen]=useState(EXPIRED_LINK_ON_LOAD?"forgot":"login");// login | signup | forgot | confirm | resetSent
   const[authEmail,setAuthEmail]=useState("");
   const[authPass,setAuthPass]=useState("");
   const[authFirst,setAuthFirst]=useState("");
@@ -44,7 +51,7 @@ export default function App(){
   const[authSuburb,setAuthSuburb]=useState("");
   const[authState,setAuthState]=useState("WA");
   const[authPostcode,setAuthPostcode]=useState("");const[authSbInit,setAuthSbInit]=useState("");
-  const[authErr,setAuthErr]=useState("");
+  const[authErr,setAuthErr]=useState(EXPIRED_LINK_ON_LOAD?"That link has expired or was already used. Enter your email to get a new one.":"");
   const[authLoading,setAuthLoading]=useState(false);
   const[initialLoading,setInitialLoading]=useState(true);
   // The buyer's suburb, from the built-in list (or "Near X" from their location). Remembered on this device.
@@ -78,6 +85,8 @@ export default function App(){
   const[teapotMode,setTeapotMode]=useState(false);
   const[lightbox,setLightbox]=useState(null);
   const checkoutKey=useRef(null);
+  // Whose saved cart has been put back (cartStore.js); null until the shops have loaded.
+  const restoredCartRef=useRef(null);
 
   // Google Places
 
@@ -86,11 +95,13 @@ export default function App(){
   useEffect(()=>{
     supabase.auth.getSession().then(({data:{session:s}})=>{setSession(s);setInitialLoading(false);if(s&&window.location.hash==="#admin")setView({type:"admin"});});
     const{data:{subscription}}=supabase.auth.onAuthStateChange((event,s)=>{
+      if(event==="PASSWORD_RECOVERY")setRecovery(true);
+      if(!s)setRecovery(false);
       setSession(s);
       // Onboarding answers and step belong to one person: a sign-out or a different user starts clean,
       // so the next person on the device gets their own council gate and an empty form (QA, 70f7ac1).
       const uid=s?.user?.id??null;
-      if(uid!==onboardingUidRef.current){onboardingUidRef.current=uid;setOnboardStep(0);setSellForm(EMPTY_SELL_FORM);}
+      if(uid!==onboardingUidRef.current){onboardingUidRef.current=uid;setOnboardStep(0);setSellForm(EMPTY_SELL_FORM);setCart([]);setOrder(null);restoredCartRef.current=null;}
       // Signed out from elsewhere (another tab, expired session): leave screens that need an account.
       if(!s){setTab("browse");setView(null);return;}
       // Hidden admin route: #admin opens Admin (it checks MFA and is_admin() itself).
@@ -110,6 +121,19 @@ export default function App(){
 
   // eslint-disable-next-line react-hooks/exhaustive-deps -- unchanged since before item 16; the linter only sees it now that this is a module-level component. Effects run after render, when the loaders exist.
   useEffect(()=>{if(session?.user){loadProfile(session.user.id);if(!chosenSuburb)setChosenSuburb({...PERTH,auto:true,fullAddress:suburbLabel(PERTH)});}else{setProfile(null);}loadSellers();},[session]);
+
+  // The order survives a refresh, and an item added while signed out is there after sign-in.
+  useEffect(()=>{const uid=session?.user?.id;if(uid&&restoredCartRef.current===uid)saveCart(uid,cart);},[cart,session]);
+  useEffect(()=>{const uid=session?.user?.id;if(!uid||sellersLoading||!sellers.length||restoredCartRef.current===uid)return;
+    restoredCartRef.current=uid;
+    let next=rebuildCart(readCart(uid),sellers);
+    const p=takePending();
+    if(p){const[line]=rebuildCart([{...p,q:1}],sellers);
+      if(!line)showError("That item is no longer available");
+      else if(canAdd(line.seller,line.item)){next=addLine(next,line.seller,line.item);showToast(`Added ${line.item.name}`);}}
+    if(next.length)setCart(next);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per sign-in, when the shops are loaded.
+  },[session,sellersLoading,sellers]);
 
   // After sign-up or sign-in, a device with no chosen suburb uses the profile's suburb, not Perth (Product, 16 Dec).
   useEffect(()=>{if(!profile?.suburb||!profile?.state||(chosenSuburb&&!chosenSuburb.auto))return;let live=true;
@@ -189,14 +213,17 @@ export default function App(){
     setLocMsg(keep?"Couldn't get your location. Search for your suburb instead.":"Couldn't get your location. Showing Perth. Search for your suburb instead.");};
 
   // ─── Auth Handlers ────────────────────────────────────────────────────────
-  const handleLogin=async()=>{setAuthErr("");setAuthLoading(true);const{error}=await supabase.auth.signInWithPassword({email:authEmail,password:authPass});if(error)setAuthErr(error.message);else{setAuthEmail("");setAuthPass("");}setAuthLoading(false);};
+  const handleLogin=async()=>{setAuthErr("");setAuthLoading(true);const{error}=await supabase.auth.signInWithPassword({email:authEmail,password:authPass});if(error?.code==="email_not_confirmed")setAuthScreen("confirm");else if(error)setAuthErr(error.message);else{setAuthEmail("");setAuthPass("");}setAuthLoading(false);};
   // Google address search fills the street, suburb and postcode; the suburb must be one from our list.
   const onSignupAddress=async p=>{setAuthAddress(streetLine(p));if(p.postcode)setAuthPostcode(p.postcode);let m=null;try{m=matchSuburb(await loadSuburbs(),p.suburb,p.state);}catch{m=null;}
     if(m){setAuthSuburb(m.name);setAuthState(m.state);setAuthSbInit(suburbLabel(m));}};
-  const handleSignup=async()=>{if(!authFirst||!authLast||!authEmail||!authPass||!authPhone){setAuthErr("Please fill in all required fields.");return;}if(!authSuburb){setAuthErr("Pick your suburb from the list.");return;}if(authPostcode&&!/^\d{4}$/.test(authPostcode)){setAuthErr("Postcode must be 4 digits.");return;}if(authPass.length<6){setAuthErr("Password must be at least 6 characters.");return;}setAuthErr("");setAuthLoading(true);const{error}=await supabase.auth.signUp({email:authEmail,password:authPass,options:{data:{name:`${authFirst} ${authLast}`,first_name:authFirst,last_name:authLast,phone:authPhone,address:authAddress.trim()?`${authAddress.trim()}, ${authSuburb} ${authState}${authPostcode?` ${authPostcode}`:""}`:"",suburb:authSuburb,state:authState,postcode:authPostcode}}});if(error)setAuthErr(error.message);else{showToast("Account created!");setAuthScreen("login");}setAuthLoading(false);};
+  const handleSignup=async()=>{if(!authFirst||!authLast||!authEmail||!authPass||!authPhone){setAuthErr("Please fill in all required fields.");return;}if(!authSuburb){setAuthErr("Pick your suburb from the list.");return;}if(authPostcode&&!/^\d{4}$/.test(authPostcode)){setAuthErr("Postcode must be 4 digits.");return;}if(authPass.length<6){setAuthErr("Password must be at least 6 characters.");return;}setAuthErr("");setAuthLoading(true);const{data,error}=await supabase.auth.signUp({email:authEmail,password:authPass,options:{data:{name:`${authFirst} ${authLast}`,first_name:authFirst,last_name:authLast,phone:authPhone,address:authAddress.trim()?`${authAddress.trim()}, ${authSuburb} ${authState}${authPostcode?` ${authPostcode}`:""}`:"",suburb:authSuburb,state:authState,postcode:authPostcode}}});if(error)setAuthErr(error.message);else{setAuthPass("");if(data?.session)showToast("Account created!");else setAuthScreen("confirm");}setAuthLoading(false);};
+  const resendConfirm=async()=>{setAuthErr("");setAuthLoading(true);const{error}=await supabase.auth.resend({type:"signup",email:authEmail});setAuthLoading(false);if(error)setAuthErr(error.message);else showToast("Email sent");};
+  const sendReset=async()=>{const email=authEmail.trim();if(!/^\S+@\S+$/.test(email)){setAuthErr("Enter your email address.");return;}setAuthErr("");setAuthLoading(true);const{error}=await supabase.auth.resetPasswordForEmail(email,{redirectTo:window.location.origin});setAuthLoading(false);if(error)setAuthErr(error.message);else{if(authScreen==="resetSent")showToast("Email sent");setAuthScreen("resetSent");}};
+  const closeAuth=()=>{authReturnRef.current=null;clearPending();setAuthErr("");setShowAuth(false);};
   const handleGoogleLogin=async()=>{saveOAuthReturn(authReturnRef.current||"browse");const{error}=await supabase.auth.signInWithOAuth({provider:"google",options:{redirectTo:window.location.origin}});if(error)setAuthErr(error.message);};
   const handleLogout=async()=>{await supabase.auth.signOut();setProfile(null);setCart([]);setOrder(null);setTab("browse");setView(null);setChosenSuburb(null);};
-  const requireAuth=(returnTo)=>{if(!session){authReturnRef.current=returnTo;setShowAuth(true);setAuthScreen("login");return false;}return true;};
+  const requireAuth=(returnTo)=>{if(!session){clearPending();authReturnRef.current=returnTo;setShowAuth(true);setAuthScreen("login");return false;}return true;};
 
   // ─── Helpers ──────────────────────────────────────────────────────────────
   // Errors show in red for 5s (long enough to read); other toasts in green for 2.5s.
@@ -205,7 +232,8 @@ export default function App(){
   const showToast=(msg,kind="ok")=>{clearTimeout(toastTimer.current);setToast({msg,kind});toastTimer.current=setTimeout(()=>setToast(null),kind==="error"?5000:2500);};
   const showError=msg=>showToast(msg,"error");
   const money=v=>"$"+Number(v||0).toFixed(2);
-  const addCart=(seller,item)=>{if(seller?.orders_paused){showError("This kitchen is not currently accepting orders");return;}if(item?.sold_out){showError(`${item.name} is sold out`);return;}if(!requireAuth("cart"))return;setCart(p=>{const i=p.findIndex(c=>c.item.id===item.id);if(i>-1){const n=[...p];n[i]={...n[i],qty:n[i].qty+1};return n;}return[...p,{seller,item,qty:1}];});showToast(`Added ${item.name}`);};
+  const canAdd=(seller,item)=>{if(seller?.orders_paused){showError("This kitchen is not currently accepting orders");return false;}if(item?.sold_out){showError(`${item.name} is sold out`);return false;}return true;};
+  const addCart=(seller,item)=>{if(!canAdd(seller,item))return;if(!requireAuth("cart")){savePending(seller,item);return;}setOrder(null);setCart(p=>addLine(p,seller,item));showToast(`Added ${item.name}`);};
   const rmCart=id=>setCart(p=>p.filter(c=>c.item.id!==id));
   const updQty=(id,d)=>setCart(p=>p.map(c=>c.item.id===id?{...c,qty:Math.max(1,c.qty+d)}:c));
   const cartN=cart.reduce((a,c)=>a+c.qty,0);
@@ -218,7 +246,7 @@ export default function App(){
   const sellersWithDist=sellersAllDist.filter(sv=>sv.dist===-1||sv.dist<=radius);
   // Kitchens just beyond the slider, so Browse can say how far the next one is (Product P2).
   const sellersBeyond=sellersAllDist.filter(sv=>sv.dist>radius);
-  const handleNavClick=id=>{if((id==="sell"||id==="account"||id==="cart")&&!session){requireAuth(id);return;}setTab(id);setView(null);};
+  const handleNavClick=id=>{if((id==="sell"||id==="account"||id==="cart")&&!session){requireAuth(id);return;}if(id!=="cart")setOrder(null);setTab(id);setView(null);};
 
   // ━━━ 🫖 ERROR 418 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   if(teapotMode)return<div style={{...s.page,display:"flex",alignItems:"center",justifyContent:"center",minHeight:"100vh",padding:20}} onClick={()=>setTeapotMode(false)}>
@@ -245,10 +273,13 @@ export default function App(){
   // ━━━ LOADING ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   if(initialLoading)return<div style={{...s.page,display:"flex",alignItems:"center",justifyContent:"center"}}><div style={{textAlign:"center"}}><div style={{fontSize:48}}>🍰</div><div style={{marginTop:12,color:t.mut}}>Loading...</div></div></div>;
 
+  // ━━━ NEW PASSWORD (from the reset email) ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  if(recovery&&session)return<ResetPassword s={s} email={session.user.email} onDone={()=>{setRecovery(false);showToast("Password updated");}} onCancel={handleLogout}/>;
+
   // ━━━ AUTH MODAL ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-  const authModal=showAuth?<div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.5)",zIndex:200,display:"flex",alignItems:"center",justifyContent:"center",padding:16}} onClick={()=>{authReturnRef.current=null;setShowAuth(false);}}>
+  const authModal=showAuth?<div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.5)",zIndex:200,display:"flex",alignItems:"center",justifyContent:"center",padding:16}} onClick={closeAuth}>
     <div style={{width:"100%",maxWidth:440,maxHeight:"90vh",overflowY:"auto",borderRadius:t.r,background:t.card,boxShadow:"0 16px 48px rgba(0,0,0,0.2)",padding:24,position:"relative"}} onClick={e=>e.stopPropagation()}>
-      <button onClick={()=>{authReturnRef.current=null;setShowAuth(false);}} style={{position:"absolute",top:12,right:12,background:"none",border:"none",cursor:"pointer",color:t.mut,padding:4}}><I d={ic.x} s={20}/></button>
+      <button aria-label="Close" onClick={closeAuth} style={{position:"absolute",top:12,right:12,background:"none",border:"none",cursor:"pointer",color:t.mut,padding:4}}><I d={ic.x} s={20}/></button>
       {authScreen==="login"&&<>
         <div style={{textAlign:"center",marginBottom:20}}><picture><source type="image/webp" srcSet="/logo/logo-full-soft.webp"/><img src="/logo/logo-full-soft.png" alt="HomeBaked" width={419} height={373} style={{display:"block",maxWidth:160,height:"auto",margin:"0 auto 8px"}}/></picture></div>
         <div style={{fontWeight:700,fontSize:18,marginBottom:16}}>Sign in</div>
@@ -284,10 +315,20 @@ export default function App(){
       </>}
       {authScreen==="forgot"&&<>
         <div style={{fontWeight:700,fontSize:18,marginBottom:16}}>Reset Password</div>
-        <input style={{...s.inp,marginBottom:12}} type="email" placeholder="you@example.com" value={authEmail} onChange={e=>setAuthEmail(e.target.value)}/>
-        <button style={s.btn(true)} onClick={async()=>{await supabase.auth.resetPasswordForEmail(authEmail);showToast("Check your email");}}>Send Reset Link</button>
-        <button style={{background:"none",border:"none",color:t.acc,cursor:"pointer",fontSize:13,padding:0,marginTop:12}} onClick={()=>setAuthScreen("login")}>← Back</button>
+        <label htmlFor="fp-email" style={{fontSize:13,fontWeight:600,display:"block",marginBottom:4}}>Email</label>
+        <input id="fp-email" style={{...s.inp,marginBottom:12}} type="email" autoComplete="email" placeholder="you@example.com" value={authEmail} onChange={e=>{setAuthEmail(e.target.value);setAuthErr("");}} onKeyDown={e=>e.key==="Enter"&&sendReset()}/>
+        {authErr&&<div role="alert" style={{padding:"10px 14px",background:"#fef2f2",borderRadius:t.rs,color:t.no,fontSize:13,marginBottom:12}}>{authErr}</div>}
+        <button style={{...s.btn(true),opacity:authLoading?0.6:1}} disabled={authLoading} onClick={sendReset}>{authLoading?"Sending...":"Send Reset Link"}</button>
+        <button style={{background:"none",border:"none",color:t.acc,cursor:"pointer",fontSize:13,padding:0,marginTop:12}} onClick={()=>{setAuthErr("");setAuthScreen("login");}}>← Back</button>
       </>}
+      {(authScreen==="confirm"||authScreen==="resetSent")&&<div role="status">
+        <div style={{fontWeight:700,fontSize:18,marginBottom:8}}>Check your email</div>
+        <p style={{fontSize:14,lineHeight:1.5,margin:"0 0 8px",overflowWrap:"anywhere"}}>{authScreen==="confirm"?<>Open the link we sent to <b>{authEmail}</b> to confirm your account, then sign in.</>:<>If <b>{authEmail}</b> has an account, we've sent a link to set a new password.</>}</p>
+        <p style={{fontSize:13,color:t.mut,lineHeight:1.5,margin:"0 0 16px"}}>Can't see it? Check your spam folder.</p>
+        {authErr&&<div role="alert" style={{padding:"10px 14px",background:"#fef2f2",borderRadius:t.rs,color:t.no,fontSize:13,marginBottom:12}}>{authErr}</div>}
+        <button style={{...s.btn(true),minHeight:44}} onClick={()=>{setAuthErr("");setAuthScreen("login");}}>Go to sign in</button>
+        <button style={{...s.btn(false),minHeight:44,marginTop:8,opacity:authLoading?0.6:1}} disabled={authLoading} onClick={authScreen==="confirm"?resendConfirm:sendReset}>{authLoading?"Sending...":"Send it again"}</button>
+      </div>}
     </div>
   </div>:null;
 
