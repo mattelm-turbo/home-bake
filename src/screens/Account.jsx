@@ -7,6 +7,7 @@ import { supabase } from "../supabaseClient";
 import { badgeSrc } from "../lib/badges.js";
 import { COMPLETED_PAGE_SIZE, ic, t } from "../theme.js";
 import { ATTRIBUTION } from "../lib/suburbs.js";
+import { SuburbPicker } from "./SuburbPicker.jsx";
 import { I, OrderCardSkeleton, Food, EmptyIcon, StatusPill } from "../ui.jsx";
 import { mapsUrl, telUrl } from "../lib/address.js";
 
@@ -17,7 +18,7 @@ const tierInMessage=body=>(/You've reached (Bronze|Silver|Gold|Diamond) baker/.e
 const partyName=(o,role)=>o[`${role}_id`]?(o[role]?.name||(role==="seller"?"Seller":"Buyer")):DELETED;
 const DELETION_CONFIRM="Request account deletion? We'll delete your account and your data within 30 days.\n\nYour shop is hidden straight away. You can still finish your open orders until then; any still open are cancelled when we delete your account. Past orders stay with the other person, shown as \"Deleted user\".";
 
-export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileHeader,money,profile,s,session,setTab,setView,showError,showToast}=useContext(AppCtx);
+export const Account=()=>{const {bp,suburbCoords,handleLogout,loadProfile,loadSellers,mobileHeader,money,profile,s,session,setTab,setView,showError,showToast}=useContext(AppCtx);
     const[acctTab,setAcctTab]=useState("menu");
     // Admin entry: shown only to listed admins (am_i_admin, about the caller only). Admin
     // itself still needs the authenticator code and is_admin() before showing anything.
@@ -26,10 +27,15 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
     const[completedOpen,setCompletedOpen]=useState(false);
     const[completedPage,setCompletedPage]=useState(0);
     const[orders,setOrders]=useState([]);
-    const[ordersLoading,setOrdersLoading]=useState(true);
+    const[ordersLoading,setOrdersLoading]=useState(true);const[ordersError,setOrdersError]=useState(false);
     const[messages,setMessages]=useState([]);
     const[msgInput,setMsgInput]=useState("");
     const[activeOrder,setActiveOrder]=useState(null);
+    // Each chat starts empty, and a slow answer for a chat that has been left is ignored.
+    const[msgState,setMsgState]=useState("loading");const msgReq=useRef(0);
+    const[sending,setSending]=useState(false);const[statusBusy,setStatusBusy]=useState(null);
+    const openChat=o=>{msgReq.current++;setMessages([]);setMsgState("loading");setMsgInput("");setActiveOrder(o);};
+    const closeChat=()=>{msgReq.current++;setActiveOrder(null);};
     const[editingProfile,setEditingProfile]=useState(false);
     const[epFirst,setEpFirst]=useState(profile?.first_name||"");
     const[epLast,setEpLast]=useState(profile?.last_name||"");
@@ -61,12 +67,20 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
     const deleteBy=d=>new Date(new Date(d).getTime()+30*24*60*60*1000);
     const requestDeletion=async()=>{if(!window.confirm(DELETION_CONFIRM))return;setDelBusy(true);const{data,error}=await supabase.rpc("request_account_deletion");setDelBusy(false);if(error){showError(error.code==="54000"?"Too many requests today — please try again tomorrow":"Couldn't send your request — please try again");return;}setDelReq(data||new Date().toISOString());notify(supabase,"account_deletion",{});showToast("Request received — we'll delete your account within 30 days");};
     const cancelDeletion=async()=>{if(!window.confirm("Cancel your account deletion request? Your account will stay open."))return;setDelBusy(true);const{error}=await supabase.rpc("cancel_account_deletion");setDelBusy(false);if(error){showError("Couldn't cancel your request — please try again");return;}setDelReq(null);notify(supabase,"account_deletion_cancelled",{});showToast("Deletion request cancelled");};
-    // eslint-disable-next-line react-hooks/immutability, react-hooks/exhaustive-deps -- unchanged since before item 16; the linter only sees it now that this is a module-level component. Effects run after render, when the loaders exist.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- unchanged since before item 16; the linter only sees it now that this is a module-level component. Effects run after render, when the loaders exist.
     useEffect(()=>{loadOrders();loadUnread();loadNotifPrefs();loadDelReq();loadTeam();},[]);
-    // eslint-disable-next-line react-hooks/immutability, react-hooks/exhaustive-deps -- unchanged since before item 16; the linter only sees it now that this is a module-level component. Effects run after render, when the loaders exist.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- unchanged since before item 16; the linter only sees it now that this is a module-level component. Effects run after render, when the loaders exist.
     useEffect(()=>{if(activeOrder)loadMessages(activeOrder.id);},[activeOrder]);
+    // An open chat checks for new messages every 8 seconds while it's on screen (item 16).
+    const messagesRef=useRef([]);useEffect(()=>{messagesRef.current=messages;},[messages]);
+    const activeId=activeOrder?.id;
+    useEffect(()=>{if(!activeId)return;const check=()=>{if(document.visibilityState==="visible")loadMessages(activeId,true);};
+      const timer=setInterval(check,8000);document.addEventListener("visibilitychange",check);
+      return()=>{clearInterval(timer);document.removeEventListener("visibilitychange",check);};
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- restarts only when a different chat opens.
+    },[activeId]);
     useEffect(()=>{msgEndRef.current?.scrollIntoView({behavior:"smooth"});},[messages]);
-    // eslint-disable-next-line react-hooks/immutability, react-hooks/exhaustive-deps -- unchanged since before item 16; the linter only sees it now that this is a module-level component. Effects run after render, when the loaders exist.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- unchanged since before item 16; the linter only sees it now that this is a module-level component. Effects run after render, when the loaders exist.
     useEffect(()=>{if(orders.length)loadReviewedOrders();},[orders]);
 
     const loadReviewedOrders=async()=>{
@@ -77,12 +91,19 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
     };
 
     const loadOrders=async()=>{
-      const{data}=await supabase.from("orders").select(`*,order_items(*),contact:order_contacts(*),buyer:profiles!orders_buyer_id_fkey(name,suburb),seller:profiles!orders_seller_id_fkey(name,suburb,avatar_emoji,shop_image_url)`).or(`buyer_id.eq.${session.user.id},seller_id.eq.${session.user.id}`).order("created_at",{ascending:false});
-      setOrders(data||[]);
+      const{data,error}=await supabase.from("orders").select(`*,order_items(*),contact:order_contacts(*),buyer:profiles!orders_buyer_id_fkey(name,suburb),seller:profiles!orders_seller_id_fkey(name,suburb,avatar_emoji,shop_image_url)`).or(`buyer_id.eq.${session.user.id},seller_id.eq.${session.user.id}`).order("created_at",{ascending:false});
+      setOrdersError(!!error);if(!error)setOrders(data||[]);
       setOrdersLoading(false);
     };
-    const loadMessages=async(orderId)=>{
-      const{data}=await supabase.from("messages").select("*").eq("order_id",orderId).order("created_at",{ascending:true});
+    const retryOrders=<div role="alert" style={{textAlign:"center",padding:16,fontSize:13,color:"#b91c1c"}}>Couldn't load your orders. <button type="button" onClick={()=>{setOrdersLoading(true);loadOrders();}} style={{...s.btnS(false),minHeight:44,marginLeft:6}}>Try again</button></div>;
+    // `quiet` is the check for new messages while a chat is open: it changes nothing unless something is new.
+    const loadMessages=async(orderId,quiet=false)=>{
+      const req=++msgReq.current;
+      const{data,error}=await supabase.from("messages").select("*").eq("order_id",orderId).order("created_at",{ascending:true});
+      if(req!==msgReq.current)return;
+      if(error){if(!quiet)setMsgState("error");return;}
+      setMsgState("ok");
+      if(quiet&&data.length===messagesRef.current.length)return;
       setMessages(data||[]);
       await supabase.from("messages").update({read:true}).eq("order_id",orderId).eq("receiver_id",session.user.id).eq("read",false);
       loadUnread();
@@ -102,14 +123,16 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
     };
     const updateNotifPref=async(key,value)=>{
       setNotifPrefs(p=>({...p,[key]:value}));setNotifSaving(true);
-      await supabase.from("notification_prefs").update({[key]:value,updated_at:new Date().toISOString()}).eq("id",session.user.id);
+      const{error}=await supabase.from("notification_prefs").update({[key]:value,updated_at:new Date().toISOString()}).eq("id",session.user.id);
       setNotifSaving(false);
+      if(error){setNotifPrefs(p=>({...p,[key]:!value}));showError("Couldn't save — please try again");}
     };
     const sendMessage=async()=>{
-      console.log("[sendMessage] Called — input:",msgInput.trim(),"orderId:",activeOrder?.id);
-      if(!msgInput.trim()||!activeOrder)return;
+      if(!msgInput.trim()||!activeOrder||sending)return;
+      setSending(true);
       const receiverId=activeOrder.buyer_id===session.user.id?activeOrder.seller_id:activeOrder.buyer_id;
       const{data:sent,error:sendErr}=await supabase.from("messages").insert({order_id:activeOrder.id,sender_id:session.user.id,receiver_id:receiverId,body:msgInput.trim()}).select("id").single();
+      setSending(false);
       if(sendErr){showError("Couldn't send your message — please try again");return;}
       // Email the recipient (the email function checks their notification settings)
       notify(supabase,"new_message",{message_id:sent.id});
@@ -145,7 +168,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
             await loadSellers();
             setReviewedOrderIds(p=>[...p,reviewingOrder.id]);
             setReviewSubmitting(false);setReviewingOrder(null);setReviewRating(0);setReviewComment("");
-            showToast("Review submitted! ⭐");
+            showToast("Review submitted!");
           }}>{reviewSubmitting?"Submitting...":"Submit Review"}</button>
         </div>
       </>;
@@ -203,11 +226,13 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
       const isBuyer=activeOrder.buyer_id===session.user.id;
       const otherParty=isBuyer?activeOrder.seller:activeOrder.buyer;
       const otherGone=!(isBuyer?activeOrder.seller_id:activeOrder.buyer_id);
-      return<>{mobileHeader}<div style={s.hdr}><button aria-label="Back" style={s.bck} onClick={()=>setActiveOrder(null)}><I d={ic.back}/></button><span style={s.hdrT}>Chat with {otherGone?DELETED:(otherParty?.name||(isBuyer?"Seller":"Buyer"))}</span></div>
+      return<>{mobileHeader}<div style={s.hdr}><button aria-label="Back" style={s.bck} onClick={closeChat}><I d={ic.back}/></button><span style={s.hdrT}>Chat with {otherGone?DELETED:(otherParty?.name||(isBuyer?"Seller":"Buyer"))}</span></div>
         <div style={{...s.sec,maxWidth:600,margin:"0 auto"}}>
           <div style={{...s.card,padding:12,marginBottom:12}}>{fulfilLine(activeOrder)&&<div style={{fontSize:14,fontWeight:600,marginBottom:4}}>{fulfilLine(activeOrder)}</div>}<div style={{fontSize:12,color:t.mut}}>Order #{activeOrder.id.slice(0,8)} · <span style={{display:"inline-flex",alignItems:"center",gap:4,verticalAlign:"middle"}}><I d={activeOrder.method==="pickup"?ic.bag:ic.truck} s={13}/>{activeOrder.method==="pickup"?"Pickup":"Delivery"}</span> · {money(activeOrder.total)}</div>{activeOrder.notes&&<div style={{fontSize:13,marginTop:6,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}><b>Notes:</b> {activeOrder.notes}</div>}</div>
           <div style={{minHeight:300,maxHeight:400,overflowY:"auto",marginBottom:12,padding:4}}>
-            {messages.length===0&&<div style={{textAlign:"center",padding:40,color:t.mut}}><EmptyIcon d={ic.msg}/><div style={{fontSize:13}}>No messages yet. Start the conversation!</div></div>}
+            {msgState==="loading"&&messages.length===0&&<div style={{textAlign:"center",padding:40,color:t.mut,fontSize:13}}>Loading messages…</div>}
+            {msgState==="error"&&<div role="alert" style={{textAlign:"center",padding:16,color:"#b91c1c",fontSize:13}}>Couldn't load the messages. <button type="button" onClick={()=>{setMsgState("loading");loadMessages(activeOrder.id);}} style={{...s.btnS(false),minHeight:44,marginLeft:6}}>Try again</button></div>}
+            {msgState==="ok"&&messages.length===0&&<div style={{textAlign:"center",padding:40,color:t.mut}}><EmptyIcon d={ic.msg}/><div style={{fontSize:13}}>No messages yet. Start the conversation!</div></div>}
             {messages.map(m=>{const team=!!m.from_admin;const mine=!team&&m.sender_id===session.user.id;return<div key={m.id} style={{display:"flex",justifyContent:mine?"flex-end":"flex-start",marginBottom:8}}>
               <div style={{maxWidth:"75%",padding:"10px 14px",borderRadius:16,borderBottomRightRadius:mine?4:16,borderBottomLeftRadius:mine?16:4,background:mine?t.pri:team?"#fef3c7":"#e7e5e4",border:team?"1px solid #f59e0b":"none",color:mine?"#fff":t.txt,fontSize:14,lineHeight:1.5}}>
                 {team&&<div style={{fontSize:12,fontWeight:700,marginBottom:2,color:"#92400e"}}>HomeBaked</div>}
@@ -219,7 +244,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
           </div>
           {otherGone?<div style={{fontSize:13,color:t.mut,textAlign:"center",padding:12}}>This person has deleted their account, so you can't message them.</div>:<div style={{display:"flex",gap:8}}>
             <input style={{...s.inp,flex:1}} placeholder="Type a message..." value={msgInput} onChange={e=>setMsgInput(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")sendMessage();}}/>
-            <button onClick={sendMessage} style={{...s.btnS(true),padding:"12px 20px",flexShrink:0}}>Send</button>
+            <button onClick={sendMessage} disabled={sending} style={{...s.btnS(true),padding:"12px 20px",flexShrink:0,opacity:sending?0.6:1}}>{sending?"Sending...":"Send"}</button>
           </div>}
         </div>
       </>;
@@ -275,17 +300,23 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
           <div style={{display:"flex",gap:8,marginBottom:12}}><div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>First name *</label><input style={s.inp} value={epFirst} onChange={e=>setEpFirst(e.target.value)}/></div><div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Last name *</label><input style={s.inp} value={epLast} onChange={e=>setEpLast(e.target.value)}/></div></div>
           <div style={{marginBottom:12}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Email</label><input style={{...s.inp,background:t.bg,color:t.mut}} value={session.user.email} disabled/></div>
           <div style={{marginBottom:12}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Phone *</label><input style={s.inp} type="tel" value={epPhone} onChange={e=>setEpPhone(e.target.value)}/></div>
-          <div style={{marginBottom:12}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Street address *</label><input style={s.inp} value={epAddress} onChange={e=>setEpAddress(e.target.value)}/></div>
+          <div style={{marginBottom:12}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Street address (optional)</label><input style={s.inp} value={epAddress} onChange={e=>setEpAddress(e.target.value)}/></div>
           <div style={{display:"flex",gap:8,marginBottom:16}}>
-            <div style={{flex:2}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Suburb *</label><input style={s.inp} value={epSuburb} onChange={e=>setEpSuburb(e.target.value)}/></div>
-            <div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}} htmlFor="ep-state">State</label><select id="ep-state" style={s.sel} value={epState} onChange={e=>setEpState(e.target.value)}>{["WA","NSW","VIC","QLD","SA","TAS","NT","ACT"].map(x=><option key={x}>{x}</option>)}</select></div>
-            <div style={{flex:1}}><label style={{fontSize:12,fontWeight:600,display:"block",marginBottom:4}}>Postcode</label><input style={s.inp} value={epPostcode} onChange={e=>setEpPostcode(e.target.value)}/></div>
+            {/* The suburb is picked from the list, like sign-up: it sets the map location used for distances and delivery prices. */}
+            <div style={{flex:2}}><SuburbPicker label="Suburb *" placeholder="Start typing, e.g. Subiaco" initial={profile?.suburb?`${profile.suburb}, ${profile.state||"WA"}`:""} onPick={x=>{setEpSuburb(x.name);setEpState(x.state);}} onEdit={()=>setEpSuburb("")} inputStyle={{...s.inp,minHeight:44}}/></div>
+            <div style={{flex:1}}><label htmlFor="ep-pc" style={{fontSize:13,fontWeight:600,display:"block",marginBottom:4}}>Postcode</label><input id="ep-pc" style={{...s.inp,minHeight:44}} inputMode="numeric" maxLength={4} value={epPostcode} onChange={e=>setEpPostcode(e.target.value.replace(/\D/g,"").slice(0,4))}/></div>
           </div>
           <button style={{...s.btn(true),opacity:epSaving?0.5:1}} disabled={epSaving} onClick={async()=>{
-            if(!epFirst||!epLast||!epPhone||!epSuburb){showError("Please fill in all fields");return;}
+            if(!epFirst||!epLast||!epPhone){showError("Please fill in all fields");return;}
+            if(!epSuburb){showError("Pick your suburb from the list");return;}
+            if(epPostcode&&!/^\d{4}$/.test(epPostcode)){showError("Postcode must be 4 digits");return;}
             setEpSaving(true);
-            await supabase.from("profiles").update({first_name:epFirst,last_name:epLast,phone:epPhone,address:epAddress,suburb:epSuburb,state:epState,postcode:epPostcode}).eq("id",session.user.id);
-            await loadProfile(session.user.id);
+            // A new suburb moves the kitchen's map location with it.
+            const moved=epSuburb!==profile?.suburb||epState!==profile?.state||profile?.lat==null;const coords=moved?await suburbCoords(epSuburb,epState):null;
+            if(!coords&&(epSuburb!==profile?.suburb||epState!==profile?.state)){setEpSaving(false);showError("Couldn't look up that suburb — please try again");return;}
+            const{error}=await supabase.from("profiles").update({first_name:epFirst,last_name:epLast,phone:epPhone,address:epAddress,suburb:epSuburb,state:epState,postcode:epPostcode,...(coords||{})}).eq("id",session.user.id);
+            if(error){setEpSaving(false);showError("Couldn't save — please try again");return;}
+            await loadProfile(session.user.id);if(coords)await loadSellers();
             setEpSaving(false);setEditingProfile(false);showToast("Profile updated!");
           }}>{epSaving?"Saving...":"Save Changes"}</button>
         </div>
@@ -333,7 +364,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
         </div>
 
         {teamMsgs.length>0&&(()=>{const unread=teamMsgs.filter(m=>!m.read).length;return<button onClick={openTeam} style={{...s.card,width:"100%",padding:"12px 16px",marginBottom:16,minHeight:44,display:"flex",alignItems:"center",gap:10,border:"1px solid #f59e0b",background:"#fffbeb",cursor:"pointer",font:"inherit",textAlign:"left",color:t.txt}}>
-          <span style={{fontSize:20}} aria-hidden="true">🎉</span><span style={{flex:1,fontWeight:600,fontSize:14}}>Messages from HomeBaked</span>
+          <I d={ic.msg} s={20} c={t.pri}/><span style={{flex:1,fontWeight:600,fontSize:14}}>Messages from HomeBaked</span>
           {unread>0&&<span style={s.badge("#b91c1c","#fff")}>{unread} new</span>}
         </button>;})()}
 
@@ -363,7 +394,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
               <span aria-hidden="true" style={{display:"inline-flex",alignItems:"center",gap:4,fontSize:13,fontWeight:600,color:"#57534e"}}>{completedOpen?"Hide":"Show"}<span style={{display:"inline-flex",transform:completedOpen?"rotate(180deg)":"none"}}><I d={ic.chev} s={16}/></span></span>
             </button>
             {completedOpen&&<div style={{marginTop:12}}>
-              {ordersLoading?<OrderCardSkeleton/>:completed.length===0?<div style={{fontSize:13,color:t.mut,textAlign:"center",padding:12}}>No completed orders yet.</div>:<>
+              {ordersLoading?<OrderCardSkeleton/>:ordersError?retryOrders:completed.length===0?<div style={{fontSize:13,color:t.mut,textAlign:"center",padding:12}}>No completed orders yet.</div>:<>
               {completedShown.map(o=>{const bought=o.buyer_id===session.user.id;return<div key={o.id} style={{borderTop:`1px solid ${t.bdr}`,padding:"10px 0"}}>
                 <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",gap:8}}>
                   <div style={{fontWeight:600,fontSize:13}}>{bought?`Bought from ${partyName(o,"seller")}`:`Sold to ${partyName(o,"buyer")}`}</div>
@@ -375,7 +406,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
                   <div style={{display:"flex",gap:6}}>
                     {bought&&!reviewedOrderIds.includes(o.id)&&<button onClick={()=>{setReviewingOrder(o);setReviewRating(0);setReviewComment("");}} style={s.btnPrimary}>Review</button>}
                     {bought&&reviewedOrderIds.includes(o.id)&&<span style={s.status("completed")}><I d={ic.check} s={13}/>Reviewed</span>}
-                    <button onClick={()=>setActiveOrder(o)} style={s.btnOutline}><I d={ic.msg} s={14}/>Message</button>
+                    <button onClick={()=>openChat(o)} style={s.btnOutline}><I d={ic.msg} s={14}/>Message</button>
                   </div>
                 </div>
               </div>;})}
@@ -397,7 +428,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
         {/* Purchases (Buying) tab */}
         {acctTab==="purchases"&&<>
           <h2 style={{...s.title,marginBottom:12}}>My Purchases</h2>
-          {ordersLoading?<div style={{display:"flex",flexDirection:"column",gap:10}}>{[0,1].map(i=><OrderCardSkeleton key={i}/>)}</div>:<>
+          {ordersLoading?<div style={{display:"flex",flexDirection:"column",gap:10}}>{[0,1].map(i=><OrderCardSkeleton key={i}/>)}</div>:ordersError?retryOrders:<>
           {openPurchases.length===0&&(myPurchases.length?<div style={{textAlign:"center",padding:40,color:t.mut}}><EmptyIcon d={ic.check}/><div style={{fontWeight:600}}>No open orders</div><div style={{fontSize:13,marginTop:4}}>Your completed orders are on the Overview tab.</div></div>:<div style={{textAlign:"center",padding:40,color:t.mut}}><EmptyIcon d={ic.cart}/><div style={{fontWeight:600}}>No purchases yet</div><div style={{fontSize:13,marginTop:4}}>Browse local bakers and place your first order!</div></div>)}
           {openPurchases.map(o=><div key={o.id} style={s.panel}>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
@@ -414,7 +445,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
               <div style={{display:"flex",gap:6}}>
                 {o.status==="completed"&&!reviewedOrderIds.includes(o.id)&&<button onClick={()=>{setReviewingOrder(o);setReviewRating(0);setReviewComment("");}} style={s.btnPrimary}>Review</button>}
                 {o.status==="completed"&&reviewedOrderIds.includes(o.id)&&<span style={s.status("completed")}><I d={ic.check} s={13}/>Reviewed</span>}
-                <button onClick={()=>setActiveOrder(o)} style={s.btnOutline}><I d={ic.msg} s={14}/>Message</button>
+                <button onClick={()=>openChat(o)} style={s.btnOutline}><I d={ic.msg} s={14}/>Message</button>
                 {o.status!=="cancelled"&&o.status!=="disputed"&&o.status!=="completed"&&<button onClick={()=>{setReportingOrder(o);setDisputeReason("");setDisputeDesc("");}} style={s.btnDanger}><I d={ic.alert} s={14}/>Report Issue</button>}
               </div>
             </div>
@@ -426,7 +457,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
         {/* Sales (Selling) tab */}
         {acctTab==="sales"&&<>
           <h2 style={{...s.title,marginBottom:12}}>My Sales</h2>
-          {ordersLoading?<div style={{display:"flex",flexDirection:"column",gap:10}}>{[0,1].map(i=><OrderCardSkeleton key={i}/>)}</div>:<>
+          {ordersLoading?<div style={{display:"flex",flexDirection:"column",gap:10}}>{[0,1].map(i=><OrderCardSkeleton key={i}/>)}</div>:ordersError?retryOrders:<>
           {openSales.length===0&&(mySales.length?<div style={{textAlign:"center",padding:40,color:t.mut}}><EmptyIcon d={ic.check}/><div style={{fontWeight:600}}>No open orders</div><div style={{fontSize:13,marginTop:4}}>Your completed sales are on the Overview tab.</div></div>:<div style={{textAlign:"center",padding:40,color:t.mut}}><EmptyIcon d={ic.store}/><div style={{fontWeight:600}}>No sales yet</div><div style={{fontSize:13,marginTop:4}}>Once customers order from your kitchen, they'll appear here.</div></div>)}
           {openSales.map(o=><div key={o.id} style={s.panel}>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
@@ -447,7 +478,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
             </div>}
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
               <StatusPill o={o} s={s}/>
-              <button onClick={()=>setActiveOrder(o)} style={s.btnOutline}><I d={ic.msg} s={14}/>Message</button>
+              <button onClick={()=>openChat(o)} style={s.btnOutline}><I d={ic.msg} s={14}/>Message</button>
             </div>
             {o.status!=="completed"&&o.status!=="cancelled"&&o.status!=="disputed"&&<div>
               <div style={{...s.help,fontWeight:600,marginBottom:6}}>Update status</div>
@@ -455,11 +486,13 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
                 {[{status:"confirmed",label:"Confirm",icon:"check"},{status:"ready",label:o.method==="pickup"?"Ready for Pickup":"Out for Delivery",icon:o.method==="pickup"?"bag":"truck"},{status:"completed",label:"Complete",icon:"check"},{status:"cancelled",label:"Cancel",icon:"x",danger:true}]
                 // T-1: an order can't be marked completed before the day it's due (the server refuses too).
                 .filter(st=>nextStatuses(o.status).includes(st.status)&&!(st.status==="completed"&&o.fulfil_date&&o.fulfil_date>todayIn(stateTimezone(profile?.state))))
-                .map((st,i)=><button key={st.status} onClick={async()=>{
-                  const{ok,error}=await updateOrderStatus(supabase,{order:o,status:st.status,sellerId:session.user.id});
+                .map((st,i)=><button key={st.status} disabled={statusBusy===o.id} onClick={async()=>{
+                  if(st.status==="cancelled"&&!window.confirm(`Cancel this order from ${partyName(o,"buyer")}? We'll tell them it's cancelled. You can't undo this.`))return;
+                  setStatusBusy(o.id);
+                  const{ok,error}=await updateOrderStatus(supabase,{order:o,status:st.status,sellerId:session.user.id});setStatusBusy(null);
                   if(!ok){showError(error?.code==="22023"&&/^This order is due/.test(error.message||"")?error.message:"Couldn't update the order — please try again");loadOrders();return;}
                   loadOrders();showToast(`Order ${st.status}`);
-                }} style={st.danger?s.btnDanger:i===0?s.btnPrimary:s.btnOutline}>{st.icon&&<span aria-hidden="true" style={{display:"inline-flex"}}><I d={ic[st.icon]} s={14}/></span>}{st.label}</button>)}
+                }} style={{...(st.danger?s.btnDanger:i===0?s.btnPrimary:s.btnOutline),opacity:statusBusy===o.id?0.6:1}}>{st.icon&&<span aria-hidden="true" style={{display:"inline-flex"}}><I d={ic[st.icon]} s={14}/></span>}{st.label}</button>)}
               </div>
               {o.fulfil_date&&o.fulfil_date>todayIn(stateTimezone(profile?.state))&&<div style={{fontSize:12,color:t.mut,marginTop:6}}>You can mark it completed from {fmtDate(o.fulfil_date)}.</div>}
             </div>}
@@ -477,7 +510,7 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
                   if(!ok){showError("Couldn't update the order — please try again");loadOrders();return;}
                   loadOrders();showToast("Refund offered");
                 }} style={s.btnOutline}>Offer Refund</button>
-                <button onClick={()=>setActiveOrder(o)} style={s.btnOutline}><I d={ic.msg} s={14}/>Message Buyer</button>
+                <button onClick={()=>openChat(o)} style={s.btnOutline}><I d={ic.msg} s={14}/>Message Buyer</button>
               </div>
             </div>}
             <div style={{fontSize:10,color:t.mut,marginTop:6}}>{new Date(o.created_at).toLocaleString("en-AU",{day:"numeric",month:"short",year:"numeric",hour:"numeric",minute:"2-digit"})}</div>
@@ -487,11 +520,11 @@ export const Account=()=>{const {bp,handleLogout,loadProfile,loadSellers,mobileH
 
         {/* Messages tab */}
         {acctTab==="messages"&&<>
-          {orders.length===0&&<div style={{textAlign:"center",padding:40,color:t.mut}}><EmptyIcon d={ic.msg}/><div style={{fontWeight:600}}>No conversations yet</div><div style={{fontSize:13,marginTop:4}}>Messages will appear here after you place or receive an order.</div></div>}
+          {ordersError&&retryOrders}{!ordersError&&orders.length===0&&<div style={{textAlign:"center",padding:40,color:t.mut}}><EmptyIcon d={ic.msg}/><div style={{fontWeight:600}}>No conversations yet</div><div style={{fontSize:13,marginTop:4}}>Messages will appear here after you place or receive an order.</div></div>}
           {orders.map(o=>{
             const isBuyer=o.buyer_id===session.user.id;
             const other=isBuyer?o.seller:o.buyer;
-            return<div key={o.id} style={{...s.card,padding:14,marginBottom:8,cursor:"pointer"}} onClick={()=>setActiveOrder(o)}>
+            return<div key={o.id} style={{...s.card,padding:14,marginBottom:8,cursor:"pointer"}} onClick={()=>openChat(o)}>
               <div style={{display:"flex",gap:10,alignItems:"center"}}>
                 <div style={{width:44,height:44,borderRadius:12,background:t.priL,display:"flex",alignItems:"center",justifyContent:"center",fontSize:20,overflow:"hidden",flexShrink:0}}>{other?.shop_image_url?<img src={other.shop_image_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:<Food e={other?.avatar_emoji} lazy/>}</div>
                 <div style={{flex:1,minWidth:0}}>

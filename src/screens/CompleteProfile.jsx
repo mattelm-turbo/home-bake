@@ -37,7 +37,7 @@ export const CompleteProfile=()=>{const {suburbCoords,handleLogout,loadProfile,p
         <button style={{...s.btn(true),minHeight:44,opacity:(ok&&!cpSaving)?1:0.5}} disabled={!ok||cpSaving} onClick={async()=>{setCpSaving(true);
           const coords=await suburbCoords(cpSb,cpSt);
           const{error}=await supabase.from("profiles").update({name:`${cpF} ${cpL}`,first_name:cpF,last_name:cpL,phone:cpPh,address:cpAd.trim()?`${cpAd.trim()}, ${cpSb} ${cpSt}${cpPc.trim()?` ${cpPc.trim()}`:""}`:"",suburb:cpSb,state:cpSt,postcode:cpPc.trim(),handle:"@"+cpF.toLowerCase().replace(/[^a-z0-9]/g,""),lat:coords?.lat||null,lng:coords?.lng||null}).eq("id",session.user.id);
-          if(error){setCpErr("Something went wrong.");setCpSaving(false);return;}await loadProfile(session.user.id);setCpSaving(false);showToast("Profile complete! 🎉");}}>{cpSaving?"Saving...":"Continue"}</button>
+          if(error){setCpErr("Something went wrong.");setCpSaving(false);return;}await loadProfile(session.user.id);setCpSaving(false);showToast("Profile complete!");}}>{cpSaving?"Saving...":"Continue"}</button>
       </div>
       <button style={{background:"none",border:"none",color:t.mut,cursor:"pointer",fontSize:13,display:"block",margin:"12px auto 0",minHeight:44,padding:"0 12px"}} onClick={handleLogout}>Sign out</button>
     </div>{toast&&<Toast toast={toast} z={200}/>}</div>;
