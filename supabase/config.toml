@@ -12,3 +12,10 @@ verify_jwt = true
 
 [functions.admin-account]
 verify_jwt = true
+
+[functions.stripe-tips]
+verify_jwt = true
+
+[functions.stripe-webhook]
+# Stripe has no Supabase token: the function checks Stripe's signature on every request instead.
+verify_jwt = false

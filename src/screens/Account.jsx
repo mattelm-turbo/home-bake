@@ -8,6 +8,7 @@ import { badgeSrc } from "../lib/badges.js";
 import { COMPLETED_PAGE_SIZE, ic, t } from "../theme.js";
 import { ATTRIBUTION } from "../lib/suburbs.js";
 import { SuburbPicker } from "./SuburbPicker.jsx";
+import { TipSheet } from "./TipSheet.jsx";
 import { I, OrderCardSkeleton, Food, EmptyIcon, StatusPill } from "../ui.jsx";
 import { mapsUrl, telUrl } from "../lib/address.js";
 
@@ -58,6 +59,20 @@ export const Account=()=>{const {bp,suburbCoords,handleLogout,loadProfile,loadSe
     const[reviewSubmitting,setReviewSubmitting]=useState(false);
     const[reviewedOrderIds,setReviewedOrderIds]=useState([]);
     const msgEndRef=useRef(null);
+    // Tips (F9): one per order. Row access shows a baker only paid tips.
+    const[tips,setTips]=useState([]);const[tipOrder,setTipOrder]=useState(null);
+    const loadTips=async()=>{const{data}=await supabase.from("tips").select("id,order_id,buyer_id,amount_cents,net_cents,status").in("status",["pending","paid","refunded"]);if(data)setTips(data);return data;};
+    const tipFor=o=>tips.find(x=>x.order_id===o.id&&x.status!=="pending");
+    const canTip=o=>o.buyer_id===session.user.id&&o.status==="completed"&&!!o.seller_id&&!!o.seller?.tips_enabled&&!tipFor(o);
+    // Back from Stripe's page: Stripe tells our server about the payment, usually within seconds.
+    useEffect(()=>{const back=new URLSearchParams(window.location.search).get("tip");let live=true,timer;
+      const check=async left=>{const rows=await loadTips();if(!live||back!=="thanks")return;
+        if(rows?.some(x=>x.status==="pending"&&x.buyer_id===session.user.id)&&left>0)timer=setTimeout(()=>check(left-1),2000);};
+      check(8);
+      if(back){window.history.replaceState(null,"",window.location.pathname);setCompletedOpen(true);showToast(back==="thanks"?"Thanks! Your tip is on its way to your baker.":"No tip was sent.");}
+      return()=>{live=false;clearTimeout(timer);};
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when Account opens.
+    },[]);
 
     // Batch 28-37, item 3: the user's own deletion request (null = none, undefined = loading).
     const[delReq,setDelReq]=useState(undefined);
@@ -91,7 +106,7 @@ export const Account=()=>{const {bp,suburbCoords,handleLogout,loadProfile,loadSe
     };
 
     const loadOrders=async()=>{
-      const{data,error}=await supabase.from("orders").select(`*,order_items(*),contact:order_contacts(*),buyer:profiles!orders_buyer_id_fkey(name,suburb),seller:profiles!orders_seller_id_fkey(name,suburb,avatar_emoji,shop_image_url)`).or(`buyer_id.eq.${session.user.id},seller_id.eq.${session.user.id}`).order("created_at",{ascending:false});
+      const{data,error}=await supabase.from("orders").select(`*,order_items(*),contact:order_contacts(*),buyer:profiles!orders_buyer_id_fkey(name,suburb),seller:profiles!orders_seller_id_fkey(name,suburb,avatar_emoji,shop_image_url,tips_enabled)`).or(`buyer_id.eq.${session.user.id},seller_id.eq.${session.user.id}`).order("created_at",{ascending:false});
       setOrdersError(!!error);if(!error)setOrders(data||[]);
       setOrdersLoading(false);
     };
@@ -152,7 +167,7 @@ export const Account=()=>{const {bp,suburbCoords,handleLogout,loadProfile,loadSe
             <div style={{marginBottom:20}}>
               <div style={{fontSize:13,color:t.mut,marginBottom:8}}>Rating *</div>
               <div style={{display:"flex",gap:8}}>
-                {[1,2,3,4,5].map(n=><button key={n} onClick={()=>setReviewRating(n)} style={{width:48,height:48,borderRadius:12,border:reviewRating>=n?`2px solid #f59e0b`:`1.5px solid ${t.bdr}`,background:reviewRating>=n?"#fef3c7":t.card,fontSize:24,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}>★</button>)}
+                {[1,2,3,4,5].map(n=><button key={n} aria-label={`${n} star${n>1?"s":""}`} aria-pressed={reviewRating===n} onClick={()=>setReviewRating(n)} style={{width:48,height:48,borderRadius:12,border:reviewRating>=n?`2px solid #f59e0b`:`1.5px solid ${t.bdr}`,background:reviewRating>=n?"#fef3c7":t.card,fontSize:24,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}>★</button>)}
               </div>
               {reviewRating>0&&<div style={{fontSize:12,color:t.mut,marginTop:8}}>{["","Terrible","Poor","OK","Good","Excellent!"][reviewRating]}</div>}
             </div>
@@ -169,6 +184,7 @@ export const Account=()=>{const {bp,suburbCoords,handleLogout,loadProfile,loadSe
             setReviewedOrderIds(p=>[...p,reviewingOrder.id]);
             setReviewSubmitting(false);setReviewingOrder(null);setReviewRating(0);setReviewComment("");
             showToast("Review submitted!");
+            if(reviewRating>=4&&canTip(reviewingOrder))setTipOrder(reviewingOrder);
           }}>{reviewSubmitting?"Submitting...":"Submit Review"}</button>
         </div>
       </>;
@@ -343,7 +359,7 @@ export const Account=()=>{const {bp,suburbCoords,handleLogout,loadProfile,loadSe
       {id:"messages",label:`Messages${unreadCount?` (${unreadCount})`:""}`},
     ];
 
-    return<>{mobileHeader}<div style={s.hdr}><span style={s.hdrT}>Account</span></div>
+    return<>{tipOrder&&<TipSheet order={tipOrder} onClose={()=>setTipOrder(null)}/>}{mobileHeader}<div style={s.hdr}><span style={s.hdrT}>Account</span></div>
       <div style={{...s.sec,maxWidth:600,margin:"0 auto"}}>
         {/* Profile card */}
         <div style={s.panel}>
@@ -402,9 +418,11 @@ export const Account=()=>{const {bp,suburbCoords,handleLogout,loadProfile,loadSe
                   <div style={s.price}>{money(o.total)}</div>
                 </div>
                 <div style={{fontSize:12,color:t.mut,margin:"2px 0 6px"}}>{o.order_items?.map(oi=>`${oi.quantity}x ${oi.item_name}`).join(", ")} · <span style={{display:"inline-flex",alignItems:"center",gap:4,verticalAlign:"middle"}}><I d={o.method==="pickup"?ic.bag:ic.truck} s={13}/>{o.method}</span></div>
-                <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:6}}>
+                {tipFor(o)&&<div style={{fontSize:12,fontWeight:600,color:"#166534",margin:"0 0 6px"}}>{tipFor(o).status==="refunded"?`Tip of ${money(tipFor(o).amount_cents/100)} refunded`:bought?`You tipped ${money(tipFor(o).amount_cents/100)}`:`Tip ${money(tipFor(o).amount_cents/100)}${tipFor(o).net_cents!=null?` (${money(tipFor(o).net_cents/100)} after Stripe's fee)`:""}`}</div>}
+                <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:6,flexWrap:"wrap"}}>
                   <span style={{fontSize:11,color:t.mut}}>{new Date(o.created_at).toLocaleDateString("en-AU",{day:"numeric",month:"short",year:"numeric"})}</span>
                   <div style={{display:"flex",gap:6}}>
+                    {canTip(o)&&<button onClick={()=>setTipOrder(o)} aria-label={`Tip ${partyName(o,"seller")}`} style={s.btnOutline}>Tip</button>}
                     {bought&&!reviewedOrderIds.includes(o.id)&&<button onClick={()=>{setReviewingOrder(o);setReviewRating(0);setReviewComment("");}} style={s.btnPrimary}>Review</button>}
                     {bought&&reviewedOrderIds.includes(o.id)&&<span style={s.status("completed")}><I d={ic.check} s={13}/>Reviewed</span>}
                     <button onClick={()=>openChat(o)} style={s.btnOutline}><I d={ic.msg} s={14}/>Message</button>

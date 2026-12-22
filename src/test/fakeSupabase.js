@@ -11,14 +11,14 @@ const FAKE_SUBURBS = decodeSuburbs(SUBURBS_FIXTURE);
 // Mirrors the column grants on dev/live: the browser may read only these profiles columns.
 // Selecting "*" or a private column (email, phone, address...) is a permission error.
 export const PUBLIC_PROFILE_COLUMNS = ["id", "name", "handle", "suburb", "state", "bio", "avatar_emoji", "avatar_url",
-  "delivery", "pickup", "verified", "created_at", "shop_image_url", "lat", "lng", "cuisine", "shop_hidden", "orders_paused",
+  "delivery", "pickup", "verified", "created_at", "shop_image_url", "lat", "lng", "cuisine", "shop_hidden", "orders_paused", "tips_enabled",
   "notice_days", "bake_days", "completed_orders", "delivery_fee", "delivery_radius_km", "delivery_fees", "daily_limit"];
 // Top-level columns of a select string, ignoring embedded relations like menu_items(*).
 const topLevelColumns = sel => (sel || "*").replace(/[\w!]+\([^)]*\)/g, "").split(",").map(c => c.trim()).filter(Boolean);
 
 export function createFakeSupabase(initial = {}) {
   const db = structuredClone({ profiles: [], menu_items: [], gallery_images: [], reviews: [], orders: [],
-    order_items: [], order_contacts: [], messages: [], notification_prefs: [], disputes: [], ...initial });
+    order_items: [], order_contacts: [], messages: [], notification_prefs: [], disputes: [], tips: [], ...initial });
   const calls = [];
   const failing = new Set();
   let session = null;
