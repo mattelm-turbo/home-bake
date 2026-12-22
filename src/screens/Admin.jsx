@@ -12,7 +12,7 @@ import { t } from "../theme.js";
 import { loadSuburbs, matchSuburb } from "../lib/suburbs.js";
 
 const TABS = [["overview", "Overview"], ["accounts", "Accounts"], ["orders", "Orders"], ["moderation", "Moderation"], ["deletions", "Deletions"], ["log", "Log"]];
-const ACCOUNT_CHIPS = [["all", "All"], ["sellers", "Sellers"], ["buyers", "Buyers"], ["suspended", "Suspended"], ["hidden", "Shop hidden"], ["paused", "Paused"], ["verified", "Verified"], ["verified_old", "Verified 12+ months ago"]];
+const ACCOUNT_CHIPS = [["all", "All"], ["sellers", "Sellers"], ["buyers", "Buyers"], ["suspended", "Suspended"], ["hidden", "Shop hidden"], ["paused", "Paused"], ["needs_look", "Needs a look"], ["verified", "Verified"], ["verified_old", "Verified 12+ months ago"]];
 const ORDER_CHIPS = [["open", "Open"], ["stuck", "Stuck"], ["disputed", "Disputed"], ["all", "All"], ["completed", "Completed"], ["cancelled", "Cancelled"]];
 const RED = "#b91c1c";
 const tap = { minHeight: 44 };
@@ -270,6 +270,9 @@ const Badge = ({ kind, children }) => {
   const c = { warn: ["#fef3c7", "#92400e"], bad: ["#fee2e2", "#991b1b"], ok: [t.okBg, "#166534"], info: ["#dbeafe", "#1e40af"], plain: ["#f5f5f4", "#44403c"] }[kind] || ["#f5f5f4", "#44403c"];
   return <span style={{ display: "inline-block", padding: "3px 10px", borderRadius: 20, fontSize: 11, fontWeight: 600, background: c[0], color: c[1], whiteSpace: "nowrap" }}>{children}</span>;
 };
+const reasonText = r => ({ wrong_item: "Wrong item", quality_issue: "Quality issue", damaged: "Damaged", not_received: "Not received", other: "Other" }[r] || r);
+const Waiting = ({ d }) => d.waiting_on ? <>{d.no_reply && <Badge kind="bad">No reply</Badge>}<Badge kind={d.waiting_on === "you" ? "bad" : "plain"}>Waiting on {d.waiting_on}</Badge></> : null;
+const openFor = at => { const h = Math.max(0, Math.floor((Date.now() - new Date(at)) / 3600000)); return h < 48 ? `${h} h` : `${Math.floor(h / 24)} days`; };
 const STATUS_KIND = { pending: "warn", confirmed: "info", ready: "info", completed: "ok", cancelled: "plain", disputed: "bad" };
 const accountStatus = a => a.is_admin ? "Admin" : a.suspended ? "Suspended" : a.deletion_requested_at ? "Deletion requested"
   : a.shop_hidden_by_admin ? "Shop hidden" : a.orders_paused ? "Paused" : a.is_seller ? "Seller" : "Buyer";
@@ -343,6 +346,7 @@ function Overview({ data, sys, onTile }) {
     ["disputes", "Open issues", data.disputes_open],
     ["stuck", "Stuck orders", data.orders_stuck],
     ["paused", "Paused kitchens", data.kitchens_paused],
+    ["needs_look", "Sellers needing a look", data.sellers_needing_look ?? 0],
   ];
   const num = (k, v) => <div style={{ ...s.card, padding: 12 }}><div style={{ fontSize: 12, color: t.mut }}>{k}</div><div style={{ fontSize: 18, fontWeight: 700 }}>{v}</div></div>;
   return <>
@@ -383,11 +387,11 @@ function Accounts({ initialKind, openAccount, version }) {
       <button type="submit" style={{ ...s.btnS(true), ...tap }}>Search</button>
     </form>
     <Chips value={kind} onChange={setKind} options={ACCOUNT_CHIPS} label="Filter accounts" />
-    {list.rows.map(a => <Row key={a.id} onClick={() => openAccount(a.id)} label={`${a.name || "No name"}, ${accountStatus(a)}, open details`}>
+    {list.rows.map(a => <Row key={a.id} onClick={() => openAccount(a.id)} label={`${a.name || "No name"}, ${accountStatus(a)}${a.needs_look ? ", needs a look" : ""}, open details`}>
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontWeight: 600, fontSize: 14, overflowWrap: "anywhere" }}>{a.name || "No name"}</div>
           <div style={{ fontSize: 12, color: t.mut }}>{[a.handle, a.suburb].filter(Boolean).join(" · ")} · joined {fmtDate(a.created_at)}</div></div>
-        {accountBadge(a)}
+        <div style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-end" }}>{accountBadge(a)}{a.needs_look && <Badge kind="warn">Needs a look</Badge>}</div>
       </div>
     </Row>)}
     <ListFooter list={list} />
@@ -432,10 +436,10 @@ function Moderation({ openOrder, ask, version }) {
   const reviews = list.rows;
   return <>
     <H>Open issues ({disputes.length})</H>
-    {disputes.map(d => <Row key={d.id} onClick={() => openOrder(d.order_id)} label={`Issue on order ${shortId(d.order_id)}, open order`}>
-      <div style={{ fontWeight: 600, fontSize: 14 }}>{d.reason}</div>
+    {disputes.map(d => <Row key={d.id} onClick={() => openOrder(d.order_id)} label={`Issue on order ${shortId(d.order_id)}, waiting on ${d.waiting_on || "baker"}, open order`}>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 4 }}><div style={{ fontWeight: 600, fontSize: 14, flex: 1 }}>{reasonText(d.reason)}</div><Waiting d={d} /></div>
       <div style={{ fontSize: 13, overflowWrap: "anywhere" }}>{d.description}</div>
-      <div style={{ fontSize: 12, color: t.mut, marginTop: 4 }}>{d.buyer_name || "Deleted user"} → {d.seller_name || "Deleted user"} · {fmtTime(d.created_at)}</div>
+      <div style={{ fontSize: 12, color: t.mut, marginTop: 4 }}>{d.buyer_name || "Deleted user"} → {d.seller_name || "Deleted user"} · {d.total != null ? `${money(d.total)} · ` : ""}open {openFor(d.created_at)}</div>
     </Row>)}
     {list.state === "ok" && !disputes.length && <Empty>No open issues.</Empty>}
     <H>Recent reviews</H>
@@ -545,6 +549,7 @@ function AccountSheet({ id, onClose, ask, openOrder, showLog, version }) {
         {p.suspended_at && <Badge kind="bad">Suspended {fmtDate(p.suspended_at)}</Badge>}
         {p.admin_hidden_at && <Badge kind="bad">Shop hidden by admin</Badge>}
         {p.orders_paused && <Badge kind="warn">Orders paused</Badge>}
+        {d.needs_look && <Badge kind="warn">Needs a look</Badge>}
         {d.deletion_requested_at && <Badge kind="warn">Deletion requested {fmtDate(d.deletion_requested_at)}</Badge>}
       </div>
       <div style={{ ...s.card, padding: 12 }}>
@@ -567,6 +572,7 @@ function AccountSheet({ id, onClose, ask, openOrder, showLog, version }) {
       {p.is_admin && <div style={{ fontSize: 12, color: t.mut, marginTop: 8 }}>Admin accounts can't be changed from here.</div>}
       <LastAction a={d.last_action_by_you} />
       <button type="button" onClick={() => showLog({ type: "account", id })} style={{ ...s.btnS(false), ...tap, marginTop: 8 }}>See log for this account</button>
+      {d.record && <SellerRecord r={d.record} />}
       {p.is_seller && <><H>Items ({d.items.length})</H>
         {d.items.map(it => <div key={it.id} style={{ ...s.card, padding: 12, marginBottom: 8, display: "flex", alignItems: "center", gap: 8 }}>
           <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 14, fontWeight: 600, overflowWrap: "anywhere" }}>{it.name}</div><div style={{ fontSize: 12, color: t.mut }}>{it.category} · {money(it.price)}{it.admin_hidden_at ? " · Hidden by admin" : ""}</div></div>
@@ -588,6 +594,25 @@ function AccountSheet({ id, onClose, ask, openOrder, showLog, version }) {
       {!d.reviews.length && <Empty>No reviews.</Empty>}
     </>}
   </Sheet>;
+}
+
+// Counted on the server from orders and issues. Admin only.
+function SellerRecord({ r }) {
+  const { s } = useContext(AppCtx);
+  const cell = { padding: "8px 4px", textAlign: "right", fontSize: 14, fontWeight: 600, verticalAlign: "top" };
+  const rows = [
+    ["Orders received", x => x.orders],
+    ["Completed", x => x.completed],
+    ["Reported problems", x => x.problem_pct != null && x.problems > 0 ? `${x.problems} (${Number(x.problem_pct)}%)` : x.problems],
+    ["Cancelled by the baker", x => x.cancelled_by_baker],
+    ["Never marked completed", x => x.never_completed],
+    ["Average reply to a problem", x => x.avg_reply_hours != null ? `${Number(x.avg_reply_hours)} h` : "—"],
+  ];
+  return <><H>Seller record</H>
+    <div style={{ ...s.card, padding: 12 }}><table style={{ width: "100%", borderCollapse: "collapse" }}>
+      <thead><tr><td /><th scope="col" style={{ ...cell, fontSize: 12, color: t.mut }}>90 days</th><th scope="col" style={{ ...cell, fontSize: 12, color: t.mut }}>All time</th></tr></thead>
+      <tbody>{rows.map(([k, v]) => <tr key={k} style={{ borderTop: `1px solid ${t.bdr}` }}><th scope="row" style={{ padding: "8px 4px", textAlign: "left", fontSize: 13, fontWeight: 400 }}>{k}</th><td style={cell}>{v(r.d90)}</td><td style={cell}>{v(r.all)}</td></tr>)}</tbody>
+    </table></div></>;
 }
 
 function OrderSheet({ id, onClose, ask, openAccount, showLog, version }) {
@@ -627,8 +652,14 @@ function OrderSheet({ id, onClose, ask, openAccount, showLog, version }) {
       {person("Seller", d.seller)}{person("Buyer", d.buyer)}
       <H>Items</H>
       <div style={{ ...s.card, padding: 12 }}>{d.items.map((i, n) => <Line key={n} k={`${i.qty}×`} v={`${i.name} · ${money(i.unit_price)}`} />)}</div>
-      {d.dispute && <><H>Issue</H><div style={{ ...s.card, padding: 12 }}>
-        <Line k="Reason" v={d.dispute.reason} /><Line k="Details" v={label(d.dispute.description)} /><Line k="Status" v={`${d.dispute.status}${d.dispute.resolution ? ` (${d.dispute.resolution})` : ""}`} /><Line k="Raised" v={fmtTime(d.dispute.created_at)} /></div></>}
+      {d.dispute && <><H>Issue</H>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8 }}><Waiting d={d.dispute} /></div>
+        <div style={{ ...s.card, padding: 12 }}>
+        <Line k="Reason" v={reasonText(d.dispute.reason)} /><Line k="Details" v={label(d.dispute.description)} /><Line k="Status" v={`${d.dispute.status}${d.dispute.resolution ? ` (${d.dispute.resolution})` : ""}`} /><Line k="Raised" v={fmtTime(d.dispute.created_at)} /></div>
+        {d.dispute.messages && <><H>Messages since the report</H><div style={{ ...s.card, padding: 12 }}>
+          {d.dispute.messages.map((m, n) => <div key={n} style={{ padding: "6px 0", borderTop: n ? `1px solid ${t.bdr}` : "none" }}>
+            <div style={{ fontSize: 12, color: t.mut }}><b style={{ color: t.txt }}>{m.from}</b> · {fmtTime(m.at)}</div><div style={{ fontSize: 14, overflowWrap: "anywhere" }}>{m.body}</div></div>)}
+          {!d.dispute.messages.length && <div style={{ fontSize: 13, color: t.mut }}>No messages yet.</div>}</div></>}</>}
       <H>Timeline</H>
       <div style={{ ...s.card, padding: 12 }}>
         <Line k={fmtTime(o.created_at)} v="Order placed" />
@@ -688,7 +719,7 @@ export default function Admin() {
   if (!ready) return <Gate onReady={onReady} onDenied={leave} />;
 
   const go = (k, f = {}) => { setAdminTab(k); setFilter(f); };
-  const onTile = k => k === "deletions" ? go("deletions") : k === "disputes" ? go("moderation") : k === "stuck" ? go("orders", { status: "stuck" }) : go("accounts", { kind: "paused" });
+  const onTile = k => k === "deletions" ? go("deletions") : k === "disputes" ? go("moderation") : k === "stuck" ? go("orders", { status: "stuck" }) : go("accounts", { kind: k });
   const badge = { deletions: overview?.deletions_pending, moderation: overview?.disputes_open };
 
   function done(c, reason, res) {
