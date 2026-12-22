@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { t } from "./theme.js";
+import { ic, t } from "./theme.js";
+import { foodIcon } from "./lib/food.js";
 
 // Small shared components used by App and the screens (item 16).
-export const I = ({ d, s = 20, c = "currentColor" }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={d}/></svg>;
+export const I = ({ d, s = 20, c = "currentColor" }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d={d}/></svg>;
 export const Stars=({r,interactive=false,onSelect=null})=>{
   if(interactive)return<span style={{fontSize:24,cursor:"pointer"}}>{[1,2,3,4,5].map(n=><span key={n} onClick={()=>onSelect&&onSelect(n)} style={{color:n<=r?"#f59e0b":"#d1d5db",marginRight:2}}>★</span>)}</span>;
   if(!r)return<span style={{color:t.mut,fontSize:13}}>No reviews yet</span>;
@@ -50,3 +51,19 @@ export function ChipRow({ children, pad = 0, style = {} }) {
 
 // Allergens as one plain line: "Contains: gluten, eggs, dairy" (food-safety info: always visible, read in full by screen readers).
 export const Contains = ({ list, style = {} }) => <p style={{ fontSize: 13, color: t.txt, lineHeight: 1.45, margin: 0, ...style }}><strong>Contains:</strong> {list.map(a => a.toLowerCase()).join(", ")}</p>;
+
+// Pickup / Delivery pill: neutral, with a line icon instead of an emoji (Luxe look block 1).
+export const MethodPill = ({ kind, children, s }) => <span style={s.pill}><I d={kind === "pickup" ? ic.bag : ic.truck} s={14} c="currentColor"/>{children}</span>;
+
+// Food icon for a stored emoji. Decorative by default (the item or shop name sits next to it).
+export const Food = ({ e, size = "62%", alt = "", lazy = false }) => <img src={foodIcon(e)} width={64} height={64} alt={alt} loading={lazy ? "lazy" : undefined} decoding="async" style={{ width: size, height: size, display: "block" }}/>;
+
+// Photo or warm placeholder tile with the food icon (Luxe block 2). Decorative: alt="".
+export const Cover=({src,emoji,ratio="16 / 9",height,radius=0,iconSize=56})=><div style={{position:"relative",width:"100%",aspectRatio:height?undefined:ratio,height,background:"#f3e8d6",borderRadius:radius,overflow:"hidden",display:"flex",alignItems:"center",justifyContent:"center"}}>
+  {src?<img src={src} alt="" width={640} height={360} loading="lazy" decoding="async" style={{position:"absolute",inset:0,width:"100%",height:"100%",objectFit:"cover"}}/>:<Food e={emoji} size={iconSize}/>}</div>;
+
+// Luxe Block 4: empty-state icon on the warm tile.
+export const EmptyIcon=({d})=><div aria-hidden="true" style={{width:64,height:64,borderRadius:18,background:"#f3e8d6",display:"flex",alignItems:"center",justifyContent:"center",margin:"0 auto 10px",color:"#57534e"}}><I d={d} s={28}/></div>;
+// Luxe Block 4: one status pill, sentence case. Ready reads "Out for delivery" on delivery orders.
+const STATUS_LABEL={pending:"Pending",confirmed:"Confirmed",completed:"Completed",cancelled:"Cancelled",disputed:"Disputed"};
+export const StatusPill=({o,s})=><span style={s.status(o.status)}>{o.status==="disputed"&&<I d={ic.alert} s={13}/>}{o.status==="ready"?(o.method==="delivery"?"Out for delivery":"Ready"):(STATUS_LABEL[o.status]||o.status)}</span>;

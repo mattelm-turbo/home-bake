@@ -12,7 +12,8 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@fontsource/playfair-display": "^5.2.8",
+    "@fontsource/inter": "^5.3.2",
+    "@fontsource/playfair-display": "^5.3.1",
     "@supabase/supabase-js": "^2.101.1",
     "react": "^19.2.4",
     "react-dom": "^19.2.4"

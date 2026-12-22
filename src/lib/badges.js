@@ -29,3 +29,22 @@ export const tierCardStyle = tier => {
   if (tier.key === "diamond") return { ...metallic("#bae6fd,#3b82f6 35%,#8b5cf6 65%,#bae6fd"), boxShadow: "0 0 0 3px #ede9fe" };
   return { border: `2px solid ${tier.border}` };
 };
+
+// Luxe block 2 (owner, 18 Dec): soft line-icon badge art (24 viewBox, stroke 1.75, no fill).
+const MEDAL = "M8.2 2.5h7.6L13 9.2M12 9.2 9.6 2.5M12 22a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM12 12.6l1 2 2.2.3-1.6 1.5.4 2.2-2-1-2 1 .4-2.2-1.6-1.5 2.2-.3z";
+const GEM = "M6 3h12l4 6-10 12L2 9zM2 9h20M12 21 8.5 9 12 3l3.5 6z";
+const CHECK = "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM8 12.5l2.7 2.7L16.5 9.5";
+export const BADGE_ICON = {
+  bronze: { d: MEDAL, c: "#b45309" }, silver: { d: MEDAL, c: "#64748b" }, gold: { d: MEDAL, c: "#b8860b" },
+  diamond: { d: GEM, c: "#6366f1" }, verified: { d: CHECK, c: "#2563eb" },
+};
+
+// Browse card ring (block 2): Bronze none; Silver a 1.5px inset outline; Gold and Diamond a thinner metallic gradient.
+const thinMetal = stops => ({ border: "1.5px solid transparent",
+  background: `linear-gradient(${t.card},${t.card}) padding-box, linear-gradient(135deg,${stops}) border-box` });
+export const tierRing = tier => {
+  if (!tier || tier.key === "bronze") return {};
+  if (tier.key === "silver") return { outline: "1.5px solid #94a3b8", outlineOffset: "-1.5px" };
+  if (tier.key === "gold") return thinMetal("#fde68a,#b8860b 50%,#fde68a");
+  return thinMetal("#bae6fd,#3b82f6 35%,#8b5cf6 65%,#bae6fd");
+};

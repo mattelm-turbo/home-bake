@@ -45,13 +45,13 @@ export const inRange = (k, place) => bandFor(k, kmTo(k, place)) != null;
 // "Delivery $6.00 · within 10 km" / "Free delivery · within 10 km" for a buyer whose place is
 // known; "Delivery from $4.00 · within 20 km" when prices differ and it isn't. Or out of range.
 export function deliveryBadge(k, place, money) {
-  if (!inRange(k, place)) return { out: true, text: `🚗 Doesn't deliver to ${place.name}` };
+  if (!inRange(k, place)) return { out: true, text: `Doesn't deliver to ${place.name}` };
   const bands = bandsOf(k), within = `within ${radiusOf(k)} km`;
   const known = kmTo(k, place) != null;
   const fee = known ? feeOf(k, place) : Math.min(...bands.map(b => b.fee));
   const varies = !known && bands.some(b => b.fee !== fee);
-  if (fee === 0 && !varies) return { out: false, text: `🚗 Free delivery · ${within}` };
-  return { out: false, text: `🚗 ${varies ? (fee === 0 ? "Free delivery nearby" : `Delivery from ${money(fee)}`) : `Delivery ${money(fee)}`} · ${within}` };
+  if (fee === 0 && !varies) return { out: false, text: `Free delivery · ${within}` };
+  return { out: false, text: `${varies ? (fee === 0 ? "Free delivery nearby" : `Delivery from ${money(fee)}`) : `Delivery ${money(fee)}`} · ${within}` };
 }
 
 export const outOfRangeMessage = (k, place) =>
