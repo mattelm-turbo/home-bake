@@ -45,7 +45,7 @@ export function AddressPicker({ label, placeholder = "Start typing your address"
     if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true); setActive(a => Math.min(results.length - 1, a + 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setActive(a => Math.max(0, a - 1)); }
     else if (e.key === "Enter") { e.preventDefault(); if (open && results.length) pick(results[Math.max(0, active)]); else ref.current?.blur(); }
-    else if (e.key === "Escape") { setOpen(false); setActive(-1); }
+    else if (e.key === "Escape") { if (open) e.preventDefault(); setOpen(false); setActive(-1); }
   };
   const showList = open && results.length > 0;
   return <div style={{ position: "relative" }}>

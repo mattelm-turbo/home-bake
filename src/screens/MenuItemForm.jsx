@@ -13,7 +13,7 @@ export const MenuItemForm=({mf,setMf,s:_s,keepUrl=null})=>{const {session,showEr
     const[uploadingItemPhoto,setUploadingItemPhoto]=useState(false);
     const handleItemPhoto=async(e)=>{
       const file=e.target.files?.[0];if(!file)return;
-      if(file.size>5*1024*1024){showError("Image must be under 5MB");return;}
+      if(file.size>20*1024*1024){showError("Image must be under 20MB");return;}
       setUploadingItemPhoto(true);
       // Security U-1/U-4: re-encode (drops EXIF/GPS); extension from the new type.
       let clean;try{clean=await cleanPhoto(file);}catch(err){showError(err.message||UNSUPPORTED_PHOTO);setUploadingItemPhoto(false);if(photoRef.current)photoRef.current.value="";return;}
@@ -45,6 +45,6 @@ export const MenuItemForm=({mf,setMf,s:_s,keepUrl=null})=>{const {session,showEr
       <input ref={photoRef} type="file" accept="image/*" aria-labelledby="item-photo-label" tabIndex={-1} style={{display:"none"}} onChange={handleItemPhoto}/>
       <div id="item-photo-hint" style={{fontSize:13,color:"#57534e",marginTop:6,lineHeight:1.4}}>Items with a photo stand out. No photo? We'll show the food icon.</div>
     </div>
-    <div style={{marginBottom:12}}><label style={{fontSize:13,fontWeight:600,display:"block",marginBottom:6}}>Allergens</label><div style={{display:"flex",gap:6,flexWrap:"wrap"}}>{ALLERGENS.map(a=>{const on=mf.allergens.includes(a);return<button key={a} onClick={()=>setMf(p=>({...p,allergens:on?p.allergens.filter(x=>x!==a):[...p.allergens,a]}))} style={{padding:"5px 12px",borderRadius:20,fontSize:12,fontWeight:500,border:"none",cursor:"pointer",background:on?"#fef3c7":t.bg,color:on?"#92400e":t.mut}}>{on?"⚠ ":""}{a}</button>;})}</div></div>
+    <div style={{marginBottom:12}}><label style={{fontSize:13,fontWeight:600,display:"block",marginBottom:6}}>Allergens</label><div style={{display:"flex",gap:6,flexWrap:"wrap"}}>{ALLERGENS.map(a=>{const on=mf.allergens.includes(a);return<button key={a} type="button" aria-pressed={on} onClick={()=>setMf(p=>({...p,allergens:on?p.allergens.filter(x=>x!==a):[...p.allergens,a]}))} style={{padding:"5px 12px",borderRadius:20,fontSize:12,fontWeight:500,border:"none",cursor:"pointer",display:"inline-flex",alignItems:"center",gap:4,background:on?"#fef3c7":t.bg,color:on?"#92400e":t.mut}}>{on&&<I d={ic.alert} s={14} c="currentColor"/>}{a}</button>;})}</div></div>
   </>;
   };

@@ -28,7 +28,7 @@ export const OrderCardSkeleton=()=><div style={{background:t.card,borderRadius:t
 // Toast banner. Errors are red with a warning icon and announced to screen readers.
 export function Toast({ toast, z }) {
   const err = toast.kind === "error";
-  return <div role={err ? "alert" : "status"} style={{position:"fixed",bottom:"calc(88px + env(safe-area-inset-bottom, 0px))",left:"50%",transform:"translateX(-50%)",background:err?t.no:"#15803d",color:"#fff",padding:"10px 24px",borderRadius:24,fontSize:13,fontWeight:600,zIndex:z,maxWidth:"calc(100vw - 32px)",textAlign:"center",boxShadow:t.shLg}}>{err?"⚠️":"✓"} {toast.msg}</div>;
+  return <div role={err ? "alert" : "status"} style={{position:"fixed",bottom:"calc(88px + env(safe-area-inset-bottom, 0px))",left:"50%",transform:"translateX(-50%)",background:err?t.no:"#15803d",color:"#fff",padding:"10px 24px",borderRadius:24,fontSize:13,fontWeight:600,zIndex:z,maxWidth:"calc(100vw - 32px)",textAlign:"center",boxShadow:t.shLg}}>{err&&<span style={{display:"inline-block",verticalAlign:"-3px",marginRight:6}}><I d={ic.alert} s={16} c="currentColor"/></span>}{err?"":"✓ "}{toast.msg}</div>;
 }
 
 // Horizontally scrolling chip row with a soft right-edge fade while more chips are off-screen (Product, 18 Dec).
@@ -50,7 +50,8 @@ export function ChipRow({ children, pad = 0, style = {} }) {
 }
 
 // Allergens as one plain line: "Contains: gluten, eggs, dairy" (food-safety info: always visible, read in full by screen readers).
-export const Contains = ({ list, style = {} }) => <p style={{ fontSize: 13, color: t.txt, lineHeight: 1.45, margin: 0, ...style }}><strong>Contains:</strong> {list.map(a => a.toLowerCase()).join(", ")}</p>;
+// An item with none listed says so: a blank would read as "allergen free" (Product P1, 22 Dec).
+export const Contains = ({ list, style = {} }) => <p style={{ fontSize: 13, color: t.txt, lineHeight: 1.45, margin: 0, ...style }}>{list?.length > 0 ? <><strong>Contains:</strong> {list.map(a => a.toLowerCase()).join(", ")}</> : <><strong>Allergens:</strong> none listed. Ask the baker.</>}</p>;
 
 // Pickup / Delivery pill: neutral, with a line icon instead of an emoji (Luxe look block 1).
 export const MethodPill = ({ kind, children, s }) => <span style={s.pill}><I d={kind === "pickup" ? ic.bag : ic.truck} s={14} c="currentColor"/>{children}</span>;
@@ -62,8 +63,8 @@ export const Food = ({ e, size = "62%", alt = "", lazy = false }) => <img src={f
 export const Cover=({src,emoji,ratio="16 / 9",height,radius=0,iconSize=56})=><div style={{position:"relative",width:"100%",aspectRatio:height?undefined:ratio,height,background:"#f3e8d6",borderRadius:radius,overflow:"hidden",display:"flex",alignItems:"center",justifyContent:"center"}}>
   {src?<img src={src} alt="" width={640} height={360} loading="lazy" decoding="async" style={{position:"absolute",inset:0,width:"100%",height:"100%",objectFit:"cover"}}/>:<Food e={emoji} size={iconSize}/>}</div>;
 
-// Luxe Block 4: empty-state icon on the warm tile.
-export const EmptyIcon=({d})=><div aria-hidden="true" style={{width:64,height:64,borderRadius:18,background:"#f3e8d6",display:"flex",alignItems:"center",justifyContent:"center",margin:"0 auto 10px",color:"#57534e"}}><I d={d} s={28}/></div>;
+// Luxe Block 4: icon on the warm tile for empty, loading and confirmation screens. No `d` = the cake slice.
+export const EmptyIcon=({d})=><div aria-hidden="true" style={{width:64,height:64,borderRadius:18,background:"#f3e8d6",display:"flex",alignItems:"center",justifyContent:"center",margin:"0 auto 10px",color:"#57534e"}}>{d?<I d={d} s={28}/>:<Food e="🍰"/>}</div>;
 // Luxe Block 4: one status pill, sentence case. Ready reads "Out for delivery" on delivery orders.
 const STATUS_LABEL={pending:"Pending",confirmed:"Confirmed",completed:"Completed",cancelled:"Cancelled",disputed:"Disputed"};
 export const StatusPill=({o,s})=><span style={s.status(o.status)}>{o.status==="disputed"&&<I d={ic.alert} s={13}/>}{o.status==="ready"?(o.method==="delivery"?"Out for delivery":"Ready"):(STATUS_LABEL[o.status]||o.status)}</span>;

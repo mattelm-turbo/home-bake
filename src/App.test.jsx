@@ -1455,13 +1455,13 @@ describe("accessibility batch (A-series)", () => {
     expect(sw.checked).toBe(!before);
   }, 20000);
 
-  test("State is a labelled select and the back button has a name", async () => {
+  test("Suburb is a labelled picker and the back button has a name", async () => {
     const u = await renderSignedIn();
     await u.click(screen.getAllByRole("button", { name: /Account/ })[0]);
     await u.click(await screen.findByRole("button", { name: /Settings/ }));
     await u.click(screen.getByRole("button", { name: "Back" })); // the named back button works
     await u.click(await screen.findByRole("button", { name: /^\s*Profile$/ }));
-    expect((await screen.findByLabelText("State")).tagName).toBe("SELECT");
+    expect((await screen.findByLabelText("Suburb *")).getAttribute("role")).toBe("combobox");
   }, 20000);
 });
 
@@ -1892,7 +1892,7 @@ describe("suburb search (built-in list)", () => {
 });
 
 describe("tier reached (tiers spec C12-C14)", () => {
-  const TIER_MSG = "🎉 You've reached Silver baker: 10 completed orders. Your Silver badge now shows on your shop and on Browse. Thanks for baking with HomeBaked!";
+  const TIER_MSG = "You've reached Silver baker: 10 completed orders. Your Silver badge now shows on your shop and on Browse. Thanks for baking with HomeBaked!";
   test("the HomeBaked message shows on Account with the medal, and opening it marks it read", async () => {
     seed({ messages: [{ id: "m-tier", order_id: null, sender_id: null, receiver_id: buyer.id, body: TIER_MSG, from_admin: true, read: false, created_at: "2026-12-14T05:00:00Z" }] });
     const u = await renderSignedIn();

@@ -36,7 +36,7 @@ insert into t_checks select 'completing stamps completed_at', completed_at is no
 -- C. Bronze is announced once: message + toast.
 insert into t_checks select 'reaching Bronze posts one HomeBaked message', pg_temp.msgs() = 1
   and exists (select 1 from public.messages where receiver_id = '7e000000-0000-4000-8000-00000000000a' and from_admin
-              and body = '🎉 You''ve reached Bronze baker: 1 completed order. Your Bronze badge now shows on your shop and on Browse. Thanks for baking with HomeBaked!');
+              and body = 'You''ve reached Bronze baker: 1 completed order. Your Bronze badge now shows on your shop and on Browse. Thanks for baking with HomeBaked!');
 select pg_temp.as_user('7e000000-0000-4000-8000-00000000000a');
 set local role authenticated;
 insert into t_checks select 'the seller can read the HomeBaked message', count(*) = 1 from public.messages where order_id is null and from_admin;
@@ -62,7 +62,7 @@ insert into t_checks select 'the same buyer on another day counts', pg_temp.n() 
 insert into public.orders (buyer_id, seller_id, method, delivery_address, notes, status, total, completed_at)
 select null, '7e000000-0000-4000-8000-00000000000a', 'pickup', '', '', 'completed', 3, now() from generate_series(1, 7);
 insert into t_checks select 'Silver at 10, announced once', pg_temp.n() = 10 and pg_temp.msgs() = 2
-  and exists (select 1 from public.messages where receiver_id = '7e000000-0000-4000-8000-00000000000a' and body like '🎉 You''ve reached Silver baker: 10 completed orders.%');
+  and exists (select 1 from public.messages where receiver_id = '7e000000-0000-4000-8000-00000000000a' and body like 'You''ve reached Silver baker: 10 completed orders.%');
 insert into t_checks select 'tier_notified and toast are Silver', tier_notified = 2 and tier_toast = 2 from public.profiles where id = '7e000000-0000-4000-8000-00000000000a';
 
 -- Tiers never drop.
