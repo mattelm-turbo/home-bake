@@ -222,16 +222,18 @@ export function createFakeSupabase(initial = {}) {
     o.status = status;
     return { data: { order_id, status }, error: null };
   }
-  function reportIssue({ order_id, reason, description }) {
+  function reportIssue({ order_id, reason, description, photos = [] }) {
     const o = db.orders.find(r => r.id === order_id);
     if (!session) return rpcErr("28000", "sign in required");
     if (!o) return rpcErr("P0002", "order not found");
     if (o.buyer_id !== session.user.id) return rpcErr("42501", "only the buyer can report an issue with this order");
-    if (!["pending", "confirmed", "ready"].includes(o.status)) return rpcErr("22023", `an issue can't be reported on a ${o.status} order`);
+    const done = o.status === "completed";
+    if (done && !(new Date(o.report_deadline || 0) > Date.now())) return rpcErr("22023", "The time to report a problem has ended. Message the baker.");
+    if (!done && !["pending", "confirmed", "ready"].includes(o.status)) return rpcErr("22023", `an issue can't be reported on a ${o.status} order`);
     if (!(description || "").trim()) return rpcErr("22023", "please describe the issue (up to 2000 characters)");
-    const d = { id: `id-${nextId++}`, order_id, buyer_id: o.buyer_id, seller_id: o.seller_id, reason, description: description.trim(), status: "open", created_at: new Date().toISOString() };
+    const d = { id: `id-${nextId++}`, order_id, buyer_id: o.buyer_id, seller_id: o.seller_id, reason, description: description.trim(), photos, status: "open", created_at: new Date().toISOString() };
     db.disputes.push(d);
-    o.status = "disputed";
+    if (!done) o.status = "disputed";
     return { data: { order_id, dispute_id: d.id, status: "disputed" }, error: null };
   }
   function resolveDispute({ order_id, outcome }) {
@@ -239,8 +241,10 @@ export function createFakeSupabase(initial = {}) {
     if (!session) return rpcErr("28000", "sign in required");
     if (!o) return rpcErr("P0002", "order not found");
     if (o.seller_id !== session.user.id) return rpcErr("42501", "only the seller can resolve this issue");
-    if (o.status !== "disputed") return rpcErr("22023", "this order has no open issue");
-    const how = { resolved: ["completed", "resolved_by_seller"], refund: ["cancelled", "refund_offered"] }[outcome];
+    // 20261223000400: a report on a completed order leaves it completed.
+    const late = o.status === "completed" && db.disputes.some(d => d.order_id === order_id && d.status === "open");
+    if (o.status !== "disputed" && !late) return rpcErr("22023", "this order has no open issue");
+    const how = { resolved: ["completed", "resolved_by_seller"], refund: [late ? "completed" : "cancelled", "refund_offered"] }[outcome];
     if (!how) return rpcErr("22023", "outcome must be resolved or refund");
     db.disputes.filter(d => d.order_id === order_id && d.status === "open").forEach(d => Object.assign(d, { status: "resolved", resolution: how[1], resolved_at: new Date().toISOString() }));
     o.status = how[0];
@@ -346,7 +350,7 @@ export function createFakeSupabase(initial = {}) {
       },
     },
     functions: { invoke: vi.fn(async () => ({ data: {}, error: null })) },
-    storage: { from: () => ({ upload: async () => ({ error: null }), getPublicUrl: p => ({ data: { publicUrl: `https://cdn.test/${p}` } }), remove: async () => ({}) }), createBucket: async () => ({}) },
+    storage: { from: () => ({ upload: vi.fn(async () => ({ error: null })), createSignedUrls: async ps => ({ data: ps.map(p => ({ path: p, signedUrl: `https://signed.test/${p}`, error: null })), error: null }), getPublicUrl: p => ({ data: { publicUrl: `https://cdn.test/${p}` } }), remove: async () => ({}) }), createBucket: async () => ({}) },
   };
 
   return {

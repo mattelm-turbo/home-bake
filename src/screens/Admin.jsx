@@ -4,6 +4,7 @@
 // function that checks is_admin() (a listed admin signed in with an authenticator code).
 // Security R11/R12: entering needs the MFA step-up; the screen renders only after
 // is_admin() is true; user text is shown as plain React text.
+import { IssuePhotos } from "./IssuePhotos.jsx";
 import { fulfilLine } from "../lib/timing.js";
 import { useCallback, useContext, useEffect, useState } from "react";
 import { AppCtx } from "../appContext.js";
@@ -655,7 +656,7 @@ function OrderSheet({ id, onClose, ask, openAccount, showLog, version }) {
       {d.dispute && <><H>Issue</H>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8 }}><Waiting d={d.dispute} /></div>
         <div style={{ ...s.card, padding: 12 }}>
-        <Line k="Reason" v={reasonText(d.dispute.reason)} /><Line k="Details" v={label(d.dispute.description)} /><Line k="Status" v={`${d.dispute.status}${d.dispute.resolution ? ` (${d.dispute.resolution})` : ""}`} /><Line k="Raised" v={fmtTime(d.dispute.created_at)} /></div>
+        <Line k="Reason" v={reasonText(d.dispute.reason)} /><Line k="Details" v={label(d.dispute.description)} /><IssuePhotos paths={d.dispute.photos} /><Line k="Status" v={`${d.dispute.status}${d.dispute.resolution ? ` (${d.dispute.resolution})` : ""}`} /><Line k="Raised" v={fmtTime(d.dispute.created_at)} /></div>
         {d.dispute.messages && <><H>Messages since the report</H><div style={{ ...s.card, padding: 12 }}>
           {d.dispute.messages.map((m, n) => <div key={n} style={{ padding: "6px 0", borderTop: n ? `1px solid ${t.bdr}` : "none" }}>
             <div style={{ fontSize: 12, color: t.mut }}><b style={{ color: t.txt }}>{m.from}</b> · {fmtTime(m.at)}</div><div style={{ fontSize: 14, overflowWrap: "anywhere" }}>{m.body}</div></div>)}

@@ -55,6 +55,7 @@ const impl: Admin = {
       }
     }
     for (const { bucket, folder } of FOLDERS) await walk(bucket, folder(userId));
+    for (const path of check(await admin.rpc("issue_photos_of", { person: userId })) as string[] || []) out.push({ bucket: "issue-photos", path });
     const icons = check(await admin.storage.from("shop-images").list("shop-icons", { limit: 100, search: userId })) as { name: string; id: string | null }[];
     for (const it of icons || []) if (it.id && it.name.startsWith(userId + ".")) out.push({ bucket: "shop-images", path: `shop-icons/${it.name}` });
     return out;

@@ -3,6 +3,7 @@
 // (toasts, reloading lists) stay in App.jsx.
 import { notify } from "./email.js";
 import { PLATFORM_FEE, feeOf } from "./delivery.js";
+import { removeIssuePhotos, uploadIssuePhotos } from "./issues.js";
 
 // The fee every kitchen starts with; each kitchen can set its own (delivery.js).
 export const DELIVERY_FEE = PLATFORM_FEE;
@@ -147,12 +148,17 @@ const REASON_LABELS = { wrong_item: "wrong item received", quality_issue: "quali
 // Buyer reports an issue. The report_issue database function records the dispute and
 // marks the order disputed in one transaction; then the seller gets a chat message and
 // the dispute email. If it fails, nothing is sent and the buyer can try again.
-export async function reportIssue(supabase, { order, buyerId, reason, description }) {
+export async function reportIssue(supabase, { order, buyerId, reason, description, photos = [] }) {
   const text = description.trim();
-  const { error } = await supabase.rpc("report_issue", { order_id: order.id, reason, description: text });
+  let paths = [];
+  try { paths = await uploadIssuePhotos(supabase, { orderId: order.id, userId: buyerId, blobs: photos }); }
+  catch (error) { console.error("Uploading the photos failed:", error); return { ok: false, error, message: "Couldn't upload your photos — please try again" }; }
+  const { error } = await supabase.rpc("report_issue", { order_id: order.id, reason, description: text, ...(paths.length ? { photos: paths } : {}) });
   if (error) {
+    await removeIssuePhotos(supabase, paths);
     console.error("Reporting the issue failed:", error);
-    return { ok: false, error };
+    // 22023 and 54000 carry messages written for people.
+    return { ok: false, error, message: ["22023", "54000"].includes(error.code) ? error.message : null };
   }
   const { error: msgErr } = await supabase.from("messages").insert({ order_id: order.id, sender_id: buyerId, receiver_id: order.seller_id,
     body: `Issue reported: ${REASON_LABELS[reason] || "an issue"}. "${text.slice(0, 200)}". Please respond to resolve this.` });

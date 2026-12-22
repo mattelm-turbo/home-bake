@@ -9,6 +9,8 @@ import { COMPLETED_PAGE_SIZE, ic, t } from "../theme.js";
 import { ATTRIBUTION } from "../lib/suburbs.js";
 import { SuburbPicker } from "./SuburbPicker.jsx";
 import { TipSheet } from "./TipSheet.jsx";
+import { IssuePhotoPicker, IssuePhotos } from "./IssuePhotos.jsx";
+import { fmtDeadline, reportWindow } from "../lib/issues.js";
 import { I, OrderCardSkeleton, Food, EmptyIcon, StatusPill } from "../ui.jsx";
 import { mapsUrl, telUrl } from "../lib/address.js";
 
@@ -51,6 +53,11 @@ export const Account=()=>{const {bp,suburbCoords,handleLogout,loadProfile,loadSe
     const[disputeReason,setDisputeReason]=useState("");
     const[disputeDesc,setDisputeDesc]=useState("");
     const[disputeSubmitting,setDisputeSubmitting]=useState(false);
+    const[disputePhotos,setDisputePhotos]=useState([]);
+    const closeReport=()=>{disputePhotos.forEach(p=>URL.revokeObjectURL(p.url));setDisputePhotos([]);setReportingOrder(null);setDisputeReason("");setDisputeDesc("");};
+    // Reports still open, by order. Row access shows people only their own.
+    const[openIssues,setOpenIssues]=useState({});
+    const loadIssues=async()=>{const{data}=await supabase.from("disputes").select("order_id,reason,description,photos,created_at").eq("status","open");if(data)setOpenIssues(Object.fromEntries(data.map(d=>[d.order_id,d])));};
     const[notifPrefs,setNotifPrefs]=useState(null);
     const[notifSaving,setNotifSaving]=useState(false);
     const[reviewingOrder,setReviewingOrder]=useState(null);
@@ -106,7 +113,8 @@ export const Account=()=>{const {bp,suburbCoords,handleLogout,loadProfile,loadSe
     };
 
     const loadOrders=async()=>{
-      const{data,error}=await supabase.from("orders").select(`*,order_items(*),contact:order_contacts(*),buyer:profiles!orders_buyer_id_fkey(name,suburb),seller:profiles!orders_seller_id_fkey(name,suburb,avatar_emoji,shop_image_url,tips_enabled)`).or(`buyer_id.eq.${session.user.id},seller_id.eq.${session.user.id}`).order("created_at",{ascending:false});
+      loadIssues();
+      const{data,error}=await supabase.from("orders").select(`*,report_deadline,order_items(*),contact:order_contacts(*),buyer:profiles!orders_buyer_id_fkey(name,suburb),seller:profiles!orders_seller_id_fkey(name,suburb,avatar_emoji,shop_image_url,tips_enabled)`).or(`buyer_id.eq.${session.user.id},seller_id.eq.${session.user.id}`).order("created_at",{ascending:false});
       setOrdersError(!!error);if(!error)setOrders(data||[]);
       setOrdersLoading(false);
     };
@@ -193,7 +201,7 @@ export const Account=()=>{const {bp,suburbCoords,handleLogout,loadProfile,loadSe
     // ─── Report Issue View ──────────────────────────────────────────────
     if(reportingOrder){
       const reasons=[{id:"wrong_item",label:"Wrong item received",icon:"bag"},{id:"quality_issue",label:"Quality not as described",icon:"thumbDown"},{id:"damaged",label:"Item arrived damaged",icon:"broken"},{id:"not_received",label:"Never received my order",icon:"xCircle"},{id:"other",label:"Other issue",icon:"help"}];
-      return<>{mobileHeader}<div style={s.hdr}><button aria-label="Back" style={s.bck} onClick={()=>{setReportingOrder(null);setDisputeReason("");setDisputeDesc("");}}><I d={ic.back}/></button><span style={s.hdrT}>Report an Issue</span></div>
+      return<>{mobileHeader}<div style={s.hdr}><button aria-label="Back" style={s.bck} onClick={closeReport}><I d={ic.back}/></button><span style={s.hdrT}>Report a problem</span></div>
         <div style={{...s.sec,maxWidth:500,margin:"0 auto"}}>
           <div style={s.panel}>
             <div style={{fontSize:13,color:t.mut}}>Order #{reportingOrder.id.slice(0,8)} · {reportingOrder.seller?.name} · {money(reportingOrder.total)}</div>
@@ -207,16 +215,17 @@ export const Account=()=>{const {bp,suburbCoords,handleLogout,loadProfile,loadSe
             </button>)}
           </div>
           <div style={{marginBottom:16}}>
-            <label style={{fontSize:13,fontWeight:600,display:"block",marginBottom:4}}>Tell us more *</label>
-            <textarea style={{...s.ta,minHeight:100}} placeholder="Please describe the issue in detail." value={disputeDesc} onChange={e=>setDisputeDesc(e.target.value)}/>
+            <label htmlFor="issue-text" style={{fontSize:13,fontWeight:600,display:"block",marginBottom:4}}>Tell us more *</label>
+            <textarea id="issue-text" maxLength={1000} style={{...s.ta,minHeight:100}} placeholder="Please describe the issue in detail." value={disputeDesc} onChange={e=>setDisputeDesc(e.target.value)}/>
           </div>
+          <IssuePhotoPicker photos={disputePhotos} setPhotos={setDisputePhotos} onError={showError} s={s}/>
           <div style={{...s.tip,background:"#eff6ff",color:"#1e40af",marginBottom:16}}>When you submit, the seller will be notified and given a chance to resolve the issue.</div>
           <button style={{...s.btn(true),opacity:(disputeReason&&disputeDesc.trim()&&!disputeSubmitting)?1:0.5}} disabled={!disputeReason||!disputeDesc.trim()||disputeSubmitting} onClick={async()=>{
             setDisputeSubmitting(true);
-            const{ok}=await reportIssue(supabase,{order:reportingOrder,buyerId:session.user.id,reason:disputeReason,description:disputeDesc});
+            const{ok,message}=await reportIssue(supabase,{order:reportingOrder,buyerId:session.user.id,reason:disputeReason,description:disputeDesc,photos:disputePhotos.map(p=>p.blob)});
             setDisputeSubmitting(false);
-            if(!ok){showError("Couldn't report the issue — please try again");return;}
-            setReportingOrder(null);setDisputeReason("");setDisputeDesc("");
+            if(!ok){showError(message||"Couldn't report the issue — please try again");return;}
+            closeReport();
             loadOrders();showToast("Issue reported — the seller has been notified");
           }}>{disputeSubmitting?"Submitting...":"Submit Report"}</button>
         </div>
@@ -346,7 +355,7 @@ export const Account=()=>{const {bp,suburbCoords,handleLogout,loadProfile,loadSe
     // Completed orders live on Overview (collapsed, 10 per page); Buying and Selling
     // show only orders that are still open, cancelled or disputed.
     const openPurchases=myPurchases.filter(o=>o.status!=="completed");
-    const openSales=sortSellerOrders(mySales.filter(o=>o.status!=="completed"));
+    const openSales=sortSellerOrders(mySales.filter(o=>o.status!=="completed"||openIssues[o.id]));
     const completed=orders.filter(o=>o.status==="completed").sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
     const pageCount=Math.max(1,Math.ceil(completed.length/COMPLETED_PAGE_SIZE));
     const page=Math.min(completedPage,pageCount-1);
@@ -419,6 +428,8 @@ export const Account=()=>{const {bp,suburbCoords,handleLogout,loadProfile,loadSe
                 </div>
                 <div style={{fontSize:12,color:t.mut,margin:"2px 0 6px"}}>{o.order_items?.map(oi=>`${oi.quantity}x ${oi.item_name}`).join(", ")} · <span style={{display:"inline-flex",alignItems:"center",gap:4,verticalAlign:"middle"}}><I d={o.method==="pickup"?ic.bag:ic.truck} s={13}/>{o.method}</span></div>
                 {tipFor(o)&&<div style={{fontSize:12,fontWeight:600,color:"#166534",margin:"0 0 6px"}}>{tipFor(o).status==="refunded"?`Tip of ${money(tipFor(o).amount_cents/100)} refunded`:bought?`You tipped ${money(tipFor(o).amount_cents/100)}`:`Tip ${money(tipFor(o).amount_cents/100)}${tipFor(o).net_cents!=null?` (${money(tipFor(o).net_cents/100)} after Stripe's fee)`:""}`}</div>}
+                {openIssues[o.id]?<div style={{fontSize:13,margin:"0 0 6px"}}><b style={{color:"#b91c1c"}}>{bought?"You reported a problem.":"The buyer reported a problem."}</b> {bought?"The baker has 24 hours to reply.":"See Selling to answer it."}{bought&&<IssuePhotos paths={openIssues[o.id].photos}/>}</div>
+                  :bought&&o.seller_id&&reportWindow(o)&&<div style={{fontSize:12,color:"#57534e",margin:"0 0 6px"}}>{reportWindow(o)==="open"?<><button onClick={()=>{setReportingOrder(o);setDisputeReason("");setDisputeDesc("");}} style={{background:"none",border:"none",padding:0,minHeight:44,font:"inherit",fontWeight:600,color:"#b91c1c",textDecoration:"underline",cursor:"pointer"}}>Report a problem</button> by {fmtDeadline(o.report_deadline)}</>:"The time to report a problem has ended. Message the baker."}</div>}
                 <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:6,flexWrap:"wrap"}}>
                   <span style={{fontSize:11,color:t.mut}}>{new Date(o.created_at).toLocaleDateString("en-AU",{day:"numeric",month:"short",year:"numeric"})}</span>
                   <div style={{display:"flex",gap:6}}>
@@ -515,8 +526,9 @@ export const Account=()=>{const {bp,suburbCoords,handleLogout,loadProfile,loadSe
               </div>
               {o.fulfil_date&&o.fulfil_date>todayIn(stateTimezone(profile?.state))&&<div style={{fontSize:12,color:t.mut,marginTop:6}}>You can mark it completed from {fmtDate(o.fulfil_date)}.</div>}
             </div>}
-            {o.status==="disputed"&&<div style={{marginTop:8,padding:12,border:"1px solid #fecaca",borderRadius:t.rs}}>
+            {(o.status==="disputed"||openIssues[o.id])&&<div style={{marginTop:8,padding:12,border:"1px solid #fecaca",borderRadius:t.rs}}>
               <div style={{fontSize:13,fontWeight:600,color:"#b91c1c",marginBottom:8,display:"flex",alignItems:"center",gap:6}}><I d={ic.alert} s={16}/>Buyer reported an issue</div>
+              {openIssues[o.id]&&<div style={{fontSize:13,marginBottom:8,overflowWrap:"anywhere",whiteSpace:"pre-wrap"}}>{openIssues[o.id].description}<IssuePhotos paths={openIssues[o.id].photos}/></div>}
               <div style={{fontSize:12,color:t.mut,marginBottom:10}}>Please message the buyer to resolve. Once agreed, choose an action:</div>
               <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
                 <button onClick={async()=>{
