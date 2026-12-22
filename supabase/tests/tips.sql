@@ -36,8 +36,8 @@ reset role;
 
 insert into t_checks select 'wrong amount refused', pg_temp.try($q$select public.tip_paid('7f000000-0000-4000-8000-0000000000f1','cs_test_tips','acct_test_tips',500,'aud','pi_test_tips',47,453)$q$) like 'P0002%';
 insert into t_checks select 'wrong account refused', pg_temp.try($q$select public.tip_paid('7f000000-0000-4000-8000-0000000000f1','cs_test_tips','acct_x',1000,'aud','pi_test_tips',47,953)$q$) like 'P0002%';
-insert into t_checks select 'paid', public.tip_paid('7f000000-0000-4000-8000-0000000000f1','cs_test_tips','acct_test_tips',1000,'aud','pi_test_tips',null,null);
-insert into t_checks select 'the same event twice changes nothing but a missing fee', not public.tip_paid('7f000000-0000-4000-8000-0000000000f1','cs_test_tips','acct_test_tips',1000,'aud','pi_test_tips',47,953);
+insert into t_checks select 'paid', (public.tip_paid('7f000000-0000-4000-8000-0000000000f1','cs_test_tips','acct_test_tips',1000,'aud','pi_test_tips',null,null) ->> 'recorded')::boolean;
+insert into t_checks select 'the same event twice changes nothing but a missing fee', not (public.tip_paid('7f000000-0000-4000-8000-0000000000f1','cs_test_tips','acct_test_tips',1000,'aud','pi_test_tips',47,953) ->> 'recorded')::boolean;
 insert into t_checks select 'fee and net saved', fee_cents = 47 and net_cents = 953 and status = 'paid' from public.tips where id = '7f000000-0000-4000-8000-0000000000f1';
 insert into t_checks select 'the baker gets one message', count(*) = 1 from public.messages where receiver_id = '7f000000-0000-4000-8000-00000000000a' and body like 'You received a $10.00 tip%';
 insert into t_checks select 'a second tip refused', pg_temp.start('b', 'e1', 500) like '22023 You''ve already tipped%';
@@ -65,9 +65,10 @@ insert into t_checks select 'a full refund', status = 'refunded' from public.tip
 insert into public.tips (id, order_id, buyer_id, seller_id, amount_cents, status, stripe_account_id, stripe_session_id)
   select ('7f000000-0000-4000-8000-0000000000' || k)::uuid, '7f000000-0000-4000-8000-0000000000e2', '7f000000-0000-4000-8000-00000000000b', '7f000000-0000-4000-8000-00000000000a', 500, st, 'acct_test_tips', 'cs_' || k
     from (values ('f2', 'expired'), ('f3', 'pending')) v(k, st);
-insert into t_checks select 'a late payment is recorded', public.tip_paid('7f000000-0000-4000-8000-0000000000f2','cs_f2','acct_test_tips',500,'aud','pi_f2',39,461);
+insert into t_checks select 'a late payment is recorded', (public.tip_paid('7f000000-0000-4000-8000-0000000000f2','cs_f2','acct_test_tips',500,'aud','pi_f2',39,461) ->> 'recorded')::boolean;
+insert into t_checks select 'a repeat still names the page to close', public.tip_paid('7f000000-0000-4000-8000-0000000000f2','cs_f2','acct_test_tips',500,'aud','pi_f2',39,461) -> 'close' = '["cs_f3"]'::jsonb;
 insert into t_checks select 'and closes the newer open tip', status = 'expired' from public.tips where id = '7f000000-0000-4000-8000-0000000000f3';
-insert into t_checks select 'even a second payment is never lost', public.tip_paid('7f000000-0000-4000-8000-0000000000f3','cs_f3','acct_test_tips',500,'aud','pi_f3',39,461);
+insert into t_checks select 'even a second payment is never lost', (public.tip_paid('7f000000-0000-4000-8000-0000000000f3','cs_f3','acct_test_tips',500,'aud','pi_f3',39,461) ->> 'recorded')::boolean;
 select public.tip_account_removed('acct_test_tips');
 insert into t_checks select 'disconnecting Stripe switches tips off', not tips_enabled from public.profiles where id = '7f000000-0000-4000-8000-00000000000a';
 select set_config('request.jwt.claims', '', true);

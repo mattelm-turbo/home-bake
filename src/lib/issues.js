@@ -2,6 +2,7 @@
 // The database enforces both (report_deadline and the issue-photos bucket rules); this is what people see.
 import { cleanPhoto } from "./images.js";
 
+// Shown at checkout. The real limit is review_settings.report_days in the database: change both together.
 export const REPORT_DAYS = 2;
 export const MAX_ISSUE_PHOTOS = 3;
 const BUCKET = "issue-photos";

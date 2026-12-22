@@ -28,7 +28,10 @@ insert into t_checks select 'the deadline is 2 days after completed', public.rep
 insert into t_checks select 'an open order has no deadline', public.report_deadline(o) is null from public.orders o where id = '8b000000-0000-4000-8000-0000000000e3';
 update public.orders set fulfil_window = 'morning', fulfil_date = ((now() at time zone 'Australia/Perth')::date + 1) where id = '8b000000-0000-4000-8000-0000000000e1';
 insert into t_checks select 'a later pickup date moves the deadline', public.report_deadline(o) > o.completed_at + interval '2 days' from public.orders o where id = '8b000000-0000-4000-8000-0000000000e1';
-update public.orders set fulfil_date = null, fulfil_window = null where id = '8b000000-0000-4000-8000-0000000000e1';
+update public.orders set completed_at = '2026-12-24 08:00+08', fulfil_date = '2026-12-24', fulfil_window = 'evening' where id = '8b000000-0000-4000-8000-0000000000e1';
+insert into t_checks select 'completed the morning of an evening pickup: 2 days from the end of that day', public.report_deadline(o) = '2026-12-26 23:59+08' from public.orders o where id = '8b000000-0000-4000-8000-0000000000e1';
+insert into t_checks select 'the app says 2 days too (REPORT_DAYS)', report_days = 2 from public.review_settings;
+update public.orders set completed_at = now() - interval '47 hours', fulfil_date = null, fulfil_window = null where id = '8b000000-0000-4000-8000-0000000000e1';
 
 select pg_temp.act('b'); set local role authenticated;
 insert into t_checks select 'the buyer adds a photo', pg_temp.up(pg_temp.pic('e1', 'b', 1)) = 'ok';

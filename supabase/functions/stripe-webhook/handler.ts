@@ -1,10 +1,10 @@
 // Stripe calls this when something happens on a baker's account ("events on connected accounts").
 // Nothing is trusted until the signature checks out; a tip is marked paid only here, never by the browser.
 // A 500 makes Stripe send the event again, and every step is safe to repeat.
-import { feeOfIntent, validSignature, type Stripe } from "../_shared/stripe.ts";
+import { feeOfIntent, StripeError, validSignature, type Stripe } from "../_shared/stripe.ts";
 
 export interface Db {
-  tipPaid(t: { tip: string; session: string; account: string; amount: number; currency: string; intent: string; fee: number | null; net: number | null }): Promise<void>;
+  tipPaid(t: { tip: string; session: string; account: string; amount: number; currency: string; intent: string; fee: number | null; net: number | null }): Promise<string[]>; // other payment pages to close for that order
   tipExpired(session: string, account: string): Promise<void>;
   tipFee(intent: string, account: string, fee: number, net: number): Promise<void>;
   tipRefunded(intent: string, account: string, refunded: number): Promise<void>;
@@ -36,7 +36,12 @@ export function createHandler({ db, stripe, secret, live, now = Date.now }: Deps
           if (!UUID.test(tip ?? "") || o.payment_status !== "paid" || !intent) return reply(200, "ignored");
           // The fee is nice to have; never lose a payment over it.
           const f = await feeOfIntent(stripe, intent, account).catch(() => null);
-          await db.tipPaid({ tip, session: o.id, account, amount: o.amount_total, currency: o.currency, intent, fee: f?.fee ?? null, net: f?.net ?? null });
+          const close = await db.tipPaid({ tip, session: o.id, account, amount: o.amount_total, currency: o.currency, intent, fee: f?.fee ?? null, net: f?.net ?? null });
+          for (const session of close) {
+            // Stripe answers 400 when the page is already closed or paid: nothing left to do. Anything else is retried.
+            await stripe("POST", `/checkout/sessions/${encodeURIComponent(session)}/expire`, {}, { account })
+              .catch(e => { if (!(e instanceof StripeError && e.status === 400)) throw e; });
+          }
           break;
         }
         case "checkout.session.expired":

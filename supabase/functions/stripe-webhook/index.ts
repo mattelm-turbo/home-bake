@@ -17,8 +17,12 @@ Deno.serve(createHandler({
   secret: Deno.env.get("STRIPE_WEBHOOK_SECRET") ?? "",
   live: /^(sk|rk)_live_/.test(key),
   db: {
-    tipPaid: t => run(db.rpc("tip_paid", { p_tip: t.tip, p_session: t.session, p_account: t.account, p_amount: t.amount,
-      p_currency: t.currency, p_intent: t.intent, p_fee: t.fee, p_net: t.net })),
+    async tipPaid(t) {
+      const { data, error } = await db.rpc("tip_paid", { p_tip: t.tip, p_session: t.session, p_account: t.account, p_amount: t.amount,
+      p_currency: t.currency, p_intent: t.intent, p_fee: t.fee, p_net: t.net });
+      if (error) throw new Error(error.message);
+      return data?.close ?? [];
+    },
     tipExpired: (session, account) => run(db.from("tips").update({ status: "expired" }).eq("stripe_session_id", session).eq("stripe_account_id", account).eq("status", "pending")),
     tipFee: (intent, account, fee, net) => run(db.rpc("tip_fee", { p_intent: intent, p_account: account, p_fee: fee, p_net: net })),
     tipRefunded: (intent, account, refunded) => run(db.rpc("tip_refunded", { p_intent: intent, p_account: account, p_refunded: refunded })),

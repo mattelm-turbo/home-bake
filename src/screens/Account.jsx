@@ -211,7 +211,7 @@ export const Account=()=>{const {bp,suburbCoords,handleLogout,loadProfile,loadSe
           <div style={{display:"flex",flexDirection:"column",gap:8,marginBottom:16}}>
             {reasons.map(r=><button key={r.id} onClick={()=>setDisputeReason(r.id)} style={{display:"flex",alignItems:"center",gap:12,padding:"14px 16px",borderRadius:t.rs,border:disputeReason===r.id?`2px solid ${t.pri}`:`1.5px solid ${t.bdr}`,background:disputeReason===r.id?t.priL:t.card,cursor:"pointer",textAlign:"left"}}>
               <span aria-hidden="true" style={{display:"flex",color:"#44403c"}}><I d={ic[r.icon]} s={20}/></span>
-              <span style={{fontSize:14,fontWeight:disputeReason===r.id?600:400,color:disputeReason===r.id?t.pri:t.txt}}>{r.label}</span>
+              <span style={{fontSize:14,fontWeight:disputeReason===r.id?600:400,color:t.txt}}>{r.label}</span>
             </button>)}
           </div>
           <div style={{marginBottom:16}}>
