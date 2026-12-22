@@ -19,3 +19,7 @@ verify_jwt = true
 [functions.stripe-webhook]
 # Stripe has no Supabase token: the function checks Stripe's signature on every request instead.
 verify_jwt = false
+
+[functions.purge-photos]
+# Called by the database's daily job, which has no Supabase token: photo_purge_due checks the job's key instead.
+verify_jwt = false
